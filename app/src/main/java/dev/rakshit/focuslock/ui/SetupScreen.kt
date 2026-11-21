@@ -1,6 +1,7 @@
 package dev.rakshit.focuslock.ui
 
 import android.Manifest
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -89,7 +90,13 @@ fun SetupScreen() {
             done = readiness.notifications,
             action = stringResource(R.string.setup_allow),
         ) {
-            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                // The runtime permission does not exist before API 33, so the
+                // only way to turn notifications on there is the settings screen.
+                context.startActivity(Permissions.appNotificationSettingsIntent(context))
+            }
         }
 
         Card(modifier = Modifier.fillMaxWidth()) {

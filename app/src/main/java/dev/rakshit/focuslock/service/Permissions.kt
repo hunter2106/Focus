@@ -1,5 +1,6 @@
 package dev.rakshit.focuslock.service
 
+import android.annotation.SuppressLint
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
@@ -53,6 +54,14 @@ object Permissions {
                 context.getString(dev.rakshit.focuslock.R.string.device_admin_explanation),
             )
 
+    /**
+     * Play policy restricts this prompt to apps that genuinely break without
+     * it. This one does: Motorola kills the session service with the screen
+     * off, and a focus phase that quietly stops blocking is worse than useless.
+     * The app is sideloaded, so the policy does not apply, and the warning is
+     * suppressed deliberately rather than left to be tidied away later.
+     */
+    @SuppressLint("BatteryLife")
     fun batteryOptimizationIntent(context: Context): Intent =
         Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
             .setData(Uri.fromParts("package", context.packageName, null))

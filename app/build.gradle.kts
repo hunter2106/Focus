@@ -26,6 +26,21 @@ android {
     buildFeatures {
         compose = true
     }
+
+    lint {
+        // Lint currently reports nothing. Keeping warnings fatal is what stops
+        // that drifting into a wall of noise where a real finding hides. If a
+        // future dependency bump makes this unreasonable, turn it off here
+        // rather than adding a baseline file full of accepted problems.
+        warningsAsErrors = true
+        abortOnError = true
+        checkTestSources = true
+
+        // ObsoleteSdkInt wants mipmap-anydpi-v26 renamed to mipmap-anydpi now
+        // that minSdk is 31. AAPT2 then fails to find the resource at all, so
+        // the suggestion is wrong here and the qualifier stays.
+        disable += "ObsoleteSdkInt"
+    }
 }
 
 dependencies {

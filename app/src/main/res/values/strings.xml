@@ -33,7 +33,10 @@
     <string name="end_dialog_confirm">End it</string>
     <string name="end_dialog_keep_going">Keep going</string>
 
-    <string name="apps_header">%1$d apps will be blocked during focus. Your launcher, Settings, the dialer and this app are never blocked.</string>
+    <plurals name="apps_header">
+        <item quantity="one">One app will be blocked during focus. Your launcher, Settings, the dialer and this app are never blocked.</item>
+        <item quantity="other">%1$d apps will be blocked during focus. Your launcher, Settings, the dialer and this app are never blocked.</item>
+    </plurals>
 
     <string name="setup_intro">Android gives no app the power to block another one outright, so these grants are what make the blocking work. Each one opens a system screen, because only you can switch them on.</string>
     <string name="setup_accessibility_title">Accessibility service</string>
