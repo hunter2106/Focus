@@ -1,0 +1,99 @@
+package dev.rakshit.focuslock.ui
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.rakshit.focuslock.R
+import dev.rakshit.focuslock.core.PhaseKind
+import dev.rakshit.focuslock.core.formatClock
+import dev.rakshit.focuslock.data.Graph
+import dev.rakshit.focuslock.data.appLabel
+
+/**
+ * What a blocked app looks like during focus. It states the time left rather
+ * than scolding, and it is only ever shown, never used to take any power over
+ * the phone: home, recents and Settings all still work from here.
+ */
+class BlockActivity : ComponentActivity() {
+
+    companion object {
+        private const val EXTRA_PACKAGE = "blocked_package"
+
+        fun intent(context: Context, packageName: String): Intent =
+            Intent(context, BlockActivity::class.java)
+                .putExtra(EXTRA_PACKAGE, packageName)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        applyEdgeToEdge()
+        val blockedPackage = intent.getStringExtra(EXTRA_PACKAGE)
+
+        setContent {
+            FocusLockTheme {
+                val store = remember { Graph.store(this) }
+                val session by store.activeSession.collectAsStateWithLifecycle(null)
+                val snapshot by rememberPhaseSnapshot(session)
+
+                // The moment focus is over, this screen has no reason to exist.
+                val phase = snapshot?.kind
+                if (session == null || phase == null || phase != PhaseKind.FOCUS) {
+                    finish()
+                }
+
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.surface,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(32.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.block_heading),
+                            style = MaterialTheme.typography.headlineMedium,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            text = formatClock(snapshot?.remainingMs ?: 0L),
+                            style = MaterialTheme.typography.displayLarge,
+                            modifier = Modifier.padding(vertical = 16.dp),
+                        )
+                        val label = blockedPackage?.let { appLabel(this@BlockActivity, it) }
+                        Text(
+                            text = if (label != null) {
+                                stringResource(R.string.block_app_waits, label)
+                            } else {
+                                stringResource(R.string.block_generic)
+                            },
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
