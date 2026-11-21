@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+#
+# Build entry point for FocusLock.
+#
+# ./gradlew needs a java on PATH before Gradle even starts, so this wrapper
+# supplies the local toolchain explicitly. That keeps the build working without
+# depending on anything in ~/.zshrc, and makes a fresh clone buildable.
+#
+# Override by exporting JAVA_HOME or ANDROID_HOME yourself.
+set -euo pipefail
+
+export JAVA_HOME="${JAVA_HOME:-$HOME/Android/jdk-21}"
+export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
+export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
+
+if [ ! -x "$JAVA_HOME/bin/java" ]; then
+  echo "No JDK at $JAVA_HOME. Install one there or export JAVA_HOME." >&2
+  exit 1
+fi
+
+cd "$(dirname "$0")"
+exec ./gradlew "$@"
