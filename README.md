@@ -118,6 +118,11 @@ clock tampering, settings clamping, the lockout case and time formatting.
 One of them walks every tracked source file and fails the build on an em dash.
 It caught one within a minute of being written.
 
-What is **not** covered by tests, and is checked by hand on the phone: whether
-the accessibility service actually fires, whether the notification survives
-Motorola's battery management, and how the block screen looks.
+Lint reports no issues, and `warningsAsErrors` is on so it stays that way. One
+check is disabled, `ObsoleteSdkInt`, because its suggestion breaks the build;
+the reason is written next to it in `app/build.gradle.kts`.
+
+What is **not** covered by tests, and has to be checked by hand on the phone:
+whether the accessibility service actually fires, whether the session survives
+Motorola's battery management with the screen off, and how the block screen
+looks.
