@@ -133,6 +133,25 @@ with the same pure code the daemon uses, so none of the three can disagree
 about how long is left. Starting and stopping go through `pkexec`, which keeps
 the password barrier the design depends on while moving it off the terminal.
 
+### In the app drawer
+
+One entry, `Focus`, with the floating timer on its right click menu rather
+than as a second entry. The icon is a drawn timer ring, `focus.svg` in the
+hicolor theme, which renders from 16 pixels up.
+
+The timer is also autostarted at login, hidden. It shows nothing at all while
+no session is running, so that costs an idle process rather than something on
+screen, and it means the timer appears by itself when a session starts instead
+of being launched by hand every time. It reads the session once a second while
+hidden and four times a second while there is a countdown to keep smooth,
+which measured 0.9% of one core while visible.
+
+One thing worth knowing if you ever edit the icon: gdk-pixbuf works out the
+file format from the first bytes, so a long comment above the `<svg>` tag makes
+the file unrecognisable as an image while remaining perfectly valid XML. The
+comment lives inside the root element for that reason, and a test asserts the
+opening tag stays near the start.
+
 ### Installing it
 
 The package is copied to `/opt/focus` rather than run from this checkout, and

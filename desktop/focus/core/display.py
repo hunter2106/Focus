@@ -29,6 +29,17 @@ ACCENT_FOCUS = "focus"
 ACCENT_BREAK = "break"
 ACCENT_IDLE = "idle"
 
+# How often the overlay reads the session. It is autostarted at login and
+# spends most of its life hidden with no session running, so it costs a file
+# read a second then, and four a second only while there is a countdown on
+# screen to keep smooth.
+TICK_VISIBLE_MS = 250
+TICK_HIDDEN_MS = 1_000
+
+
+def tick_interval(visible: bool) -> int:
+    return TICK_VISIBLE_MS if visible else TICK_HIDDEN_MS
+
 
 @dataclass(frozen=True)
 class OverlayState:

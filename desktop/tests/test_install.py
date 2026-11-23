@@ -12,6 +12,7 @@ wrapper baking in the staging path instead of the runtime one, and a file
 landing writable by the user it is meant to be protected from.
 """
 
+import configparser
 import os
 import pathlib
 import shutil
@@ -223,3 +224,128 @@ class StagedInstall(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(INSTALLER.is_file(), "installer missing")
+class TheDesktopIntegration(unittest.TestCase):
+    """
+    The app drawer entry, its icon, and the autostarted timer.
+
+    Checked from the staged install rather than from the source files, so a
+    path that is right in the repository and wrong once installed is caught.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.directory = tempfile.mkdtemp(prefix="focus-desktop-test-")
+        cls.stage = pathlib.Path(cls.directory)
+        subprocess.run(
+            ["sh", str(INSTALLER)],
+            env=dict(os.environ, DESTDIR=str(cls.stage)),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.directory, ignore_errors=True)
+
+    @property
+    def entry(self) -> pathlib.Path:
+        return self.stage / "usr" / "share" / "applications" / "focus.desktop"
+
+    @property
+    def icon(self) -> pathlib.Path:
+        return self.stage / "usr" / "share" / "icons" / "hicolor" / "scalable" / "apps" / "focus.svg"
+
+    @property
+    def autostart(self) -> pathlib.Path:
+        return self.stage / "etc" / "xdg" / "autostart" / "focus-overlay.desktop"
+
+    def _parse(self, path):
+        parser = configparser.RawConfigParser()
+        parser.optionxform = str
+        parser.read(path)
+        return parser
+
+    def test_the_drawer_entry_is_installed(self):
+        self.assertTrue(self.entry.is_file())
+
+    def test_it_runs_the_installed_wrapper_not_a_checkout(self):
+        # A privileged-adjacent launcher must point at the root owned copy.
+        parser = self._parse(self.entry)
+        self.assertEqual(parser["Desktop Entry"]["Exec"], "/opt/focus/bin/focus")
+        self.assertNotIn(str(self.stage), self.entry.read_text())
+
+    def test_its_icon_name_matches_the_installed_icon(self):
+        # Icon=focus resolves through the theme to focus.svg, so a mismatch
+        # here is a generic placeholder in the drawer and nothing to see.
+        parser = self._parse(self.entry)
+        self.assertEqual(parser["Desktop Entry"]["Icon"], "focus")
+        self.assertEqual(self.icon.stem, "focus")
+        self.assertTrue(self.icon.is_file())
+
+    def test_the_right_click_action_opens_the_floating_timer(self):
+        parser = self._parse(self.entry)
+        self.assertEqual(parser["Desktop Entry"]["Actions"], "timer;")
+        self.assertEqual(parser["Desktop Action timer"]["Exec"], "/opt/focus/bin/focus-overlay")
+
+    def test_the_window_class_is_declared_so_the_icon_sticks_to_the_window(self):
+        parser = self._parse(self.entry)
+        self.assertEqual(parser["Desktop Entry"]["StartupWMClass"], "focus")
+
+    def test_the_autostarted_timer_is_installed_and_hidden_from_the_drawer(self):
+        # One Focus entry in the drawer, not two. The timer is reachable from
+        # that entry's right click menu.
+        self.assertTrue(self.autostart.is_file())
+        parser = self._parse(self.autostart)
+        self.assertEqual(parser["Desktop Entry"]["NoDisplay"], "true")
+        self.assertEqual(parser["Desktop Entry"]["Exec"], "/opt/focus/bin/focus-overlay")
+
+    @unittest.skipUnless(shutil.which("desktop-file-validate"), "needs desktop-file-validate")
+    def test_both_entries_pass_the_freedesktop_validator(self):
+        for path in (self.entry, self.autostart):
+            with self.subTest(path=path.name):
+                result = subprocess.run(
+                    ["desktop-file-validate", str(path)], capture_output=True, text=True
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_the_icon_renders_at_the_sizes_a_desktop_asks_for(self):
+        try:
+            import gi
+
+            gi.require_version("GdkPixbuf", "2.0")
+            from gi.repository import GdkPixbuf
+        except (ImportError, ValueError):
+            self.skipTest("needs GdkPixbuf")
+        for size in (16, 24, 32, 48, 64, 256):
+            with self.subTest(size=size):
+                pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_size(str(self.icon), size, size)
+                self.assertEqual((pixbuf.get_width(), pixbuf.get_height()), (size, size))
+
+    def test_the_opening_tag_is_near_the_start_of_the_icon_file(self):
+        # gdk-pixbuf sniffs the format from the first bytes, so a long comment
+        # above the svg tag makes the file unrecognisable as an image while
+        # remaining perfectly valid XML. That happened, and it was confusing
+        # enough to be worth a test rather than a comment.
+        text = self.icon.read_text()
+        self.assertLess(text.index("<svg"), 120)
+
+    def test_uninstalling_removes_the_drawer_entry_the_icon_and_the_autostart(self):
+        stage = tempfile.mkdtemp(prefix="focus-desktop-uninstall-")
+        self.addCleanup(shutil.rmtree, stage, ignore_errors=True)
+        env = dict(os.environ, DESTDIR=stage)
+        subprocess.run(["sh", str(INSTALLER)], env=env, capture_output=True, check=True)
+        paths = [
+            pathlib.Path(stage, "usr", "share", "applications", "focus.desktop"),
+            pathlib.Path(stage, "usr", "share", "icons", "hicolor", "scalable", "apps", "focus.svg"),
+            pathlib.Path(stage, "etc", "xdg", "autostart", "focus-overlay.desktop"),
+        ]
+        for path in paths:
+            self.assertTrue(path.is_file(), path)
+        subprocess.run(["sh", str(INSTALLER), "--uninstall"], env=env, capture_output=True, check=True)
+        for path in paths:
+            with self.subTest(path=path.name):
+                self.assertFalse(path.exists())

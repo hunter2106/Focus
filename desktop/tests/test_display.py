@@ -12,8 +12,11 @@ from focus.core.display import (
     ACCENT_BREAK,
     ACCENT_FOCUS,
     ACCENT_IDLE,
+    TICK_HIDDEN_MS,
+    TICK_VISIBLE_MS,
     overlay_state,
     summary,
+    tick_interval,
 )
 from focus.core.plan import MINUTE_MS, FocusSettings, Session, SessionStart
 
@@ -136,3 +139,21 @@ class TheMainWindowsText(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HowOftenItLooks(unittest.TestCase):
+    """
+    The overlay is autostarted at login and spends most of its life hidden,
+    so it should not read the session four times a second to show nothing.
+    """
+
+    def test_it_polls_slowly_while_there_is_nothing_to_show(self):
+        self.assertEqual(tick_interval(False), TICK_HIDDEN_MS)
+        self.assertEqual(TICK_HIDDEN_MS, 1_000)
+
+    def test_it_polls_often_enough_for_a_countdown_to_look_smooth(self):
+        self.assertEqual(tick_interval(True), TICK_VISIBLE_MS)
+        self.assertLessEqual(TICK_VISIBLE_MS, 250)
+
+    def test_the_two_rates_are_genuinely_different(self):
+        self.assertGreater(TICK_HIDDEN_MS, TICK_VISIBLE_MS)

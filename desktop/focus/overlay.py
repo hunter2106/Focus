@@ -39,7 +39,13 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import GLib, Gdk, Gtk  # noqa: E402
 
-from .core.display import ACCENT_BREAK, ACCENT_FOCUS, OverlayState, overlay_state  # noqa: E402
+from .core.display import (  # noqa: E402
+    ACCENT_BREAK,
+    ACCENT_FOCUS,
+    OverlayState,
+    overlay_state,
+    tick_interval,
+)
 from .daemon import now_boot_ms, now_wall_ms  # noqa: E402
 from .store import SessionStore  # noqa: E402
 
@@ -50,7 +56,6 @@ GLib.set_application_name("Focus timer")
 Gdk.set_program_class("Focus")
 
 POSITION_PATH = pathlib.Path.home() / ".config" / "focus" / "overlay.json"
-TICK_MS = 250
 
 STYLE = b"""
 .focus-overlay {
@@ -94,6 +99,7 @@ class Overlay(Gtk.Window):
         self.store = store
         self._shown = False
         self._accent_class = ""
+        self._interval = 0
 
         self.set_title("Focus timer")
         self.set_keep_above(True)
@@ -240,9 +246,22 @@ class Overlay(Gtk.Window):
             self._shown = True
 
     def tick(self) -> bool:
+        """
+        One update. Returns False when it has rescheduled itself at a new
+        interval, which is how a GLib timeout changes period: the source has a
+        fixed one, so a different rate means replacing it.
+        """
         state = self.current_state()
         self.apply(state)
+        wanted = tick_interval(state.visible)
+        if wanted != self._interval:
+            self.schedule(wanted)
+            return False
         return True
+
+    def schedule(self, interval_ms: int) -> None:
+        self._interval = interval_ms
+        GLib.timeout_add(interval_ms, self.tick)
 
     def current_state(self) -> OverlayState:
         stored = self.store.load()
@@ -281,7 +300,6 @@ def main(argv: list[str] | None = None) -> int:
 
     overlay = Overlay(store)
     overlay.tick()
-    GLib.timeout_add(TICK_MS, overlay.tick)
     Gtk.main()
     return 0
 
