@@ -84,12 +84,16 @@ class ReadOnlySubcommands(unittest.TestCase):
             code = cli.main(argv)
         return code, out.getvalue(), err.getvalue()
 
-    def test_status_describes_the_holder_without_creating_it(self):
-        code, out, _ = self._run(["status"])
+    def test_status_describes_a_holder_without_creating_it(self):
+        # An explicit holder that cannot exist, rather than the default. This
+        # asserted that /focus.slice/held was absent, which was true only
+        # while no session had ever run and failed the moment one did.
+        absent = "/focus.slice/no-such-holder"
+        code, out, _ = self._run(["--holder", absent, "status"])
         self.assertEqual(code, 0)
-        self.assertIn(DEFAULT_HOLDER, out)
+        self.assertIn(absent, out)
         self.assertIn("root owned, outside your subtree", out)
-        self.assertFalse(pathlib.Path("/sys/fs/cgroup" + DEFAULT_HOLDER).exists())
+        self.assertFalse(pathlib.Path("/sys/fs/cgroup" + absent).exists())
 
     def test_status_names_a_sandbox_as_a_sandbox(self):
         sandbox = "/user.slice/user-1000.slice/user@1000.service/app.slice/focus-held-x"
@@ -117,7 +121,7 @@ class ReadOnlySubcommands(unittest.TestCase):
             cli.main([])
 
     def test_verifying_an_absent_holder_says_to_hold_first(self):
-        code, _, err = self._run(["verify-escape"])
+        code, _, err = self._run(["--holder", "/focus.slice/no-such-holder", "verify-escape"])
         self.assertEqual(code, 1)
         self.assertIn("Run a hold first", err)
 

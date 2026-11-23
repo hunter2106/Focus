@@ -53,6 +53,38 @@ def check_available() -> None:
         )
 
 
+def walk_dirs(base: pathlib.Path):
+    """
+    Every directory at or below base, tolerating ones that vanish mid walk.
+
+    cgroupfs is not a stable tree. systemd creates a scope for every
+    application launched and removes it the moment the last process leaves,
+    so a directory listed an instant ago may be gone before it is opened.
+    pathlib.rglob raises in that case and takes the whole walk down with it.
+
+    This was found as an intermittent test failure on an ordinary desktop in
+    normal use, roughly one run in four, and it was not a test problem: the
+    daemon walks the tree at startup to thaw what an earlier run left frozen,
+    and the unit's ExecStopPost walks it to release everything. A crash in
+    either is a daemon that will not start, or apps left frozen with nothing
+    running that knows how to thaw them.
+    """
+    stack = [base]
+    while stack:
+        current = stack.pop()
+        yield current
+        try:
+            with os.scandir(current) as entries:
+                for entry in entries:
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(pathlib.Path(entry.path))
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+
+
 def _read(path: pathlib.Path) -> str:
     try:
         return path.read_text().strip()
@@ -90,8 +122,8 @@ def _pids_in(rel: str) -> tuple[str, ...]:
     if not base.is_dir():
         return ()
     pids: list[str] = []
-    for procs in [base / PROCS_FILE, *base.rglob(PROCS_FILE)]:
-        pids.extend(_read(procs).split())
+    for directory in walk_dirs(base):
+        pids.extend(_read(directory / PROCS_FILE).split())
     return tuple(dict.fromkeys(pids))
 
 
@@ -135,8 +167,8 @@ def processes_in(rel: str) -> tuple[str, ...]:
     if not base.is_dir():
         return ()
     names: list[str] = []
-    for procs in [base / PROCS_FILE, *base.rglob(PROCS_FILE)]:
-        for pid in _read(procs).split():
+    for directory in walk_dirs(base):
+        for pid in _read(directory / PROCS_FILE).split():
             comm = _read(pathlib.Path(f"/proc/{pid}/comm"))
             if comm:
                 names.append(comm)
@@ -238,9 +270,9 @@ def frozen_under(rel: str = "/user.slice") -> tuple[str, ...]:
     if not base.is_dir():
         return ()
     found = []
-    for freeze_file in base.rglob(FREEZE_FILE):
-        if _read(freeze_file) == "1":
-            found.append("/" + str(freeze_file.parent.relative_to(CGROUP_ROOT)))
+    for directory in walk_dirs(base):
+        if _read(directory / FREEZE_FILE) == "1":
+            found.append("/" + str(directory.relative_to(CGROUP_ROOT)))
     return tuple(found)
 
 
