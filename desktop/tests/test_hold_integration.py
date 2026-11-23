@@ -136,6 +136,27 @@ class HoldingARealProcess(unittest.TestCase):
         self.assertEqual(self._events(self.holder), ["populated", "1", "frozen", "0"])
         self.assertEqual(cgroups.frozen_under("/"), ())
 
+    def test_releasing_again_reports_nothing_released(self):
+        # The count is how many this call released, not how many are in there,
+        # so a break does not log the same line twice a second for five
+        # minutes. The first real boundary run did exactly that.
+        cgroups.hold(("vlc",), holder=self.holder)
+        self.assertEqual(cgroups.release(self.holder), 1)
+        self.assertEqual(cgroups.release(self.holder), 0)
+        self.assertEqual(cgroups.release(self.holder), 0)
+
+    def test_the_next_focus_phase_freezes_what_is_already_in_the_holder(self):
+        # After a break the app is still in the holder, thawed. The holder is
+        # excluded from its own candidate scopes, so nothing moves, and the
+        # re-freeze has to come from freezing the holder itself.
+        cgroups.hold(("vlc",), holder=self.holder)
+        cgroups.release(self.holder)
+        report = cgroups.hold(("vlc",), holder=self.holder)
+        self.assertEqual(report.moved, ())
+        self.assertEqual(self._events(self.holder), ["populated", "1", "frozen", "1"])
+        self.assertEqual([p.comm for p in cgroups.holder_processes(self.holder)], ["vlc"])
+        cgroups.release(self.holder)
+
     def test_an_app_that_is_not_blocked_is_not_touched(self):
         report = cgroups.hold(("discord", "telegram-desktop"), holder=self.holder)
         self.assertEqual(report.moved, ())

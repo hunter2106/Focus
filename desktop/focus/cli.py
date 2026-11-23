@@ -17,7 +17,12 @@ import sys
 
 from . import cgroups
 from .core.allowlist import Allowlist
+from .core.format import format_clock, format_span
 from .core.holding import DEFAULT_HOLDER, is_system_holder
+from .core.plan import FocusSettings, Session, SessionStart
+from .core.state import StoredState
+from .daemon import now_boot_ms, now_wall_ms
+from .store import SessionStore
 
 # The apps actually installed on this machine, read off it rather than guessed:
 # all four are snaps. Thunderbird is deliberately not here, because email
@@ -25,6 +30,27 @@ from .core.holding import DEFAULT_HOLDER, is_system_holder
 DEFAULT_BLOCKED = ("discord", "telegram-desktop", "slack", "vlc")
 
 CONFIG_PATH = pathlib.Path("/etc/focus/allowlist.json")
+
+
+def user_allowlist_path() -> pathlib.Path:
+    """
+    The allowlist the user prepares, in their own home.
+
+    SUDO_USER rather than the expanded home, because `sudo focusctl start`
+    runs with root's home and would otherwise look in /root and find nothing,
+    which reads as an empty allowlist rather than as a mistake.
+    """
+    user = os.environ.get("SUDO_USER")
+    if user:
+        import pwd
+
+        try:
+            home = pathlib.Path(pwd.getpwnam(user).pw_dir)
+        except KeyError:
+            home = pathlib.Path.home()
+    else:
+        home = pathlib.Path.home()
+    return home / ".config" / "focus" / "allowlist.json"
 
 
 def _blocked_from(args) -> tuple[str, ...]:
@@ -52,7 +78,98 @@ def _need_root(action: str) -> bool:
     return False
 
 
+def _settings_from(args) -> FocusSettings:
+    return FocusSettings(
+        focus_minutes=args.focus,
+        short_break_minutes=args.short_break,
+        long_break_minutes=args.long_break,
+        focus_blocks_per_set=args.blocks,
+        sets=args.sets,
+    ).sanitized()
+
+
+def _read_allowlist(args) -> Allowlist:
+    path = pathlib.Path(args.allowlist) if args.allowlist else user_allowlist_path()
+    if not path.is_file():
+        print(f"No allowlist at {path}, so nothing will be unblocked.", file=sys.stderr)
+        return Allowlist(freeze=DEFAULT_BLOCKED)
+    try:
+        allowlist = Allowlist.from_json(path.read_text())
+    except (json.JSONDecodeError, OSError) as error:
+        print(f"Could not read {path}: {error}", file=sys.stderr)
+        return Allowlist(freeze=DEFAULT_BLOCKED)
+    if not allowlist.freeze:
+        allowlist = Allowlist(
+            task=allowlist.task, domains=allowlist.domains, urls=allowlist.urls,
+            freeze=DEFAULT_BLOCKED,
+        )
+    return allowlist
+
+
+def cmd_start(args) -> int:
+    store = SessionStore(args.session)
+    existing = store.load()
+    if existing is not None:
+        snapshot = existing.session.snapshot(now_wall_ms(), now_boot_ms())
+        if snapshot is not None:
+            # Starting a session while one is running would be a way to end it
+            # early without sudo: replace it with a plan whose first phase is a
+            # break. So it is refused rather than queued.
+            print(
+                f"A session is already running: {snapshot.kind.value}, "
+                f"{format_clock(snapshot.remaining_ms)} left. "
+                "Stopping early needs sudo focusctl stop.",
+                file=sys.stderr,
+            )
+            return 1
+    if not _need_root("Starting a session"):
+        return 1
+
+    allowlist = _read_allowlist(args)
+    settings = _settings_from(args)
+    state = StoredState(
+        session=Session(settings, SessionStart(wall_ms=now_wall_ms(), boot_ms=now_boot_ms())),
+        allowlist=allowlist,
+    )
+    store.save(state)
+    plan = settings.build_plan()
+    print(f"started: {allowlist.task or 'no task named'}")
+    print(f"  plan          {len(plan.phases)} phases, {format_span(plan.total_ms)}")
+    print(f"  focus         {settings.focus_minutes} min x "
+          f"{settings.focus_blocks_per_set} blocks x {settings.sets} sets")
+    print(f"  blocking      {', '.join(allowlist.freeze) or 'nothing'}")
+    print(f"  allowed sites {len(allowlist.domains)} domains, {len(allowlist.urls)} pages")
+    return 0
+
+
+def cmd_stop(args) -> int:
+    if not _need_root("Stopping a session"):
+        return 1
+    store = SessionStore(args.session)
+    if store.load() is None and not store.exists():
+        print("No session is running.")
+        return 0
+    store.clear()
+    print("session cleared. The daemon will release held apps on its next tick.")
+    return 0
+
+
 def cmd_status(args) -> int:
+    store = SessionStore(args.session)
+    state = store.load()
+    if state is None:
+        print(f"session         none ({store.path})")
+    else:
+        snapshot = state.session.snapshot(now_wall_ms(), now_boot_ms())
+        task = state.allowlist.task or "no task named"
+        if snapshot is None:
+            print(f"session         finished, not yet cleared: {task}")
+        else:
+            print(f"session         {task}")
+            print(f"  phase         {snapshot.kind.value} "
+                  f"{snapshot.human_index} of {snapshot.total_phases}")
+            print(f"  remaining     {format_clock(snapshot.remaining_ms)}")
+            print(f"  blocking      {', '.join(state.allowlist.freeze) or 'nothing'}")
     holder = args.holder
     exists = cgroups._abs(holder).is_dir()
     print(f"holder          {holder}")
@@ -181,12 +298,15 @@ def cmd_verify_escape(args) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="focusctl", description=__doc__.strip().splitlines()[0])
     parser.add_argument("--holder", default=DEFAULT_HOLDER, help="cgroup to hold apps in")
+    parser.add_argument("--session", default=str(SessionStore().path), help="session store path")
     parser.add_argument("--allowlist", help=f"allowlist json to read the freeze list from (default {CONFIG_PATH})")
     parser.add_argument("--blocked", help="comma separated process names, overriding the allowlist")
     sub = parser.add_subparsers(dest="command", required=True)
 
     for name, handler, help_text in (
-        ("status", cmd_status, "show the holder and what is in it"),
+        ("start", cmd_start, "start a session (root)"),
+        ("stop", cmd_stop, "end the running session early (root)"),
+        ("status", cmd_status, "show the session, the holder and what is in it"),
         ("plan", cmd_plan, "show what would be held, and what is refused and why"),
         ("hold", cmd_hold, "move blocked apps into the frozen holder (root)"),
         ("release", cmd_release, "thaw the holder (root)"),
@@ -194,6 +314,12 @@ def main(argv: list[str] | None = None) -> int:
     ):
         command = sub.add_parser(name, help=help_text)
         command.set_defaults(func=handler)
+        if name == "start":
+            command.add_argument("--focus", type=int, default=25, help="focus minutes")
+            command.add_argument("--short-break", type=int, default=5)
+            command.add_argument("--long-break", type=int, default=15)
+            command.add_argument("--blocks", type=int, default=4, help="focus blocks per set")
+            command.add_argument("--sets", type=int, default=1)
 
     args = parser.parse_args(argv)
     try:

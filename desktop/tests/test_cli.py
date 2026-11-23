@@ -124,3 +124,107 @@ class ReadOnlySubcommands(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StartingASessionWhenOneIsRunning(unittest.TestCase):
+    """
+    Starting is refused while a session is running, and that is a stop
+    barrier rather than a convenience.
+
+    Replacing a running session would end it early without sudo: start a new
+    plan whose first phase is a break and the blocked apps come back. So the
+    refusal is the thing being tested, not the error message.
+
+    A negative control found this had no test at all: the whole check could be
+    deleted and the suite stayed green.
+    """
+
+    def setUp(self):
+        import tempfile
+
+        from focus.core.allowlist import Allowlist
+        from focus.core.plan import FocusSettings, Session, SessionStart
+        from focus.core.state import StoredState
+        from focus.daemon import now_boot_ms, now_wall_ms
+        from focus.store import SessionStore
+
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.path = str(pathlib.Path(self.directory.name) / "session.json")
+        self.store = SessionStore(self.path)
+        self.now_wall, self.now_boot = now_wall_ms(), now_boot_ms()
+        self._State = StoredState
+        self._Session = Session
+        self._Start = SessionStart
+        self._Settings = FocusSettings
+        self._Allowlist = Allowlist
+
+    def _store_session(self, age_ms: int):
+        self.store.save(self._State(
+            session=self._Session(
+                self._Settings(),
+                self._Start(wall_ms=self.now_wall - age_ms, boot_ms=self.now_boot - age_ms),
+            ),
+            allowlist=self._Allowlist(task="running", freeze=("discord",)),
+        ))
+
+    def _run(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = cli.main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_starting_is_refused_while_a_session_runs(self):
+        self._store_session(age_ms=60_000)
+        code, _, err = self._run(["--session", self.path, "start"])
+        self.assertEqual(code, 1)
+        self.assertIn("already running", err)
+        self.assertIn("needs sudo", err)
+
+    def test_the_refusal_names_the_phase_and_the_time_left(self):
+        # Formatted as a countdown rather than whole minutes. Flooring to
+        # minutes made this test brittle and the message wrong: a session a
+        # second into a 25 minute phase reported 23 minutes left.
+        import re
+
+        self._store_session(age_ms=60_000)
+        _, _, err = self._run(["--session", self.path, "start"])
+        self.assertIn("focus", err)
+        self.assertRegex(err, r"\b24:00 left\b")
+
+    def test_the_running_session_is_left_exactly_as_it_was(self):
+        self._store_session(age_ms=60_000)
+        before = self.store.load()
+        self._run(["--session", self.path, "start", "--focus", "5"])
+        self.assertEqual(self.store.load(), before)
+
+    def test_a_finished_session_does_not_block_a_new_one(self):
+        # It reaches the root check instead, which is the next barrier rather
+        # than this one. A finished session the daemon has not cleared yet
+        # must not lock you out of starting another.
+        total = self._Settings().build_plan().total_ms
+        self._store_session(age_ms=total + 1000)
+        code, _, err = self._run(["--session", self.path, "start"])
+        self.assertEqual(code, 1)
+        self.assertIn("needs root", err)
+        self.assertNotIn("already running", err)
+
+    def test_with_no_session_it_reaches_the_root_check(self):
+        code, _, err = self._run(["--session", self.path, "start"])
+        self.assertEqual(code, 1)
+        self.assertIn("needs root", err)
+
+    def test_stopping_without_root_is_refused_even_with_a_session_running(self):
+        self._store_session(age_ms=60_000)
+        code, _, err = self._run(["--session", self.path, "stop"])
+        self.assertEqual(code, 1)
+        self.assertIn("needs root", err)
+        self.assertIsNotNone(self.store.load())
+
+    def test_status_shows_the_running_session_without_root(self):
+        self._store_session(age_ms=60_000)
+        code, out, _ = self._run(["--session", self.path, "status"])
+        self.assertEqual(code, 0)
+        self.assertIn("running", out)
+        self.assertIn("focus 1 of 7", out)
+        self.assertIn("discord", out)
