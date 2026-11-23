@@ -31,13 +31,24 @@ ExecStopPost=/opt/focus/bin/focusctl release
 Restart=on-failure
 RestartSec=2
 
-# Modest hardening only. ProtectSystem=strict and ProtectKernelTunables=yes
-# would both make /sys read only, and writing cgroup.freeze and cgroup.procs
-# is the entire job, so they are deliberately absent rather than forgotten.
+# One hardening option, and it is the one that needs no mount namespace.
 NoNewPrivileges=yes
-ProtectHome=yes
-PrivateTmp=yes
-ReadWritePaths=/sys/fs/cgroup /etc/focus
+
+# Deliberately absent, in two groups.
+#
+# ProtectSystem=strict and ProtectKernelTunables=yes would make /sys read
+# only, and writing cgroup.freeze and cgroup.procs is the entire job, so those
+# can never be set here.
+#
+# ProtectHome, PrivateTmp and ReadWritePaths are different: they are probably
+# fine and would be real improvements, since this daemon never reads a home
+# directory. But each of them puts the service in a mount namespace, and
+# whether cgroupfs writes still behave there has not been tested on this
+# machine, because testing it needs root. Shipping untested hardening that
+# could break the one thing the service does, in exchange for a benefit nobody
+# has measured, is the wrong trade for a first install. Add them once the
+# daemon has been seen working, one at a time, checking the holder still
+# freezes after each.
 
 [Install]
 WantedBy=multi-user.target
