@@ -53,7 +53,8 @@ if [ "${1:-}" = "--uninstall" ]; then
             "$PREFIX/bin/focusctl" release || true
         fi
     fi
-    rm -f "$UNIT_DIR/focus-daemon.service" "$LINK_DIR/focusctl"
+    rm -f "$UNIT_DIR/focus-daemon.service" "$LINK_DIR/focusctl" \
+          "$LINK_DIR/focus" "$LINK_DIR/focus-overlay"
     rm -rf "$PREFIX"
     [ -z "$DESTDIR" ] && systemctl daemon-reload
     echo "removed. $CONFIG is left alone, in case there is an allowlist in it."
@@ -98,18 +99,24 @@ WRAPPER
 }
 write_wrapper focus-daemon daemon
 write_wrapper focusctl cli
+write_wrapper focus gui
+write_wrapper focus-overlay overlay
 
 # shellcheck disable=SC2086
 install -d $OWN -m 0755 "$CONFIG" "$UNIT_DIR" "$LINK_DIR"
 # shellcheck disable=SC2086
 install $OWN -m 0644 "$HERE/packaging/focus-daemon.service" "$UNIT_DIR/focus-daemon.service"
-ln -sf "$RUNTIME_PREFIX/bin/focusctl" "$LINK_DIR/focusctl"
+for linked in focusctl focus focus-overlay; do
+    ln -sf "$RUNTIME_PREFIX/bin/$linked" "$LINK_DIR/$linked"
+done
 [ -z "$DESTDIR" ] && systemctl daemon-reload
 
 echo
 echo "installed:"
 echo "  daemon    $PREFIX/bin/focus-daemon"
 echo "  command   focusctl  (symlink in $LINK_DIR)"
+echo "  window    focus     (symlink in $LINK_DIR)"
+echo "  timer     focus-overlay  (symlink in $LINK_DIR)"
 echo "  unit      $UNIT_DIR/focus-daemon.service  (installed, not enabled)"
 echo "  config    $CONFIG"
 if [ -n "$DESTDIR" ]; then

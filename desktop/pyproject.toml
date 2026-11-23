@@ -19,6 +19,10 @@ dependencies = []
 focusctl = "focus.cli:main"
 focus-daemon = "focus.daemon:main"
 
+[project.gui-scripts]
+focus = "focus.gui:main"
+focus-overlay = "focus.overlay:main"
+
 [build-system]
 requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"

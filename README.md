@@ -104,6 +104,35 @@ Starting a session while one is already running is refused, rather than
 queued. Otherwise it would be a way to end a session early without sudo:
 replace it with a plan whose first phase is a break.
 
+### The windows
+
+Two, and they are built differently on purpose.
+
+`focus` is the main window: what is running, how long is left, and the two
+buttons that change it. An ordinary Wayland window, since nothing about it
+needs to be pinned anywhere.
+
+`focus-overlay` is the floating timer, and it forces itself onto XWayland.
+Wayland deliberately gives applications no control over stacking, and the
+protocol that would allow it, `wlr-layer-shell`, is a wlroots extension that
+Mutter does not implement. An X11 client under XWayland can still set
+`_NET_WM_STATE_ABOVE`, and Mutter honours it. That was checked on this machine
+before any of it was written: the atom comes back in `_NET_WM_STATE`, and that
+property is set by the window manager rather than the client, so its presence
+means the request was accepted rather than merely made. It is a dock type
+window, so it sits above normal windows, stays on every workspace, never
+appears in the taskbar and reserves no screen space. Drag to move it, right
+click to close it, and it remembers where you left it.
+
+That choice also pins the toolkit to GTK3: GTK4 removed window stacking
+entirely, so `set_keep_above` does not exist there.
+
+Neither window needs any privileges to show the timer. Both read
+`/etc/focus/session.json`, which is world readable, and work out the phase
+with the same pure code the daemon uses, so none of the three can disagree
+about how long is left. Starting and stopping go through `pkexec`, which keeps
+the password barrier the design depends on while moving it off the terminal.
+
 ### Installing it
 
 The package is copied to `/opt/focus` rather than run from this checkout, and
