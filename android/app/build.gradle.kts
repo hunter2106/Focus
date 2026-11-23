@@ -61,3 +61,26 @@ dependencies {
 
     testImplementation(libs.junit)
 }
+
+// NoEmDashTest walks every tracked file in the repository, which is an input
+// Gradle cannot infer from the compiled test classes. Without declaring it the
+// task is up to date whenever nothing in this module changed, so an em dash
+// added to a Markdown file or to the PC side passed a local run and would have
+// passed CI on a restored Gradle cache. Verified by planting one and watching
+// the task report BUILD SUCCESSFUL without running.
+//
+// The declaration is deliberately the repository root with the build outputs
+// excluded, rather than turning caching off, so the task still skips when
+// genuinely nothing has changed.
+tasks.withType<Test>().configureEach {
+    inputs.files(
+        rootProject.layout.projectDirectory.dir("..").asFileTree.matching {
+            include("**/*.kt", "**/*.kts", "**/*.java", "**/*.xml", "**/*.md")
+            include("**/*.toml", "**/*.properties", "**/*.pro", "**/*.txt")
+            include("**/*.sh", "**/*.yml", "**/*.yaml", "**/*.py", "**/*.json")
+            include("**/*.service", "**/*.cfg")
+            exclude("**/build/**", "**/.gradle/**", "**/.kotlin/**", "**/.git/**")
+            exclude("**/__pycache__/**", "**/.venv/**", "**/node_modules/**")
+        },
+    ).withPropertyName("houseStyleSources").withPathSensitivity(PathSensitivity.RELATIVE)
+}

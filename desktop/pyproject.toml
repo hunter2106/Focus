@@ -1,0 +1,27 @@
+# No dependencies, on purpose. The daemon runs as root, so every third party
+# package would be code running as root that nobody in this project reviewed,
+# and the whole PC side fits inside the standard library: http.server for the
+# session API, the avahi command line tool for discovery, and /sys/fs/cgroup
+# for the freezing.
+#
+# It is packaged rather than run from a checkout because a root service must
+# not execute code from a directory its own user can write to. Anyone who can
+# edit the daemon can stop the daemon, which would defeat the one thing the
+# sudo requirement is there for. The installer copies it to a root owned path.
+[project]
+name = "focus-desktop"
+version = "0.1.0"
+description = "The PC half of Focus: one session, enforced on two devices"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+focusctl = "focus.cli:main"
+focus-daemon = "focus.daemon:main"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["focus*"]

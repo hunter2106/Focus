@@ -73,3 +73,27 @@ jobs:
             android/app/build/test-results/
           retention-days: 7
           if-no-files-found: ignore
+
+  # Fast, no dependencies, and independent of the Android job on purpose: the
+  # PC half has to be checkable without a JDK and an Android SDK. It runs its
+  # own copy of the house style check for the same reason.
+  desktop:
+    name: PC tests
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: desktop
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      # Pinned to the version on the machine this is developed on, so the
+      # tests cannot start depending on a newer standard library by accident.
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v6.0.0
+        with:
+          python-version: '3.10'
+
+      - name: Unit tests
+        run: python -m unittest discover -s tests -t . -v
