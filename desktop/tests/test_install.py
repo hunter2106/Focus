@@ -30,6 +30,26 @@ def repo_root() -> pathlib.Path:
 ROOT = repo_root()
 DESKTOP = ROOT / "desktop"
 INSTALLER = DESKTOP / "packaging" / "install.sh"
+REAL_PREFIX = pathlib.Path("/opt/focus")
+
+
+def fingerprint(path: pathlib.Path) -> tuple:
+    """
+    Enough of a directory to notice if anything in it changed.
+
+    Returns a marker for absent rather than raising, so the same comparison
+    works on a machine with Focus installed and one without.
+    """
+    if not path.exists():
+        return ("absent",)
+    entries = []
+    for child in sorted(path.rglob("*")):
+        try:
+            info = child.stat()
+        except OSError:
+            continue
+        entries.append((str(child.relative_to(path)), info.st_size, int(info.st_mtime)))
+    return ("present", tuple(entries))
 
 
 @unittest.skipUnless(INSTALLER.is_file(), "installer missing")
@@ -38,6 +58,7 @@ class StagedInstall(unittest.TestCase):
     def setUpClass(cls):
         cls.directory = tempfile.mkdtemp(prefix="focus-install-test-")
         cls.stage = pathlib.Path(cls.directory)
+        cls.real_before = fingerprint(REAL_PREFIX)
         result = subprocess.run(
             ["sh", str(INSTALLER)],
             env=dict(os.environ, DESTDIR=str(cls.stage)),
@@ -45,6 +66,7 @@ class StagedInstall(unittest.TestCase):
             text=True,
         )
         cls.result = result
+        cls.real_after = fingerprint(REAL_PREFIX)
 
     @classmethod
     def tearDownClass(cls):
@@ -58,9 +80,19 @@ class StagedInstall(unittest.TestCase):
         self.assertEqual(self.result.returncode, 0, self.result.stderr)
         self.assertIn("staged install", self.result.stdout)
 
-    def test_it_says_nothing_outside_the_staging_directory_changed(self):
-        # And it had better be true, since this runs on a developer machine.
-        self.assertFalse(pathlib.Path("/opt/focus").exists())
+    def test_a_staged_run_leaves_a_real_install_untouched(self):
+        # Compared before and after rather than asserted absent. The first
+        # version of this checked that /opt/focus did not exist, which passed
+        # only because nothing was installed yet and failed the moment it was.
+        # A test that passes because the thing it guards is missing is not
+        # testing anything.
+        self.assertEqual(self.real_before, self.real_after)
+
+    def test_the_staged_run_wrote_only_inside_the_staging_directory(self):
+        for path in self.stage.rglob("*"):
+            with self.subTest(path=str(path)):
+                self.assertTrue(str(path).startswith(str(self.stage)))
+        self.assertTrue((self.stage / "opt" / "focus").is_dir())
 
     def test_every_source_file_is_installed(self):
         expected = sorted(
@@ -99,6 +131,16 @@ class StagedInstall(unittest.TestCase):
         for name in ("focus-daemon", "focusctl"):
             with self.subTest(name=name):
                 self.assertIn("python3 -I", (self.prefix / "bin" / name).read_text())
+
+    def test_the_wrappers_write_no_bytecode_into_the_install(self):
+        # -B, so /opt/focus stays exactly what the installer put there and can
+        # be diffed against the repository. Without it the daemon wrote
+        # __pycache__ there on its first start, which a real install showed
+        # and this suite could not have caught, since it only ever checks what
+        # the installer produces.
+        for name in ("focus-daemon", "focusctl"):
+            with self.subTest(name=name):
+                self.assertIn("-B", (self.prefix / "bin" / name).read_text())
 
     def test_the_wrappers_pass_arguments_through(self):
         for name in ("focus-daemon", "focusctl"):

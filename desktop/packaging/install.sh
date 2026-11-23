@@ -81,10 +81,17 @@ echo "writing the entry points"
 # directory that user can write to. It also means PYTHONPATH cannot be used to
 # say where the package is, which was checked rather than assumed, so the one
 # root owned directory is inserted explicitly instead.
+#
+# -B is not a security flag. Without it the daemon writes __pycache__ into
+# /opt/focus on its first start, root owned and harmless, but it means the
+# install directory is no longer what the installer put there and cannot be
+# checksummed or diffed against the repository. Observed on a real install
+# rather than predicted. The startup cost is irrelevant for a daemon that runs
+# for hours and a few milliseconds for focusctl.
 write_wrapper() {
     cat > "$PREFIX/bin/$1" <<WRAPPER
 #!/bin/sh
-exec /usr/bin/python3 -I -c 'import sys; sys.path.insert(0, "$RUNTIME_PREFIX"); from focus.$2 import main; sys.exit(main())' "\$@"
+exec /usr/bin/python3 -I -B -c 'import sys; sys.path.insert(0, "$RUNTIME_PREFIX"); from focus.$2 import main; sys.exit(main())' "\$@"
 WRAPPER
     [ "$(id -u)" -eq 0 ] && chown root:root "$PREFIX/bin/$1"
     chmod 0755 "$PREFIX/bin/$1"
