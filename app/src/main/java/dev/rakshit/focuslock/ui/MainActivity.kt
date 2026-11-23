@@ -30,12 +30,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         applyEdgeToEdge()
         setContent {
-            FocusLockTheme {
+            FocusTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
                 ) {
-                    FocusLockApp()
+                    FocusApp()
                 }
             }
         }
@@ -49,7 +49,7 @@ private enum class Tab(val labelRes: Int, val iconRes: Int) {
 }
 
 @Composable
-private fun FocusLockApp() {
+private fun FocusApp() {
     var tab by rememberSaveable { mutableStateOf(Tab.TIMER) }
     val tabs = remember { Tab.entries }
 

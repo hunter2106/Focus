@@ -51,7 +51,7 @@ class BlockActivity : ComponentActivity() {
         val blockedPackage = intent.getStringExtra(EXTRA_PACKAGE)
 
         setContent {
-            FocusLockTheme {
+            FocusTheme {
                 val store = remember { Graph.store(this) }
                 val state by store.sessionState
                     .collectAsStateWithLifecycle(SessionState.Loading)

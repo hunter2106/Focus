@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Build entry point for FocusLock.
+# Build entry point for Focus.
 #
 # ./gradlew needs a java on PATH before Gradle even starts, so this wrapper
 # supplies the local toolchain explicitly. That keeps the build working without
