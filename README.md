@@ -7,6 +7,11 @@ uninstalled in a moment of weakness.
 Built for one phone, a Motorola Edge 60 Pro, and installed by sideloading. Not
 aimed at the Play Store, which rejects accessibility-based blockers.
 
+## Layout
+
+The Android app lives in `android/`. Gradle commands run from there, not from
+the repository root.
+
 ## How it works
 
 Android gives no app the power to block another one outright. There are two
@@ -87,7 +92,8 @@ Nothing is installed system wide. Everything lives under `~/Android`:
 clone builds without touching any shell profile:
 
 ```
-./gw :app:testDebugUnitTest     # 28 unit tests
+cd android
+./gw :app:testDebugUnitTest     # 39 unit tests
 ./gw :app:assembleDebug         # app/build/outputs/apk/debug/app-debug.apk
 ./gw :app:lintDebug
 ```
@@ -122,7 +128,7 @@ It caught one within a minute of being written.
 
 Lint reports no issues, and `warningsAsErrors` is on so it stays that way. One
 check is disabled, `ObsoleteSdkInt`, because its suggestion breaks the build;
-the reason is written next to it in `app/build.gradle.kts`.
+the reason is written next to it in `android/app/build.gradle.kts`.
 
 ### In CI
 
