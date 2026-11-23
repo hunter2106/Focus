@@ -15,7 +15,7 @@ import os
 import pathlib
 import sys
 
-from . import cgroups
+from . import cgroups, selftest
 from .core.allowlist import Allowlist
 from .core.format import format_clock, format_span
 from .core.holding import DEFAULT_HOLDER, is_system_holder
@@ -239,6 +239,35 @@ def cmd_release(args) -> int:
     return 0
 
 
+def cmd_selftest(args) -> int:
+    """
+    One command instead of seven.
+
+    Starts its own process to freeze, so it needs no app open, and attempts
+    both escapes as the invoking user rather than describing them.
+    """
+    store = SessionStore(args.session)
+    state = store.load()
+    active = state is not None and state.session.snapshot(now_wall_ms(), now_boot_ms()) is not None
+
+    checks = selftest.run(holder=args.selftest_holder, session_active=active)
+    width = max(len(check.name) for check in checks)
+    for check in checks:
+        mark = "pass" if check.passed else "FAIL"
+        print(f"  {mark}  {check.name.ljust(width)}  {check.detail}")
+
+    failed = [check for check in checks if not check.passed]
+    print()
+    if failed:
+        # Flushed first, because stderr is unbuffered and would otherwise
+        # print the verdict above the checks it is about.
+        sys.stdout.flush()
+        print(f"{len(failed)} of {len(checks)} checks failed.", file=sys.stderr)
+        return 1
+    print(f"All {len(checks)} checks passed. Held apps cannot be freed without root.")
+    return 0
+
+
 def cmd_verify_escape(args) -> int:
     """
     Prove, as yourself and without sudo, that a held app cannot be freed.
@@ -311,9 +340,15 @@ def main(argv: list[str] | None = None) -> int:
         ("hold", cmd_hold, "move blocked apps into the frozen holder (root)"),
         ("release", cmd_release, "thaw the holder (root)"),
         ("verify-escape", cmd_verify_escape, "prove a held app cannot be freed without root"),
+        ("selftest", cmd_selftest, "prove the whole mechanism in one command (root)"),
     ):
         command = sub.add_parser(name, help=help_text)
         command.set_defaults(func=handler)
+        if name == "selftest":
+            command.add_argument(
+                "--selftest-holder", default=selftest.SELFTEST_HOLDER,
+                help="holder to use, kept separate from the one a session uses",
+            )
         if name == "start":
             command.add_argument("--focus", type=int, default=25, help="focus minutes")
             command.add_argument("--short-break", type=int, default=5)

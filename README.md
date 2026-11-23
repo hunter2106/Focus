@@ -115,11 +115,25 @@ and rewriting the daemon is a way to stop the daemon.
 DESTDIR=/tmp/staged desktop/packaging/install.sh   # try it with no root at all
 sudo desktop/packaging/install.sh                  # installs, enables nothing
 sudo systemctl enable --now focus-daemon
+sudo focusctl selftest                             # prove the whole mechanism
 sudo focusctl start --focus 25
 focusctl status
 sudo focusctl stop                                 # ending early, the hard path
 sudo desktop/packaging/install.sh --uninstall
 ```
+
+`focusctl selftest` is the one worth running after any change to the freezing
+or holding code. It starts its own process to freeze, so it needs no app open,
+creates a holder, moves the process in, and then attempts both escapes **as
+the invoking user** rather than describing them: thawing the holder by hand,
+and migrating the held process out into a cgroup the user owns. Both must
+fail. It refuses to run while a session is live, because thawing a holder to
+prove thawing works would release the apps that session is holding, and it
+uses its own holder so that cannot happen even if the refusal is ever wrong.
+
+Privilege is dropped by forking and calling setuid rather than shelling out
+through sudo, so the result cannot depend on how sudo happens to be configured
+on the machine being tested.
 
 `DESTDIR` stages the whole thing somewhere else, as you, with nothing touched
 outside that directory. That is not a courtesy to packagers: it is how
@@ -257,7 +271,7 @@ sizes itself.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 246 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 265 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 ```
