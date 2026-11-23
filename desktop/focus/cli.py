@@ -289,39 +289,55 @@ def cmd_verify_escape(args) -> int:
     print(f"kind     {'root owned' if is_system_holder(holder) else 'SANDBOX, expect every attempt to SUCCEED'}")
     print(f"holding  {len(held)} processes\n")
 
-    results = []
+    # Outcomes rather than booleans, so a check that could not run is not
+    # counted as one that passed. The first version of this printed "held apps
+    # cannot be freed without root" after testing nothing at all about held
+    # apps, because with an empty holder the second check simply appended
+    # nothing and all() of one True is True. A conclusion drawn from a check
+    # that never ran is the whole failure mode this command exists to avoid.
+    refused: list[str] = []
+    succeeded: list[str] = []
+    skipped: list[str] = []
 
     print("1. thaw the holder by hand")
     try:
         (cgroups._abs(holder) / "cgroup.freeze").write_text("0")
         print("   SUCCEEDED, so the holder is not protecting anything")
-        results.append(False)
+        succeeded.append("thawing the holder")
     except OSError as error:
         print(f"   refused: {error.__class__.__name__}, errno {error.errno}")
-        results.append(True)
+        refused.append("thawing the holder")
 
     print("\n2. migrate a held process out into a cgroup you own")
     if not held:
-        print("   nothing held, so nothing to try")
+        print("   SKIPPED: nothing is held, so there is no process to try moving.")
+        print("   Start an app from the blocklist during a focus phase, then run this again.")
+        skipped.append("migrating a held process out")
     else:
         own = cgroups.self_cgroup()
         try:
             (cgroups._abs(own) / "cgroup.procs").write_text(str(held[0].pid))
             print(f"   SUCCEEDED, pid {held[0].pid} escaped into {own}")
-            results.append(False)
+            succeeded.append("migrating a held process out")
         except OSError as error:
             print(f"   refused: {error.__class__.__name__}, errno {error.errno}")
             print("   this is the delegation containment rule: the common ancestor of")
             print("   the holder and anything of yours is the root cgroup, and its")
             print("   cgroup.procs is root owned")
-            results.append(True)
+            refused.append("migrating a held process out")
 
     print()
-    if all(results) and results:
-        print("Held apps cannot be freed without root.")
+    if succeeded:
+        sys.stdout.flush()
+        print("These escapes worked, so the holder is not giving the guarantee: "
+              + "; ".join(succeeded), file=sys.stderr)
+        return 1
+    if skipped:
+        print(f"{len(refused)} of {len(refused) + len(skipped)} checks ran, and were refused.")
+        print("Still unproven here: " + "; ".join(skipped) + ".")
         return 0
-    print("At least one escape worked. The holder is not giving the guarantee.", file=sys.stderr)
-    return 1
+    print("Both escapes were refused. Held apps cannot be freed without root.")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
