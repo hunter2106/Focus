@@ -19,7 +19,8 @@ and /sys, and gets back a list of paths to write to.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, field
 
 # /proc/PID/comm is truncated to 15 characters by the kernel, so a long binary
 # name arrives clipped: telegram-desktop is seen as telegram-deskto. Matching
@@ -86,20 +87,67 @@ REFUSE_PATHS = (
     "/dev-hugepages.mount",
 )
 
+# The one positive constraint, and the strongest guard in this file.
+#
+# Everything else here is a list of things not to freeze, and a list like that
+# is only ever as good as its last update. This says instead where a freezable
+# thing is allowed to live: one scope or slice below the logged in user's
+# app.slice, which is where systemd puts launched applications. Nothing in
+# session.slice, nothing in system.slice, nothing in init.scope and nothing
+# the daemon runs can satisfy it, whatever it is called and whatever is in it.
+#
+# The uid is a pattern rather than 1000 so this does not quietly stop applying
+# on a machine with a different first user.
+FREEZABLE_LOCATION = re.compile(
+    r"^/user\.slice/user-\d+\.slice/user@\d+\.service/app\.slice/.+"
+)
+
+# Substrings that mean "refuse", matched against the cgroup path itself.
+#
+# This is a third independent signal, after the process names and the
+# location, and it exists because a process can rename itself: comm is
+# writable through prctl, so a check that only reads comm can be defeated by
+# the one thing it is protecting. A scope's name is assigned by systemd from
+# the desktop file or the unit, and the application cannot change it.
+#
+# Matching is a lowercase substring test, which also covers the \x2d escaping
+# systemd uses for a dash in a scope name.
+PROTECTED_PATH_TOKENS = (
+    "anthropic", "claude", "cowork",
+    "chrome", "chromium", "firefox", "brave", "edge",
+    "gnome-shell", "gnome-session", "session.slice", "gdm",
+    "dbus", "pipewire", "wireplumber", "pulse",
+    "terminal", "console", "ptyxis", "tmux", "screen",
+    "polkit", "keyring", "ssh", "sudo",
+    "ibus", "at-spi", "a11y",
+    "focus-daemon", "focusd",
+)
+
 
 @dataclass(frozen=True)
 class Scope:
     """
-    One freezable cgroup.
+    One candidate cgroup.
 
     processes is the RECURSIVE set of process names in it, because freezing a
     cgroup freezes its whole subtree. Passing only the directly attached
     processes would let a slice holding the compositor in a child look empty
     and therefore safe.
+
+    executables is the basename of each process's /proc/PID/exe, when it could
+    be read. It is a second, independent name for the same processes, and it
+    matters because comm is writable by the process itself while the exe link
+    is not. Protection reads both; the blocklist reads only comm, so the bias
+    is to protect readily and to freeze only on a narrow match.
     """
 
     path: str
     processes: tuple[str, ...]
+    executables: tuple[str, ...] = ()
+
+    @property
+    def identities(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(self.processes + self.executables))
 
 
 def name_matches(comm: str, name: str) -> bool:
@@ -137,6 +185,28 @@ def _is_ancestor_or_equal(ancestor: str, path: str) -> bool:
     if a == p or a == "/":
         return True
     return p.startswith(a + "/")
+
+
+def is_freezable_location(path: str) -> bool:
+    """
+    True only for a cgroup below the logged in user's app.slice.
+
+    Checked before anything else, and the reason is worth stating: a blocklist
+    of dangerous paths can be out of date, while this cannot. If a path does
+    not name a launched application, nothing about its contents can make it
+    freezable.
+    """
+    # search() with an explicit ^ rather than match(), so the anchoring is
+    # visible in the pattern instead of hiding in the choice of method. A
+    # negative control caught this: with match() the ^ was decorative, and
+    # deleting it changed nothing, which means nothing was testing it.
+    return bool(FREEZABLE_LOCATION.search(_norm(path)))
+
+
+def has_protected_token(path: str, tokens: tuple[str, ...] = PROTECTED_PATH_TOKENS) -> bool:
+    """True if the cgroup's own name says it holds something that must run."""
+    lowered = path.lower()
+    return any(token in lowered for token in tokens)
 
 
 def is_refused(path: str, refuse_paths: tuple[str, ...] = REFUSE_PATHS) -> bool:
@@ -178,16 +248,54 @@ def freeze_targets(
     The guards are checked before the match, in this order, so no bad entry in
     a blocklist and no future feature can suspend the desktop:
 
-      1. a refused path, or one protecting the daemon, is never frozen
-      2. a scope containing anything in never_freeze is never frozen
-      3. what is left is frozen only if it contains a blocklisted process
+      1. the path must name a launched application under app.slice
+      2. the path must not read as something that has to keep running
+      3. a refused path, or one protecting the daemon, is never frozen
+      4. a scope holding anything in never_freeze is never frozen, by either
+         its process name or its executable name
+      5. what is left is frozen only if its comm matches the blocklist
+
+    Four of the five are refusals and only the last can say yes, which is the
+    intended shape. Being wrong in the direction of freezing too little costs
+    a distraction; being wrong the other way ends the login session.
     """
     targets = []
     for scope in scopes:
+        if not is_freezable_location(scope.path):
+            continue
+        if has_protected_token(scope.path):
+            continue
         if is_refused(scope.path) or is_protected(scope.path, protected_paths):
             continue
-        if _any_matches(scope.processes, never_freeze):
+        if _any_matches(scope.identities, never_freeze):
             continue
         if _any_matches(scope.processes, blocked):
             targets.append(scope.path)
     return tuple(targets)
+
+
+def refusal_reason(
+    scope: Scope,
+    never_freeze=NEVER_FREEZE,
+    protected_paths: tuple[str, ...] = (),
+) -> str | None:
+    """
+    Why a scope would not be frozen, or None if it would be.
+
+    Separate from freeze_targets so a refusal can be reported and logged in
+    the words of the guard that produced it. A guard that refuses silently is
+    indistinguishable from a guard that is not running.
+    """
+    if not is_freezable_location(scope.path):
+        return "not a launched application under the user's app.slice"
+    if has_protected_token(scope.path):
+        return "its cgroup name says it holds something that has to keep running"
+    if is_refused(scope.path):
+        return "it holds the desktop session, or everything under it"
+    if is_protected(scope.path, protected_paths):
+        return "it contains, or is contained by, whatever is doing the freezing"
+    for name in scope.identities:
+        for protected in never_freeze:
+            if name_matches(name, protected):
+                return f"it contains {name}, which has to keep running"
+    return None
