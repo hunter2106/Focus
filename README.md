@@ -134,8 +134,12 @@ theory: `com.motorola.launcher3` for the launcher, and both
 `com.google.android.dialer` and `com.truecaller` for the dialer, which means
 Truecaller can never be blocked here.
 
+The timer screen also arranges itself for the space it has, checked on the
+device on its side: `timerMetrics()` is pure and tested, and puts the ring
+beside the controls once the content area is wide and under 400dp tall, rather
+than stacking a fixed 260dp ring into roughly 264dp of height and pushing the
+start button below the fold.
+
 What is still **not** covered by anything, and needs a long session to judge:
 whether the session survives Motorola's battery management with the screen off
-over hours, and whether the block screen reads well in day to day use. The
-timer screen is scrollable but cramped in landscape, where the 260dp phase ring
-takes most of the height.
+over hours, and whether the block screen reads well in day to day use.

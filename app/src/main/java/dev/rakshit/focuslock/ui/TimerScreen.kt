@@ -3,8 +3,11 @@ package dev.rakshit.focuslock.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -42,6 +45,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.rakshit.focuslock.R
 import dev.rakshit.focuslock.core.FocusSettings
 import dev.rakshit.focuslock.core.PhaseKind
+import dev.rakshit.focuslock.core.TimerLayout
+import dev.rakshit.focuslock.core.timerMetrics
 import dev.rakshit.focuslock.core.buildPlan
 import dev.rakshit.focuslock.core.formatClock
 import dev.rakshit.focuslock.core.formatSpan
@@ -71,14 +76,7 @@ fun TimerScreen() {
     val plan = remember(settings) { settings.buildPlan() }
     val running = session != null && snapshot != null
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
+    val ring: @Composable (Int) -> Unit = { ringDp ->
         PhaseRing(
             fraction = snapshot?.fractionDone ?: 0f,
             label = when (snapshot?.kind) {
@@ -91,8 +89,11 @@ fun TimerScreen() {
             sub = snapshot?.let {
                 stringResource(R.string.phase_of, it.humanIndex, it.totalPhases)
             } ?: formatSpan(plan.totalMs),
+            diameterDp = ringDp,
         )
+    }
 
+    val controls: @Composable ColumnScope.() -> Unit = {
         if (running) {
             OutlinedButton(onClick = { confirmEnd = true }, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.action_end_session))
@@ -115,6 +116,56 @@ fun TimerScreen() {
 
         PlanCard(settings = settings, enabled = !running) { change ->
             scope.launch { store.updateSettings(change) }
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val metrics = timerMetrics(
+            widthDp = maxWidth.value.toInt(),
+            heightDp = maxHeight.value.toInt(),
+        )
+
+        when (metrics.layout) {
+            TimerLayout.STACKED -> Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                content = {
+                    ring(metrics.ringDp)
+                    controls()
+                },
+            )
+
+            // Short and wide. Stacking here puts the ring in all of the height
+            // and leaves the width empty, so the start button ends up below the
+            // fold and has to be scrolled to.
+            TimerLayout.SIDE_BY_SIDE -> Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    ring(metrics.ringDp)
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    content = { controls() },
+                )
+            }
         }
     }
 
@@ -143,7 +194,13 @@ fun TimerScreen() {
 }
 
 @Composable
-private fun PhaseRing(fraction: Float, label: String, time: String, sub: String) {
+private fun PhaseRing(
+    fraction: Float,
+    label: String,
+    time: String,
+    sub: String,
+    diameterDp: Int,
+) {
     val progressColor = MaterialTheme.colorScheme.primary
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
 
@@ -151,7 +208,7 @@ private fun PhaseRing(fraction: Float, label: String, time: String, sub: String)
         modifier = Modifier.padding(top = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.size(260.dp)) {
+        Canvas(modifier = Modifier.size(diameterDp.dp)) {
             val strokeWidth = 20.dp.toPx()
             val inset = strokeWidth / 2f
             val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
