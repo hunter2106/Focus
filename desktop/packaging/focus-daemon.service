@@ -1,0 +1,43 @@
+# Focus, the PC half.
+#
+# Runs as root for one reason: the holder it moves blocked apps into lives
+# outside the cgroup subtree systemd delegates to the logged in user, which is
+# what stops a held app being thawed by hand. Everything else here follows
+# from that.
+#
+# The holder is /focus.slice/held, deliberately NOT inside this service's own
+# cgroup. KillMode defaults to control-group, so a stop or a crash would kill
+# everything under focus-daemon.service, and if the holder were in there a
+# restart of this unit would kill whatever it was holding. Outside it, held
+# apps survive the daemon entirely.
+
+[Unit]
+Description=Focus: hold distracting apps during a focus phase
+Documentation=https://github.com/hunter2106/Focus
+After=multi-user.target
+
+[Service]
+Type=simple
+ExecStart=/opt/focus/bin/focus-daemon
+
+# The safety net, and the reason this unit is worth reading. A frozen app
+# cannot be rescued conveniently: SIGKILL ends it but it stays a zombie until
+# a parent frozen beside it reaps it, so the escape is always the thaw. This
+# runs after the main process has gone for any reason, SIGKILL included, so
+# nothing is left held. The daemon also releases in a finally block; this is
+# the layer that covers the case where it never got the chance.
+ExecStopPost=/opt/focus/bin/focusctl release
+
+Restart=on-failure
+RestartSec=2
+
+# Modest hardening only. ProtectSystem=strict and ProtectKernelTunables=yes
+# would both make /sys read only, and writing cgroup.freeze and cgroup.procs
+# is the entire job, so they are deliberately absent rather than forgotten.
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/sys/fs/cgroup /etc/focus
+
+[Install]
+WantedBy=multi-user.target

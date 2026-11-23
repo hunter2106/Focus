@@ -12,8 +12,8 @@ accessibility-based blockers.
 
 - `android/` is the phone app. Gradle commands run from there, not from the
   repository root.
-- `desktop/` is the PC half: a `focusctl` command and, in time, a root owned
-  daemon. Python 3.10, no dependencies at all.
+- `desktop/` is the PC half: a root owned daemon and a `focusctl` command.
+  Python 3.10, no dependencies at all.
 
 The two share no code and do not need to. A session is one immutable fact, a
 plan and a start time, and the phase is derived from it rather than stored, so
@@ -72,6 +72,63 @@ A frozen app is still killable: `SIGKILL` terminates it at once, though it
 stays a zombie until its parent reaps it and the parent is usually frozen
 beside it. So a freeze cannot become a permanent hang, and thawing rather
 than killing is the first thing to try if anything looks stuck.
+
+### The daemon
+
+Read the clock, ask what should be true, make it so, sleep. It keeps no state
+between iterations, so there is no cached phase to go stale and no "am I
+holding" flag that can disagree with the kernel, and a daemon that crashes mid
+session and comes back computes the same answer as one that never stopped. The
+session on disk is the only state, and it is one immutable fact.
+
+`core/supervisor.py` is that decision as a pure function, so a whole session is
+walked in the tests in microseconds with the clock, the sleep and the cgroups
+all injected. The loop sleeps until the next phase boundary rather than past
+it, and polls once a second within a focus phase so an app launched mid phase
+is caught rather than running until the next boundary.
+
+Releasing is wired into three places, which is not belt and braces: a held app
+cannot be rescued conveniently, so if the daemon goes away with apps held and
+nothing thaws them, they stay held until a reboot destroys the cgroups. So
+there is a `finally` in the loop, an `ExecStopPost` in the unit that runs even
+after a `SIGKILL`, and a sweep at startup for anything an earlier run left
+frozen.
+
+The session lives in `/etc/focus/session.json`, root owned and world readable:
+readable so `focusctl status` works without sudo, and root owned because the
+user chose a session that needs sudo to stop, so the file saying one is running
+must not be one they can delete. Writes are atomic, so a daemon killed mid
+write cannot leave a session that decodes to something between two plans.
+
+Starting a session while one is already running is refused, rather than
+queued. Otherwise it would be a way to end a session early without sudo:
+replace it with a plan whose first phase is a break.
+
+### Installing it
+
+The package is copied to `/opt/focus` rather than run from this checkout, and
+that is a security decision. A root service that executes code from a
+directory its own user can write to is a root service that user can rewrite,
+and rewriting the daemon is a way to stop the daemon.
+
+```
+sudo desktop/packaging/install.sh      # installs, enables nothing
+sudo systemctl enable --now focus-daemon
+sudo focusctl start --focus 25
+focusctl status
+sudo focusctl stop                     # ending early, which is the hard path
+sudo desktop/packaging/install.sh --uninstall
+```
+
+The entry points run `python3 -I`, so the interpreter ignores `PYTHONPATH` and
+the user's site-packages and cannot be pointed at other code. That flag also
+means `PYTHONPATH` cannot be used to tell it where the package is, which was
+checked rather than assumed, so the one root owned directory is inserted
+explicitly instead.
+
+The allowlist you prepare lives in `~/.config/focus/allowlist.json` and is read
+once, when a session starts, then stored inside the session. Editing it mid
+session does nothing, by design.
 
 ## How it works
 
@@ -190,9 +247,9 @@ sizes itself.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 160 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 231 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
-python3 -m focus.cli status                  # the holder and its contents
+python3 -m focus.cli status                  # the session, the holder, contents
 ```
 
 Almost all of it is pure and runs as values. The one exception is
@@ -203,9 +260,17 @@ It needs no root and skips where there is no systemd user session, which is the
 case on a CI runner.
 
 Every guard in the freezing and holding code has been checked by putting its
-bug back and watching the suite go red. That found two guards with no test
+bug back and watching the suite go red. That found three guards with no test
 behind them and one that was decorative: `re.match` already anchors, so a `^`
 in the location pattern was doing nothing at all.
+
+The daemon has also been run for real across a phase boundary, against a live
+process in a sandbox holder, with a session arranged to have four seconds of
+focus left. It held, then released within the poll interval of the boundary,
+and the whole run produced four lines of log. The first attempt produced
+rather more, because `release()` was returning how many processes were in the
+holder rather than how many it had just released, so a five minute break would
+have logged the same line six hundred times.
 
 One of them walks every tracked source file and fails the build on an em dash.
 It caught one within a minute of being written.

@@ -282,6 +282,7 @@ class HoldReport:
     holder: str
     system_holder: bool
     moved: tuple[int, ...] = ()
+    moved_names: tuple[str, ...] = ()
     kept: tuple[tuple[int, str], ...] = ()
     vanished: tuple[int, ...] = ()
     failed: tuple[tuple[int, str], ...] = ()
@@ -425,18 +426,22 @@ def hold(
     )
 
     moved: list[int] = []
+    names: list[str] = []
     kept: list[tuple[int, str]] = []
     vanished: list[int] = []
     failed: list[tuple[int, str]] = []
     own = os.getpid()
 
     for path in chosen:
-        decision: HoldDecision = decide_hold(_processes_of(path), own_pid=own)
+        processes = _processes_of(path)
+        by_pid = {process.pid: process.comm for process in processes}
+        decision: HoldDecision = decide_hold(processes, own_pid=own)
         kept.extend(decision.keep)
         for pid in decision.move:
             problem = _move_pid(pid, holder)
             if problem is None:
                 moved.append(pid)
+                names.append(by_pid.get(pid, "?"))
             elif problem == "gone":
                 vanished.append(pid)
             else:
@@ -446,6 +451,7 @@ def hold(
         holder=holder,
         system_holder=is_system_holder(holder),
         moved=tuple(moved),
+        moved_names=tuple(dict.fromkeys(names)),
         kept=tuple(kept),
         vanished=tuple(vanished),
         failed=tuple(failed),
@@ -455,16 +461,26 @@ def hold(
 
 def release(holder: str = DEFAULT_HOLDER, protected_paths: tuple[str, ...] = ()) -> int:
     """
-    Thaw the holder, and report how many processes were in it.
+    Thaw the holder, and report how many processes this call released.
 
-    The held processes stay where they are. Their original scopes were
-    garbage collected by systemd the moment they emptied, measured here, so
-    there is nothing to put them back into, and moving them again would be a
-    second migration for no gain. They run normally from this point.
+    Zero when the holder was already thawed, which is the normal case on every
+    tick of a break after the first. The count is how many were just released,
+    not how many are in there, so a caller can log a transition without
+    logging the same line twice a second for five minutes. That distinction
+    was a real bug: the first boundary run printed "released 1 processes" on
+    every poll.
+
+    The held processes stay where they are. Their original scopes were garbage
+    collected by systemd the moment they emptied, measured here, so there is
+    nothing to put them back into, and moving them again would be a second
+    migration for no gain. They run normally from this point.
     """
+    if not _abs(holder).is_dir():
+        return 0
+    if not is_frozen(holder):
+        return 0
     held = len(_pids_in(holder))
-    if _abs(holder).is_dir():
-        set_holder_frozen(holder, False, protected_paths=protected_paths)
+    set_holder_frozen(holder, False, protected_paths=protected_paths)
     return held
 
 
