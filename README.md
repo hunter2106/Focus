@@ -1,4 +1,4 @@
-# FocusLock
+# Focus
 
 A pomodoro timer for Android that blocks the apps you choose while a focus
 phase is running, lets them through during the breaks, and resists being

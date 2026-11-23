@@ -15,7 +15,7 @@ import androidx.compose.ui.platform.LocalContext
  * with it.
  */
 @Composable
-fun FocusLockTheme(content: @Composable () -> Unit) {
+fun FocusTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val dark = isSystemInDarkTheme()
     val colorScheme = if (dark) {

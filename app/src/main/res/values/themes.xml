@@ -8,7 +8,7 @@
       Theme.DeviceDefault.DayNight is the platform's own light and dark theme.
       It has no NoActionBar variant, so the title bar is switched off here.
     -->
-    <style name="Theme.FocusLock" parent="@android:style/Theme.DeviceDefault.DayNight">
+    <style name="Theme.Focus" parent="@android:style/Theme.DeviceDefault.DayNight">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowBackground">@color/window_background</item>

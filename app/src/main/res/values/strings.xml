@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">FocusLock</string>
+    <string name="app_name">Focus</string>
 
     <string name="tab_timer">Timer</string>
     <string name="tab_apps">Apps</string>
@@ -40,9 +40,9 @@
 
     <string name="setup_intro">Android gives no app the power to block another one outright, so these grants are what make the blocking work. Each one opens a system screen, because only you can switch them on.</string>
     <string name="setup_accessibility_title">Accessibility service</string>
-    <string name="setup_accessibility_body">Lets FocusLock see which app comes to the front so it can bounce the blocked ones. It asks only for the window change event, never for the contents of your screen. Find FocusLock under Installed apps.</string>
+    <string name="setup_accessibility_body">Lets Focus see which app comes to the front so it can bounce the blocked ones. It asks only for the window change event, never for the contents of your screen. Find Focus under Installed apps.</string>
     <string name="setup_admin_title">Uninstall protection</string>
-    <string name="setup_admin_body">Makes FocusLock a device admin, which stops it being uninstalled while this is on. Turning it off again is the way to remove the app.</string>
+    <string name="setup_admin_body">Makes Focus a device admin, which stops it being uninstalled while this is on. Turning it off again is the way to remove the app.</string>
     <string name="setup_battery_title">Unrestricted battery</string>
     <string name="setup_battery_body">Motorola is aggressive about killing background work. Without this, a session can be cut short while the screen is off.</string>
     <string name="setup_notifications_title">Notifications</string>
@@ -71,7 +71,7 @@
     <string name="notification_complete_text">The whole plan is done. Blocked apps are open again.</string>
 
     <string name="accessibility_description">Watches which app comes to the front during a focus phase, so the apps you picked can be held back until the break. It reads the package name of the window only, never the contents of your screen.</string>
-    <string name="device_admin_label">FocusLock uninstall protection</string>
-    <string name="device_admin_explanation">Stops FocusLock being uninstalled on an impulse during a focus session. It takes no other control of the phone.</string>
-    <string name="device_admin_disable_warning">Turning this off lets FocusLock be uninstalled, so a focus session is no longer protected from a moment of weakness.</string>
+    <string name="device_admin_label">Focus uninstall protection</string>
+    <string name="device_admin_explanation">Stops Focus being uninstalled on an impulse during a focus session. It takes no other control of the phone.</string>
+    <string name="device_admin_disable_warning">Turning this off lets Focus be uninstalled, so a focus session is no longer protected from a moment of weakness.</string>
 </resources>
