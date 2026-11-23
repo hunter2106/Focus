@@ -14,10 +14,20 @@ case, since a whole process tree lives in one scope.
 
 from __future__ import annotations
 
+import errno
 import os
 import pathlib
+from dataclasses import dataclass
 
 from .core.freezer import Scope, freeze_targets, refusal_reason
+from .core.holding import (
+    DEFAULT_HOLDER,
+    HoldDecision,
+    Process,
+    decide_hold,
+    holder_refusal,
+    is_system_holder,
+)
 
 CGROUP_ROOT = pathlib.Path("/sys/fs/cgroup")
 FREEZE_FILE = "cgroup.freeze"
@@ -263,6 +273,199 @@ def kill_cgroup(rel: str) -> bool:
         return True
     except (FileNotFoundError, PermissionError, OSError):
         return False
+
+
+@dataclass(frozen=True)
+class HoldReport:
+    """What a hold actually did, so a refusal is never silent."""
+
+    holder: str
+    system_holder: bool
+    moved: tuple[int, ...] = ()
+    kept: tuple[tuple[int, str], ...] = ()
+    vanished: tuple[int, ...] = ()
+    failed: tuple[tuple[int, str], ...] = ()
+    scopes_refused: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def ok(self) -> bool:
+        return not self.failed
+
+
+class HolderUnavailable(RuntimeError):
+    pass
+
+
+def ensure_holder(holder: str = DEFAULT_HOLDER, protected_paths: tuple[str, ...] = ()) -> bool:
+    """
+    Create the holder if it is missing, and report whether it had to.
+
+    Validated before it is created, because mkdir with a bad path here would
+    make a cgroup that later gets frozen directly, outside every guard that
+    protects the rest of the hierarchy.
+    """
+    reason = holder_refusal(holder, protected_paths=protected_paths)
+    if reason is not None:
+        raise HolderUnavailable(f"{holder} cannot be a holder: {reason}.")
+    path = _abs(holder)
+    if path.is_dir():
+        return False
+    try:
+        path.mkdir(parents=True)
+    except PermissionError as error:
+        raise HolderUnavailable(
+            f"Cannot create {path}. The holder lives outside the delegated subtree, "
+            "which is the point of it, so creating it needs root."
+        ) from error
+    return True
+
+
+def set_holder_frozen(
+    holder: str = DEFAULT_HOLDER,
+    frozen: bool = True,
+    protected_paths: tuple[str, ...] = (),
+) -> None:
+    """
+    Freeze or thaw the holder itself.
+
+    The holder is the one cgroup this project freezes directly, so it does not
+    go through set_frozen() and its app.slice location constraint. It gets its
+    own narrower guard instead: the path must be a holder and nothing else.
+    """
+    reason = holder_refusal(holder, protected_paths=protected_paths)
+    if reason is not None:
+        raise RefusedFreeze(f"Refusing to freeze {holder}: {reason}.")
+    (_abs(holder) / FREEZE_FILE).write_text("1" if frozen else "0")
+
+
+def holder_processes(holder: str = DEFAULT_HOLDER) -> tuple[Process, ...]:
+    """Everything currently held, by both of its names."""
+    out = []
+    for pid in _pids_in(holder):
+        comm = _read(pathlib.Path(f"/proc/{pid}/comm"))
+        if comm:
+            out.append(Process(pid=int(pid), comm=comm, exe=_exe_of(pid)))
+    return tuple(out)
+
+
+def _processes_of(rel: str) -> tuple[Process, ...]:
+    out = []
+    for pid in _pids_in(rel):
+        comm = _read(pathlib.Path(f"/proc/{pid}/comm"))
+        if comm:
+            out.append(Process(pid=int(pid), comm=comm, exe=_exe_of(pid)))
+    return tuple(out)
+
+
+def _within(path: str, ancestor: str) -> bool:
+    """True if path is ancestor or sits beneath it."""
+    a = ancestor.rstrip("/") or "/"
+    p = path.rstrip("/") or "/"
+    return p == a or p.startswith(a + "/")
+
+
+def _move_pid(pid: int, holder: str) -> str | None:
+    """
+    Move one process into the holder. Returns None on success, else why not.
+
+    One pid per write: cgroup.procs takes a single pid, and a process that
+    has exited between being listed and being moved is the ordinary case
+    rather than an error.
+    """
+    try:
+        (_abs(holder) / PROCS_FILE).write_text(str(pid))
+        return None
+    except ProcessLookupError:
+        return "gone"
+    except PermissionError:
+        return "permission denied, which means this is not running as root"
+    except OSError as error:
+        # ESRCH arrives as a bare OSError from a write to cgroup.procs rather
+        # than as ProcessLookupError, so both spellings of "it exited" are
+        # treated the same.
+        if error.errno == errno.ESRCH:
+            return "gone"
+        return f"{error.__class__.__name__}: {error}"
+
+
+def hold(
+    blocked: tuple[str, ...],
+    holder: str = DEFAULT_HOLDER,
+    protected_paths: tuple[str, ...] | None = None,
+) -> HoldReport:
+    """
+    Move every blocked app into the frozen holder.
+
+    The order is the safety property. The holder is created and frozen while
+    it is still empty, and only then are processes moved in, so each one
+    arrives already frozen. Measured on this machine: migrating into a frozen
+    cgroup leaves it reporting "populated 1 frozen 1", with no window in which
+    the app runs free inside the holder.
+    """
+    protected = (self_cgroup(),) if protected_paths is None else protected_paths
+    ensure_holder(holder, protected_paths=protected)
+    set_holder_frozen(holder, True, protected_paths=protected)
+
+    # The holder is excluded from its own candidates. A sandbox holder sits
+    # under app.slice and therefore satisfies the location constraint, so
+    # without this it gets chosen as a scope to hold and its own contents are
+    # moved into itself. That is harmless, but it would mean the real holder
+    # is only safe because /focus.slice happens to fail the location test,
+    # and a guarantee that rests on a coincidence is not one.
+    scopes = tuple(
+        scope for scope in candidate_scopes(blocked)
+        if not _within(scope.path, holder)
+    )
+    chosen = freeze_targets(scopes, blocked, protected_paths=protected)
+    refused = tuple(
+        (scope.path, reason)
+        for scope in scopes
+        if scope.path not in chosen
+        and (reason := refusal_reason(scope, protected_paths=protected)) is not None
+    )
+
+    moved: list[int] = []
+    kept: list[tuple[int, str]] = []
+    vanished: list[int] = []
+    failed: list[tuple[int, str]] = []
+    own = os.getpid()
+
+    for path in chosen:
+        decision: HoldDecision = decide_hold(_processes_of(path), own_pid=own)
+        kept.extend(decision.keep)
+        for pid in decision.move:
+            problem = _move_pid(pid, holder)
+            if problem is None:
+                moved.append(pid)
+            elif problem == "gone":
+                vanished.append(pid)
+            else:
+                failed.append((pid, problem))
+
+    return HoldReport(
+        holder=holder,
+        system_holder=is_system_holder(holder),
+        moved=tuple(moved),
+        kept=tuple(kept),
+        vanished=tuple(vanished),
+        failed=tuple(failed),
+        scopes_refused=refused,
+    )
+
+
+def release(holder: str = DEFAULT_HOLDER, protected_paths: tuple[str, ...] = ()) -> int:
+    """
+    Thaw the holder, and report how many processes were in it.
+
+    The held processes stay where they are. Their original scopes were
+    garbage collected by systemd the moment they emptied, measured here, so
+    there is nothing to put them back into, and moving them again would be a
+    second migration for no gain. They run normally from this point.
+    """
+    held = len(_pids_in(holder))
+    if _abs(holder).is_dir():
+        set_holder_frozen(holder, False, protected_paths=protected_paths)
+    return held
 
 
 def running_as_root() -> bool:
