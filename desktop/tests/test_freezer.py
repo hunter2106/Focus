@@ -19,6 +19,7 @@ from focus.core.freezer import (
     freeze_targets,
     is_protected,
     name_matches,
+    refusal_reason,
 )
 
 USER = "/user.slice/user-1000.slice/user@1000.service"
@@ -144,3 +145,143 @@ class FreezeTargets(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FreezableLocation(unittest.TestCase):
+    """
+    The positive constraint, which is the strongest guard here.
+
+    Every other check is a list of things not to freeze, and such a list is
+    only as good as its last update. This one says where a freezable thing is
+    allowed to be, so something new and unrecognised is refused by default
+    rather than allowed by default.
+    """
+
+    def test_a_launched_application_is_in_a_freezable_place(self):
+        from focus.core.freezer import is_freezable_location
+
+        self.assertTrue(is_freezable_location(APPS + "/app-gnome-discord-1.scope"))
+        self.assertTrue(is_freezable_location(APPS + "/snap.discord.discord.x.scope"))
+
+    def test_the_session_slice_is_not_a_freezable_place(self):
+        from focus.core.freezer import is_freezable_location
+
+        self.assertFalse(is_freezable_location(USER + "/session.slice/x.scope"))
+
+    def test_system_services_are_not_a_freezable_place(self):
+        from focus.core.freezer import is_freezable_location
+
+        for path in ("/system.slice/cron.service", DAEMON, "/init.scope", "/"):
+            with self.subTest(path=path):
+                self.assertFalse(is_freezable_location(path))
+
+    def test_app_slice_itself_is_not_a_freezable_place(self):
+        from focus.core.freezer import is_freezable_location
+
+        self.assertFalse(is_freezable_location(APPS))
+
+    def test_the_user_id_is_not_hardcoded(self):
+        from focus.core.freezer import is_freezable_location
+
+        other = "/user.slice/user-1234.slice/user@1234.service/app.slice/app-x.scope"
+        self.assertTrue(is_freezable_location(other))
+
+    def test_a_path_that_merely_contains_the_right_words_is_not_enough(self):
+        from focus.core.freezer import is_freezable_location
+
+        self.assertFalse(is_freezable_location("/evil/user.slice/app.slice/app-x.scope"))
+
+    def test_the_pattern_is_anchored_at_the_start(self):
+        # Without the anchor, anything at all could be prefixed onto a real
+        # looking path and still match. A negative control found this: the
+        # anchor could be deleted and no test noticed.
+        from focus.core.freezer import is_freezable_location
+
+        self.assertFalse(is_freezable_location("/evil" + APPS + "/app-x.scope"))
+        self.assertFalse(
+            is_freezable_location("/system.slice/x.service" + APPS + "/app-x.scope")
+        )
+
+    def test_location_alone_refuses_a_scope_nothing_else_would_catch(self):
+        # The case that proves the constraint is doing work inside
+        # freeze_targets rather than only in its own unit test: a path outside
+        # app.slice, not in REFUSE_PATHS, holding nothing protected, with a
+        # blocklisted process in it. Every other guard passes this; only the
+        # location refuses it.
+        stray = "/user.slice/user-1000.slice/user@1000.service/background.slice/app-d.scope"
+        scope = Scope(stray, ("Discord",))
+        self.assertEqual(freeze_targets((scope,), BLOCKED), ())
+        self.assertIn("app.slice", refusal_reason(scope) or "")
+
+
+class ProtectedByName(unittest.TestCase):
+    def test_the_cgroup_name_alone_can_refuse(self):
+        # A third signal, independent of the process names, because comm is
+        # writable by the process itself through prctl while a scope name is
+        # assigned by systemd. An app that renames its own processes cannot
+        # rename its scope.
+        scopes = (Scope(APPS + "/app-com.anthropic.Claude-3883.scope", ("discord",)),)
+        self.assertEqual(freeze_targets(scopes, BLOCKED), ())
+
+    def test_the_browser_scope_is_refused_by_name(self):
+        scopes = (Scope(APPS + "/app-com.google.Chrome-2973.scope", ("discord",)),)
+        self.assertEqual(freeze_targets(scopes, BLOCKED), ())
+
+    def test_an_escaped_dash_in_a_scope_name_does_not_hide_the_token(self):
+        # systemd writes a dash as \x2d in a scope name, so the match is a
+        # plain lowercase substring test rather than anything structural.
+        scopes = (Scope(APPS + r"/app-gnome-google\x2dchrome-2973.scope", ("discord",)),)
+        self.assertEqual(freeze_targets(scopes, BLOCKED), ())
+
+    def test_an_ordinary_app_is_not_refused_by_name(self):
+        scopes = (Scope(APPS + "/app-gnome-discord-1.scope", ("Discord",)),)
+        self.assertEqual(freeze_targets(scopes, BLOCKED), (APPS + "/app-gnome-discord-1.scope",))
+
+
+class ProtectedByExecutable(unittest.TestCase):
+    def test_a_renamed_process_is_still_protected_by_its_executable(self):
+        # The attack this closes: a process sets its comm to something
+        # harmless, so a comm only check sees nothing worth protecting. The
+        # exe link is the kernel's answer and cannot be rewritten.
+        scope = Scope(
+            APPS + "/app-x.scope",
+            processes=("harmless", "discord"),
+            executables=("gnome-shell",),
+        )
+        self.assertEqual(freeze_targets((scope,), BLOCKED), ())
+
+    def test_the_blocklist_reads_comm_only(self):
+        # Deliberately asymmetric. Protection takes every name it can get;
+        # freezing needs the narrow one, so a coincidental executable name
+        # cannot cause a freeze on its own.
+        scope = Scope(APPS + "/app-x.scope", processes=("something",), executables=("discord",))
+        self.assertEqual(freeze_targets((scope,), BLOCKED), ())
+
+    def test_identities_are_both_name_sources_without_duplicates(self):
+        scope = Scope(APPS + "/app-x.scope", processes=("a", "b"), executables=("b", "c"))
+        self.assertEqual(scope.identities, ("a", "b", "c"))
+
+
+class RefusalReasons(unittest.TestCase):
+    def test_a_frozen_candidate_has_no_reason(self):
+        from focus.core.freezer import refusal_reason
+
+        scope = Scope(APPS + "/app-gnome-discord-1.scope", ("Discord",))
+        self.assertIsNone(refusal_reason(scope))
+
+    def test_every_guard_explains_itself(self):
+        # A guard that refuses silently is indistinguishable from one that is
+        # not running, which is exactly how the em dash check went unnoticed.
+        from focus.core.freezer import refusal_reason
+
+        cases = [
+            Scope("/system.slice/x.service", ("discord",)),
+            Scope(APPS + "/app-claude-1.scope", ("discord",)),
+            Scope(USER + "/session.slice", ("gnome-shell",)),
+            Scope(APPS + "/app-x.scope", ("gnome-shell", "discord")),
+        ]
+        for scope in cases:
+            with self.subTest(path=scope.path):
+                reason = refusal_reason(scope)
+                self.assertIsInstance(reason, str)
+                self.assertTrue(reason)

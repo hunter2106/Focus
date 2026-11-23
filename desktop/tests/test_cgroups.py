@@ -68,3 +68,112 @@ class ReadsRealState(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheRaceBetweenDecidingAndWriting(unittest.TestCase):
+    """
+    The window where a scope is chosen, and a protected process joins it
+    before the write lands.
+
+    A browser helper, a shell, a portal the desktop starts on demand: any of
+    these can enter a cgroup in the time between a poll and a write. The
+    decision cannot be trusted at the moment it is acted on, so set_frozen
+    re-reads and re-checks rather than carrying the snapshot forward.
+    """
+
+    def setUp(self):
+        self.real = cgroups.scope_now
+        self.addCleanup(setattr, cgroups, "scope_now", self.real)
+
+    def test_a_protected_process_arriving_late_stops_the_freeze(self):
+        from focus.core.freezer import Scope
+
+        target = "/user.slice/user-1000.slice/user@1000.service/app.slice/app-discord-1.scope"
+
+        # What the decision saw: a clean scope holding only Discord.
+        clean = Scope(target, ("Discord",))
+        self.assertIsNone(__import__(
+            "focus.core.freezer", fromlist=["refusal_reason"]
+        ).refusal_reason(clean))
+
+        # What is actually there by the time of the write.
+        cgroups.scope_now = lambda rel: Scope(rel, ("Discord", "gnome-shell"))
+        with self.assertRaises(cgroups.RefusedFreeze) as caught:
+            cgroups.set_frozen(target, True)
+        self.assertIn("gnome-shell", str(caught.exception))
+
+    def test_a_scope_that_is_still_clean_is_not_refused_by_the_recheck(self):
+        from focus.core.freezer import Scope
+
+        target = "/user.slice/user-1000.slice/user@1000.service/app.slice/app-discord-1.scope"
+        cgroups.scope_now = lambda rel: Scope(rel, ("Discord",))
+        # No exception means the guard allowed it. The write itself then fails
+        # on a path that does not exist, which set_frozen treats as a closed
+        # app rather than an error.
+        cgroups.set_frozen(target, True)
+
+    def test_the_recheck_reads_executables_as_well_as_process_names(self):
+        from focus.core.freezer import Scope
+
+        target = "/user.slice/user-1000.slice/user@1000.service/app.slice/app-discord-1.scope"
+        cgroups.scope_now = lambda rel: Scope(
+            rel, processes=("Discord", "harmless"), executables=("gnome-shell",)
+        )
+        with self.assertRaises(cgroups.RefusedFreeze):
+            cgroups.set_frozen(target, True)
+
+
+class ReadsBothNameSources(unittest.TestCase):
+    def test_the_callers_own_scope_reports_comms_and_executables(self):
+        scope = cgroups.scope_now(cgroups.self_cgroup())
+        self.assertTrue(scope.processes)
+        self.assertTrue(scope.executables)
+
+    def test_a_truncated_comm_has_a_full_executable_name_beside_it(self):
+        # On this machine the helper's comm is clipped to cowork-linux-he
+        # while its exe is cowork-linux-helper, which is the whole reason for
+        # reading both.
+        scope = cgroups.scope_now(cgroups.self_cgroup())
+        clipped = [name for name in scope.processes if len(name) >= 15]
+        self.assertTrue(clipped, scope.processes)
+
+
+class TheDaemonCannotDeadlockItself(unittest.TestCase):
+    """
+    The deadlock question, answered structurally rather than by a list.
+
+    The way a freezer deadlocks itself is to suspend something it then waits
+    on: a helper process, a bus it talks to, the shell that started it. The
+    location constraint makes that unreachable rather than merely unlikely,
+    because a root systemd service lives in /system.slice and anything it
+    spawns inherits that cgroup, and nothing under /system.slice can satisfy
+    is_freezable_location at all.
+    """
+
+    def test_the_daemons_own_service_is_not_a_freezable_location(self):
+        from focus.core.freezer import is_freezable_location
+
+        self.assertFalse(is_freezable_location("/system.slice/focus-daemon.service"))
+
+    def test_a_subprocess_the_daemon_spawns_is_not_freezable_either(self):
+        # It inherits the daemon's cgroup, so the same refusal covers the
+        # avahi helper and anything else the daemon shells out to.
+        from focus.core.freezer import is_freezable_location
+
+        self.assertFalse(
+            is_freezable_location("/system.slice/focus-daemon.service/helper-1")
+        )
+
+    def test_asking_to_freeze_the_daemons_own_service_is_refused_at_the_write(self):
+        with self.assertRaises(cgroups.RefusedFreeze):
+            cgroups.set_frozen("/system.slice/focus-daemon.service", True)
+
+    def test_thawing_everything_is_always_possible(self):
+        # The safety net. A frozen app cannot be rescued by killing it in any
+        # convenient way, so the escape has to be the thaw, and the thaw has
+        # to work with no session, no config and nothing else running.
+        self.assertEqual(cgroups.thaw_all("/"), ())
+        self.assertEqual(cgroups.frozen_under("/"), ())
+
+    def test_a_cgroup_that_does_not_exist_cannot_be_killed(self):
+        self.assertFalse(cgroups.kill_cgroup("/focus-no-such-cgroup"))

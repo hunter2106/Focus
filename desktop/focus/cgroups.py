@@ -17,10 +17,11 @@ from __future__ import annotations
 import os
 import pathlib
 
-from .core.freezer import Scope, freeze_targets, is_protected, is_refused
+from .core.freezer import Scope, freeze_targets, refusal_reason
 
 CGROUP_ROOT = pathlib.Path("/sys/fs/cgroup")
 FREEZE_FILE = "cgroup.freeze"
+KILL_FILE = "cgroup.kill"
 PROCS_FILE = "cgroup.procs"
 
 
@@ -73,6 +74,45 @@ def _abs(rel: str) -> pathlib.Path:
     return CGROUP_ROOT / rel.strip("/")
 
 
+def _pids_in(rel: str) -> tuple[str, ...]:
+    """Every pid in a cgroup and everything below it."""
+    base = _abs(rel)
+    if not base.is_dir():
+        return ()
+    pids: list[str] = []
+    for procs in [base / PROCS_FILE, *base.rglob(PROCS_FILE)]:
+        pids.extend(_read(procs).split())
+    return tuple(dict.fromkeys(pids))
+
+
+def _exe_of(pid: str) -> str:
+    """
+    The basename of a process's executable, or "" if it cannot be read.
+
+    Read as well as comm because comm is writable by the process itself
+    through prctl, so a check that trusts only comm trusts the thing it is
+    checking. The exe link is maintained by the kernel. Reading it for another
+    user's process needs privilege and simply fails, which is why this never
+    raises: a missing answer must not stop the protection that does come back.
+    """
+    try:
+        return os.path.basename(os.readlink(f"/proc/{pid}/exe"))
+    except OSError:
+        return ""
+
+
+def scope_now(rel: str) -> Scope:
+    """The cgroup's contents as they are at this instant, by both names."""
+    pids = _pids_in(rel)
+    comms = [_read(pathlib.Path(f"/proc/{pid}/comm")) for pid in pids]
+    exes = [_exe_of(pid) for pid in pids]
+    return Scope(
+        path=rel,
+        processes=tuple(dict.fromkeys(name for name in comms if name)),
+        executables=tuple(dict.fromkeys(name for name in exes if name)),
+    )
+
+
 def processes_in(rel: str) -> tuple[str, ...]:
     """
     Every process name in a cgroup and everything below it.
@@ -116,7 +156,7 @@ def candidate_scopes(blocked: tuple[str, ...]) -> tuple[Scope, ...]:
         rel = cgroup_of(entry.name)
         if rel:
             seen.setdefault(rel, None)
-    return tuple(Scope(path=rel, processes=processes_in(rel)) for rel in seen)
+    return tuple(scope_now(rel) for rel in seen)
 
 
 def plan_freeze(blocked: tuple[str, ...]) -> tuple[str, ...]:
@@ -153,15 +193,17 @@ def set_frozen(rel: str, frozen: bool, protected_paths: tuple[str, ...] | None =
     """
     if frozen:
         protected = (self_cgroup(),) if protected_paths is None else protected_paths
-        if is_refused(rel):
-            raise RefusedFreeze(
-                f"Refusing to freeze {rel}: it holds the desktop session or everything under it."
-            )
-        if is_protected(rel, protected):
-            raise RefusedFreeze(
-                f"Refusing to freeze {rel}: it contains or is contained by {protected}, "
-                "which includes whatever is doing the freezing."
-            )
+        # Read the cgroup's contents again, here, rather than trusting the
+        # snapshot the decision was made from. Between choosing a scope and
+        # writing to it, a protected process can join it: a browser helper, a
+        # shell, a portal the desktop started on demand. The window cannot be
+        # closed completely without a kernel interface that does not exist, but
+        # re-reading at the write makes it microseconds wide instead of as wide
+        # as a polling interval, and it removes the class of bug where a stale
+        # snapshot is acted on long after it stopped being true.
+        reason = refusal_reason(scope_now(rel), protected_paths=protected)
+        if reason is not None:
+            raise RefusedFreeze(f"Refusing to freeze {rel}: {reason}.")
     path = _abs(rel) / FREEZE_FILE
     try:
         path.write_text("1" if frozen else "0")
@@ -198,6 +240,29 @@ def thaw_all(rel: str = "/user.slice") -> tuple[str, ...]:
     for path in thawed:
         set_frozen(path, False)
     return thawed
+
+
+def kill_cgroup(rel: str) -> bool:
+    """
+    Kill everything in a cgroup at once, and report whether the write landed.
+
+    The escape hatch, not part of normal operation. Nothing in this project
+    kills an app during a session: the whole point of freezing is that a chat
+    resumes where it was. This exists for the case where something has gone
+    wrong enough that an app has to go.
+
+    Measured on this machine rather than assumed: a frozen process is still
+    killable. SIGKILL terminates it immediately, though it stays as a zombie
+    until its parent reaps it, and the parent is often frozen in the same
+    cgroup, so the entry lingers until the thaw. That is why a freeze cannot
+    turn into a permanent hang, and why thawing rather than killing is the
+    first answer when anything looks stuck.
+    """
+    try:
+        (_abs(rel) / KILL_FILE).write_text("1")
+        return True
+    except (FileNotFoundError, PermissionError, OSError):
+        return False
 
 
 def running_as_root() -> bool:
