@@ -112,8 +112,9 @@ Two things worth remembering about this combination:
 ## Tests
 
 `core/` is pure Kotlin with no Android imports, so it is tested on the JVM with
-no device and no emulator. 28 tests cover the plan shape, phase boundaries,
-clock tampering, settings clamping, the lockout case and time formatting.
+no device and no emulator. 33 tests cover the plan shape, phase boundaries,
+clock tampering, settings clamping, the lockout case, time formatting and what
+the block screen should do before anything has loaded.
 
 One of them walks every tracked source file and fails the build on an em dash.
 It caught one within a minute of being written.
@@ -122,7 +123,19 @@ Lint reports no issues, and `warningsAsErrors` is on so it stays that way. One
 check is disabled, `ObsoleteSdkInt`, because its suggestion breaks the build;
 the reason is written next to it in `app/build.gradle.kts`.
 
-What is **not** covered by tests, and has to be checked by hand on the phone:
-whether the accessibility service actually fires, whether the session survives
-Motorola's battery management with the screen off, and how the block screen
-looks.
+### Checked on the device
+
+Run by hand on the Edge 60 Pro (Android 17, API 37) over wireless debugging:
+the accessibility service fires, a blocked app is replaced by the block screen
+while focus runs, the session ends on its own exact alarm, the foreground
+service stops, and the blocked app opens normally afterwards. The never-block
+set was confirmed against this phone's real package names rather than only in
+theory: `com.motorola.launcher3` for the launcher, and both
+`com.google.android.dialer` and `com.truecaller` for the dialer, which means
+Truecaller can never be blocked here.
+
+What is still **not** covered by anything, and needs a long session to judge:
+whether the session survives Motorola's battery management with the screen off
+over hours, and whether the block screen reads well in day to day use. The
+timer screen is scrollable but cramped in landscape, where the 260dp phase ring
+takes most of the height.
