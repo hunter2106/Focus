@@ -46,6 +46,7 @@ from .core.display import (  # noqa: E402
     overlay_state,
     tick_interval,
 )
+from .core.geometry import Drag, Rect, clamp_to_monitors  # noqa: E402
 from .daemon import now_boot_ms, now_wall_ms  # noqa: E402
 from .store import SessionStore  # noqa: E402
 
@@ -100,6 +101,8 @@ class Overlay(Gtk.Window):
         self._shown = False
         self._accent_class = ""
         self._interval = 0
+        self._drag: Drag | None = None
+        self._placed = False
 
         self.set_title("Focus timer")
         self.set_keep_above(True)
@@ -167,41 +170,99 @@ class Overlay(Gtk.Window):
             box.pack_start(widget, False, False, 0)
         self.add(box)
 
-        # Draggable, since it is undecorated and would otherwise be stuck,
-        # and dismissible, which matters more. There is no titlebar and no
+        # Moved by this window rather than by the compositor. The usual way,
+        # begin_move_drag(), asks the window manager to run an interactive
+        # move, and Mutter does not honour that for a dock, because a dock is
+        # furniture it positions itself. So the drag is arithmetic here:
+        # core/geometry.py holds the offset and the clamping, and this just
+        # feeds it pointer positions.
+        #
+        # Dismissible matters more than movable. There is no titlebar and no
         # close button, and the window is pinned above everything, so without
-        # a deliberate way out it would be a thing on screen that cannot be
-        # removed. Right click quits, Escape quits, and delete-event is
-        # handled for the case where something does send one.
-        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.KEY_PRESS_MASK)
+        # a deliberate way out it would be something on screen that cannot be
+        # removed. Right click closes it.
+        self.add_events(
+            Gdk.EventMask.BUTTON_PRESS_MASK
+            | Gdk.EventMask.BUTTON_RELEASE_MASK
+            | Gdk.EventMask.BUTTON1_MOTION_MASK
+            | Gdk.EventMask.KEY_PRESS_MASK
+        )
         self.connect("button-press-event", self._on_press)
+        self.connect("motion-notify-event", self._on_motion)
+        self.connect("button-release-event", self._on_release)
         self.connect("key-press-event", self._on_key)
         self.connect("delete-event", self._on_close)
 
-        position = _load_position()
-        if position:
-            self.move(*position)
-        else:
-            self._place_top_right()
+    def _monitors(self) -> tuple[Rect, ...]:
+        """
+        Every monitor's work area, which excludes the top bar and any dock.
 
-    def _place_top_right(self) -> None:
+        Work areas rather than full geometry, so the timer cannot be dragged
+        underneath the GNOME panel and left half visible.
+        """
         display = Gdk.Display.get_default()
         if display is None:
-            return
-        monitor = display.get_primary_monitor() or display.get_monitor(0)
-        if monitor is None:
-            return
-        area = monitor.get_workarea()
-        self.move(area.x + area.width - 160, area.y + 24)
+            return ()
+        areas = []
+        for index in range(display.get_n_monitors()):
+            monitor = display.get_monitor(index)
+            if monitor is None:
+                continue
+            area = monitor.get_workarea()
+            areas.append(Rect(area.x, area.y, area.width, area.height))
+        return tuple(areas)
+
+    def _place(self) -> None:
+        """
+        Put the window where it was left, or in the top right corner.
+
+        Done once the window has a real size rather than at construction. Its
+        size comes from its contents, and the first version placed it a fixed
+        160 pixels from the right edge while it was actually 178 wide, so it
+        hung 18 pixels off the side of the screen. Clamping with the measured
+        size is what makes that impossible rather than merely fixed.
+        """
+        width, height = self.get_size()
+        monitors = self._monitors()
+        saved = _load_position()
+        if saved is None:
+            primary = monitors[0] if monitors else Rect(0, 0, 1920, 1080)
+            display = Gdk.Display.get_default()
+            if display is not None:
+                monitor = display.get_primary_monitor()
+                if monitor is not None:
+                    area = monitor.get_workarea()
+                    primary = Rect(area.x, area.y, area.width, area.height)
+            saved = (primary.right - width - 24, primary.y + 24)
+        # Clamped even when restored, since the monitor layout may have
+        # changed since it was saved, or a screen may have gone away.
+        self.move(*clamp_to_monitors(Rect(saved[0], saved[1], width, height), monitors))
 
     def _on_press(self, _widget, event):
         if event.button == 1:
-            self.begin_move_drag(event.button, int(event.x_root), int(event.y_root), event.time)
+            self._drag = Drag.begin(
+                int(event.x_root), int(event.y_root), *self.get_position()
+            )
             return True
         if event.button in (2, 3):
             self._on_close()
             return True
         return False
+
+    def _on_motion(self, _widget, event):
+        if self._drag is None:
+            return False
+        x, y = self._drag.position(int(event.x_root), int(event.y_root))
+        width, height = self.get_size()
+        self.move(*clamp_to_monitors(Rect(x, y, width, height), self._monitors()))
+        return True
+
+    def _on_release(self, _widget, event):
+        if self._drag is None or event.button != 1:
+            return False
+        self._drag = None
+        _save_position(*self.get_position())
+        return True
 
     def _on_key(self, _widget, event):
         # Kept for the case where something does give this window the
@@ -244,6 +305,11 @@ class Overlay(Gtk.Window):
         if not self._shown:
             self.show_all()
             self._shown = True
+            if not self._placed:
+                # After showing, so get_size() reports what the contents
+                # actually need rather than the requested default.
+                self._place()
+                self._placed = True
 
     def tick(self) -> bool:
         """
