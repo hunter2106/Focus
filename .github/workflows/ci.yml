@@ -1,0 +1,68 @@
+# Every check that guards a release runs here, blocking, before the build.
+#
+# The order of the steps is the point: unit tests first, then lint, then the
+# build. A failure in any of them fails the job, so a pull request cannot be
+# merged on a green tick while the tests are red.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Tests, lint and build
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # API 37 ships as minor versions, and the plain "platforms;android-37" is
+      # canary only. This project compiles against 37.2, so that is the package
+      # to install. sdkmanager aborts the whole install if one name is wrong,
+      # which looks like nothing happening rather than an error.
+      - name: Set up the Android SDK
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: 'platform-tools platforms;android-37.2 build-tools;37.0.0'
+
+      - name: Check the Gradle wrapper is the real thing
+        uses: gradle/actions/wrapper-validation@v6.4.1
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6.4.1
+
+      # Includes the check that fails the build on an em dash.
+      - name: Unit tests
+        run: ./gradlew :app:testDebugUnitTest
+
+      - name: Lint
+        run: ./gradlew :app:lintDebug
+
+      - name: Build
+        run: ./gradlew :app:assembleDebug
+
+      - name: Upload reports if something failed
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: reports
+          path: |
+            app/build/reports/
+            app/build/test-results/
+          retention-days: 7
+          if-no-files-found: ignore

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Compose draws everything, so the platform theme only has to supply a
+      window with no action bar and a background that matches light or dark,
+      which stops a white flash before the first frame.
+
+      Theme.DeviceDefault.DayNight is the platform's own light and dark theme.
+      It has no NoActionBar variant, so the title bar is switched off here.
+    -->
+    <style name="Theme.Focus" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/window_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>
