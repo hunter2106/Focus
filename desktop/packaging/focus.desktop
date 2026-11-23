@@ -1,0 +1,22 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Focus
+GenericName=Focus timer
+Comment=Hold distracting apps during a focus phase
+Exec=/opt/focus/bin/focus
+Icon=focus
+Terminal=false
+Categories=Utility;
+Keywords=pomodoro;focus;timer;block;distraction;concentration;
+StartupNotify=true
+StartupWMClass=focus
+Actions=timer;
+
+# Shows in the right click menu on the icon, so the floating timer can be
+# opened on its own without the main window. One entry in the drawer rather
+# than two, since two would be clutter for what is one app.
+[Desktop Action timer]
+Name=Floating timer
+Exec=/opt/focus/bin/focus-overlay
+Icon=focus

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!--
+    The app icon: a timer ring, part filled.
+
+    Drawn rather than taken from an icon set, so it scales cleanly and carries
+    no licence. Deliberately plain: at 16 pixels in a dock a ring with one
+    bright arc still reads as a timer, where anything with detail does not.
+
+    The comment lives inside the root element on purpose. With it above the
+    svg tag, gdk-pixbuf could not recognise the file as an svg at all: the
+    loader sniffs the format from the first bytes of the file, and a long
+    comment pushed the opening tag out of that window. The file was perfectly
+    valid XML the whole time, which is what made it confusing.
+  -->
+  <defs>
+    <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#27272a"/>
+      <stop offset="1" stop-color="#18181b"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#plate)"/>
+  <rect x="2.5" y="2.5" width="59" height="59" rx="13.5"
+        fill="none" stroke="#ffffff" stroke-opacity="0.12" stroke-width="1"/>
+
+  <circle cx="32" cy="32" r="19" fill="none"
+          stroke="#ffffff" stroke-opacity="0.16" stroke-width="6"/>
+
+  <!-- 65 percent of a 119.38 circumference, started at twelve o'clock. -->
+  <circle cx="32" cy="32" r="19" fill="none"
+          stroke="#f97316" stroke-width="6" stroke-linecap="round"
+          stroke-dasharray="77.6 119.38"
+          transform="rotate(-90 32 32)"/>
+
+  <circle cx="32" cy="32" r="3.5" fill="#fafafa" fill-opacity="0.9"/>
+</svg>

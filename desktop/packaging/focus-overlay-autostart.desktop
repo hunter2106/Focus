@@ -1,0 +1,20 @@
+# Starts the floating timer at login, hidden.
+#
+# The overlay shows nothing at all when no session is running, so this costs
+# an idle process rather than something on screen, and it means the timer
+# appears by itself the moment a session starts instead of having to be
+# launched by hand every time. It polls once a second while hidden and four
+# times a second while visible.
+#
+# NoDisplay keeps it out of the app drawer: it is autostart plumbing, and the
+# drawer already has one Focus entry whose right click menu opens the timer.
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Focus timer
+Comment=Shows the floating timer while a focus session is running
+Exec=/opt/focus/bin/focus-overlay
+Icon=focus
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

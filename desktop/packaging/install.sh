@@ -22,6 +22,9 @@ PREFIX=$DESTDIR/opt/focus
 UNIT_DIR=$DESTDIR/etc/systemd/system
 CONFIG=$DESTDIR/etc/focus
 LINK_DIR=$DESTDIR/usr/local/bin
+APPS_DIR=$DESTDIR/usr/share/applications
+ICON_DIR=$DESTDIR/usr/share/icons/hicolor/scalable/apps
+AUTOSTART_DIR=$DESTDIR/etc/xdg/autostart
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 
 # The path baked into the wrappers is where the files will actually be at run
@@ -54,9 +57,20 @@ if [ "${1:-}" = "--uninstall" ]; then
         fi
     fi
     rm -f "$UNIT_DIR/focus-daemon.service" "$LINK_DIR/focusctl" \
-          "$LINK_DIR/focus" "$LINK_DIR/focus-overlay"
+          "$LINK_DIR/focus" "$LINK_DIR/focus-overlay" \
+          "$APPS_DIR/focus.desktop" "$ICON_DIR/focus.svg" \
+          "$AUTOSTART_DIR/focus-overlay.desktop"
+    if [ -z "$DESTDIR" ]; then
+        update-desktop-database "$APPS_DIR" 2>/dev/null || true
+        gtk-update-icon-cache -f -t "$DESTDIR/usr/share/icons/hicolor" 2>/dev/null || true
+    fi
     rm -rf "$PREFIX"
-    [ -z "$DESTDIR" ] && systemctl daemon-reload
+    if [ -z "$DESTDIR" ]; then
+    systemctl daemon-reload
+    # GNOME usually notices a new entry on its own; these make it immediate.
+    update-desktop-database "$APPS_DIR" 2>/dev/null || true
+    gtk-update-icon-cache -f -t "$DESTDIR/usr/share/icons/hicolor" 2>/dev/null || true
+fi
     echo "removed. $CONFIG is left alone, in case there is an allowlist in it."
     exit 0
 fi
@@ -103,13 +117,31 @@ write_wrapper focus gui
 write_wrapper focus-overlay overlay
 
 # shellcheck disable=SC2086
-install -d $OWN -m 0755 "$CONFIG" "$UNIT_DIR" "$LINK_DIR"
+install -d $OWN -m 0755 "$CONFIG" "$UNIT_DIR" "$LINK_DIR" \
+    "$APPS_DIR" "$ICON_DIR" "$AUTOSTART_DIR"
+
+echo "registering the app with the desktop"
+# shellcheck disable=SC2086
+install $OWN -m 0644 "$HERE/packaging/focus.desktop" "$APPS_DIR/focus.desktop"
+# shellcheck disable=SC2086
+install $OWN -m 0644 "$HERE/packaging/icons/focus.svg" "$ICON_DIR/focus.svg"
+# The autostarted timer shows nothing while no session runs, so this costs an
+# idle process rather than something on screen, and means the timer appears by
+# itself when a session starts instead of being launched by hand every time.
+# shellcheck disable=SC2086
+install $OWN -m 0644 "$HERE/packaging/focus-overlay-autostart.desktop" \
+    "$AUTOSTART_DIR/focus-overlay.desktop"
 # shellcheck disable=SC2086
 install $OWN -m 0644 "$HERE/packaging/focus-daemon.service" "$UNIT_DIR/focus-daemon.service"
 for linked in focusctl focus focus-overlay; do
     ln -sf "$RUNTIME_PREFIX/bin/$linked" "$LINK_DIR/$linked"
 done
-[ -z "$DESTDIR" ] && systemctl daemon-reload
+if [ -z "$DESTDIR" ]; then
+    systemctl daemon-reload
+    # GNOME usually notices a new entry on its own; these make it immediate.
+    update-desktop-database "$APPS_DIR" 2>/dev/null || true
+    gtk-update-icon-cache -f -t "$DESTDIR/usr/share/icons/hicolor" 2>/dev/null || true
+fi
 
 echo
 echo "installed:"
@@ -119,6 +151,9 @@ echo "  window    focus     (symlink in $LINK_DIR)"
 echo "  timer     focus-overlay  (symlink in $LINK_DIR)"
 echo "  unit      $UNIT_DIR/focus-daemon.service  (installed, not enabled)"
 echo "  config    $CONFIG"
+echo "  drawer    $APPS_DIR/focus.desktop"
+echo "  icon      $ICON_DIR/focus.svg"
+echo "  autostart $AUTOSTART_DIR/focus-overlay.desktop"
 if [ -n "$DESTDIR" ]; then
     echo
     echo "This was a staged install under $DESTDIR. Nothing outside it changed,"
@@ -126,7 +161,7 @@ if [ -n "$DESTDIR" ]; then
     exit 0
 fi
 echo
-echo "Nothing is running yet. To start it:"
+echo "Focus is now in the app drawer. Right click its icon for the floating timer."
+echo
+echo "If the daemon is not running yet:"
 echo "  sudo systemctl enable --now focus-daemon"
-echo "  sudo focusctl start --focus 25"
-echo "  focusctl status"
