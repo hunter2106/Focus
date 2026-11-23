@@ -60,6 +60,16 @@ NEVER_FREEZE = frozenset(
         "gnome-terminal-server", "ptyxis-agent",
         # the daemon, its interpreter, and its command line tool
         "python3", "python", "focus-daemon", "focusd", "focusctl",
+        # The browser, because the site allowlist is enforced inside it. A
+        # frozen browser does not block a distraction, it takes the thing
+        # doing the blocking down with it.
+        "chrome", "google-chrome", "chromium", "chromium-browser",
+        "firefox", "brave", "brave-browser", "msedge", "microsoft-edge",
+        # The Claude desktop app, which is where the allowlist comes from.
+        # On this machine the shell that drives all of this runs inside that
+        # app's own cgroup, read out of /proc rather than assumed, so freezing
+        # it would suspend the session that would have to thaw it.
+        "claude", "claude-desktop", "cowork-linux-he",
     }
 )
 
