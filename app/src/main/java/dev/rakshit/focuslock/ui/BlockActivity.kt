@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -22,9 +23,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.rakshit.focuslock.R
-import dev.rakshit.focuslock.core.PhaseKind
+import dev.rakshit.focuslock.core.BlockDecision
+import dev.rakshit.focuslock.core.blockDecision
 import dev.rakshit.focuslock.core.formatClock
 import dev.rakshit.focuslock.data.Graph
+import dev.rakshit.focuslock.data.SessionState
 import dev.rakshit.focuslock.data.appLabel
 
 /**
@@ -50,50 +53,71 @@ class BlockActivity : ComponentActivity() {
         setContent {
             FocusLockTheme {
                 val store = remember { Graph.store(this) }
-                val session by store.activeSession.collectAsStateWithLifecycle(null)
+                val state by store.sessionState
+                    .collectAsStateWithLifecycle(SessionState.Loading)
+                val session = (state as? SessionState.Loaded)?.session
                 val snapshot by rememberPhaseSnapshot(session)
 
-                // The moment focus is over, this screen has no reason to exist.
-                val phase = snapshot?.kind
-                if (session == null || phase == null || phase != PhaseKind.FOCUS) {
-                    finish()
+                val decision = blockDecision(
+                    known = state is SessionState.Loaded,
+                    phase = snapshot?.kind,
+                )
+
+                // Finishing is a side effect, so it does not belong in the body
+                // of a composable. Calling it there once ran on the very first
+                // frame, before anything had loaded, and closed this screen
+                // before it drew.
+                LaunchedEffect(decision) {
+                    if (decision == BlockDecision.DISMISS) finish()
                 }
 
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.surface,
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(32.dp),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.block_heading),
-                            style = MaterialTheme.typography.headlineMedium,
-                            textAlign = TextAlign.Center,
-                        )
-                        Text(
-                            text = formatClock(snapshot?.remainingMs ?: 0L),
-                            style = MaterialTheme.typography.displayLarge,
-                            modifier = Modifier.padding(vertical = 16.dp),
-                        )
-                        val label = blockedPackage?.let { appLabel(this@BlockActivity, it) }
-                        Text(
-                            text = if (label != null) {
-                                stringResource(R.string.block_app_waits, label)
-                            } else {
-                                stringResource(R.string.block_generic)
-                            },
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
+                    // Blank while waiting, so a blocked app is covered from the
+                    // first frame instead of showing through.
+                    if (decision == BlockDecision.SHOW) {
+                        BlockMessage(
+                            remainingMs = snapshot?.remainingMs ?: 0L,
+                            blockedPackage = blockedPackage,
                         )
                     }
                 }
             }
+        }
+    }
+
+    @Composable
+    private fun BlockMessage(remainingMs: Long, blockedPackage: String?) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(32.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = stringResource(R.string.block_heading),
+                style = MaterialTheme.typography.headlineMedium,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = formatClock(remainingMs),
+                style = MaterialTheme.typography.displayLarge,
+                modifier = Modifier.padding(vertical = 16.dp),
+            )
+            val label = blockedPackage?.let { appLabel(this@BlockActivity, it) }
+            Text(
+                text = if (label != null) {
+                    stringResource(R.string.block_app_waits, label)
+                } else {
+                    stringResource(R.string.block_generic)
+                },
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }

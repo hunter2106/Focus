@@ -23,6 +23,18 @@ private val Context.focusDataStore: DataStore<Preferences> by preferencesDataSto
  */
 data class ActiveSession(val start: SessionStart, val settings: FocusSettings)
 
+/**
+ * Whether the session has been read back from storage yet, said out loud.
+ *
+ * A bare nullable cannot carry this: null would have to mean both "no session"
+ * and "not read yet", and a reader that guesses wrong acts on a session it only
+ * thinks is absent.
+ */
+sealed interface SessionState {
+    data object Loading : SessionState
+    data class Loaded(val session: ActiveSession?) : SessionState
+}
+
 class FocusStore(context: Context) {
 
     private val dataStore = context.applicationContext.focusDataStore
@@ -50,6 +62,10 @@ class FocusStore(context: Context) {
         dataStore.data.map { it[Keys.blockedPackages] ?: emptySet() }
 
     val activeSession: Flow<ActiveSession?> = dataStore.data.map { it.readSession() }
+
+    /** [activeSession], but a reader can tell "not read yet" from "no session". */
+    val sessionState: Flow<SessionState> =
+        dataStore.data.map { SessionState.Loaded(it.readSession()) }
 
     suspend fun settingsNow(): FocusSettings = dataStore.data.first().readSettings()
 
