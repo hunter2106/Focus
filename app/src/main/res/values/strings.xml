@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Focus</string>
+
+    <string name="tab_timer">Timer</string>
+    <string name="tab_apps">Apps</string>
+    <string name="tab_setup">Setup</string>
+
+    <string name="phase_focus">Focus</string>
+    <string name="phase_short_break">Short break</string>
+    <string name="phase_long_break">Long break</string>
+    <string name="phase_ready">Ready</string>
+    <string name="phase_of">Phase %1$d of %2$d</string>
+
+    <string name="action_start_session">Start focus session</string>
+    <string name="action_end_session">End session</string>
+
+    <string name="warning_setup_incomplete">The blocker is switched off. Open Setup and turn on the accessibility service, or nothing will be blocked.</string>
+    <string name="warning_no_apps_blocked">No apps are picked yet, so a focus phase would block nothing. Choose some under Apps.</string>
+
+    <string name="plan_title">Session plan</string>
+    <string name="plan_locked">A session is running, so the plan is fixed until it ends.</string>
+    <string name="plan_summary">This plan runs %1$s in total, %2$s of it focus.</string>
+    <string name="setting_focus">Focus</string>
+    <string name="setting_short_break">Short break</string>
+    <string name="setting_long_break">Long break</string>
+    <string name="setting_blocks">Focus blocks per set</string>
+    <string name="setting_sets">Sets</string>
+    <string name="unit_minutes">min</string>
+
+    <string name="end_dialog_title">End the session early?</string>
+    <string name="end_dialog_text">The blocked apps open again straight away. This is the deliberate way out, so use it when you mean it.</string>
+    <string name="end_dialog_confirm">End it</string>
+    <string name="end_dialog_keep_going">Keep going</string>
+
+    <plurals name="apps_header">
+        <item quantity="one">One app will be blocked during focus. Your launcher, Settings, the dialer and this app are never blocked.</item>
+        <item quantity="other">%1$d apps will be blocked during focus. Your launcher, Settings, the dialer and this app are never blocked.</item>
+    </plurals>
+
+    <string name="setup_intro">Android gives no app the power to block another one outright, so these grants are what make the blocking work. Each one opens a system screen, because only you can switch them on.</string>
+    <string name="setup_accessibility_title">Accessibility service</string>
+    <string name="setup_accessibility_body">Lets Focus see which app comes to the front so it can bounce the blocked ones. It asks only for the window change event, never for the contents of your screen. Find Focus under Installed apps.</string>
+    <string name="setup_admin_title">Uninstall protection</string>
+    <string name="setup_admin_body">Makes Focus a device admin, which stops it being uninstalled while this is on. Turning it off again is the way to remove the app.</string>
+    <string name="setup_battery_title">Unrestricted battery</string>
+    <string name="setup_battery_body">Motorola is aggressive about killing background work. Without this, a session can be cut short while the screen is off.</string>
+    <string name="setup_notifications_title">Notifications</string>
+    <string name="setup_notifications_body">The running session lives in a notification that counts down. Without it the timer still runs, but you cannot see it outside the app.</string>
+
+    <string name="setup_escape_title">How to get out</string>
+    <string name="setup_escape_body">A session always ends on its own when the plan finishes. You can end one early from the Timer tab, and during a break from the notification. To remove the app, turn off uninstall protection first, under Security then Device admin apps. If the app ever misbehaves, "adb shell dpm remove-active-admin dev.rakshit.focuslock/.service.FocusDeviceAdminReceiver" clears it from a computer.</string>
+
+    <string name="setup_open_settings">Open settings</string>
+    <string name="setup_activate">Activate</string>
+    <string name="setup_allow">Allow</string>
+    <string name="status_done">Ready</string>
+    <string name="status_needed">Not set up</string>
+
+    <string name="block_heading">Focus is running</string>
+    <string name="block_app_waits">%1$s will still be there at the break.</string>
+    <string name="block_generic">This app is blocked until the break.</string>
+
+    <string name="channel_session">Running session</string>
+    <string name="channel_session_description">The countdown for the focus session that is under way.</string>
+    <string name="channel_events">Session finished</string>
+    <string name="channel_events_description">A single notice when a plan completes.</string>
+    <string name="notification_starting">Starting the session</string>
+    <string name="notification_phase_of">Phase %1$d of %2$d</string>
+    <string name="notification_complete_title">Session complete</string>
+    <string name="notification_complete_text">The whole plan is done. Blocked apps are open again.</string>
+
+    <string name="accessibility_description">Watches which app comes to the front during a focus phase, so the apps you picked can be held back until the break. It reads the package name of the window only, never the contents of your screen.</string>
+    <string name="device_admin_label">Focus uninstall protection</string>
+    <string name="device_admin_explanation">Stops Focus being uninstalled on an impulse during a focus session. It takes no other control of the phone.</string>
+    <string name="device_admin_disable_warning">Turning this off lets Focus be uninstalled, so a focus session is no longer protected from a moment of weakness.</string>
+</resources>
