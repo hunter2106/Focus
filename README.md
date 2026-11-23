@@ -112,13 +112,23 @@ directory its own user can write to is a root service that user can rewrite,
 and rewriting the daemon is a way to stop the daemon.
 
 ```
-sudo desktop/packaging/install.sh      # installs, enables nothing
+DESTDIR=/tmp/staged desktop/packaging/install.sh   # try it with no root at all
+sudo desktop/packaging/install.sh                  # installs, enables nothing
 sudo systemctl enable --now focus-daemon
 sudo focusctl start --focus 25
 focusctl status
-sudo focusctl stop                     # ending early, which is the hard path
+sudo focusctl stop                                 # ending early, the hard path
 sudo desktop/packaging/install.sh --uninstall
 ```
+
+`DESTDIR` stages the whole thing somewhere else, as you, with nothing touched
+outside that directory. That is not a courtesy to packagers: it is how
+`tests/test_install.py` checks the installer, so the version anyone runs as
+root over their real `/opt` and `/etc` has already been run in the suite. It
+checks the things that would actually hurt, including a source file missing
+from the package, a `__pycache__` being copied in, a wrapper baking in the
+staging path rather than the runtime one, and anything landing writable by the
+user it is meant to be protected from.
 
 The entry points run `python3 -I`, so the interpreter ignores `PYTHONPATH` and
 the user's site-packages and cannot be pointed at other code. That flag also
@@ -247,7 +257,7 @@ sizes itself.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 231 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 246 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 ```

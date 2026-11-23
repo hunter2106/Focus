@@ -9,30 +9,53 @@
 #
 # Run with sudo. It installs but does not enable or start anything: when the
 # daemon runs is your decision, not the installer's.
+#
+# Set DESTDIR to stage the whole thing somewhere else, as yourself, with no
+# root and nothing touched outside that directory. That is not a courtesy to
+# packagers, it is how this script gets tested before anyone runs it with sudo
+# over their real /opt and /etc.
 
 set -eu
 
-PREFIX=/opt/focus
-UNIT=/etc/systemd/system/focus-daemon.service
-CONFIG=/etc/focus
+DESTDIR=${DESTDIR:-}
+PREFIX=$DESTDIR/opt/focus
+UNIT_DIR=$DESTDIR/etc/systemd/system
+CONFIG=$DESTDIR/etc/focus
+LINK_DIR=$DESTDIR/usr/local/bin
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 
-if [ "$(id -u)" -ne 0 ]; then
+# The path baked into the wrappers is where the files will actually be at run
+# time, which is never the staging directory.
+RUNTIME_PREFIX=/opt/focus
+
+if [ -z "$DESTDIR" ] && [ "$(id -u)" -ne 0 ]; then
     echo "This needs root: it writes to /opt, /etc and /etc/systemd/system." >&2
+    echo "To try it without root, stage it instead:" >&2
+    echo "  DESTDIR=/tmp/focus-staged $0" >&2
     exit 1
+fi
+
+# Ownership can only be set by root. A staged install skips it, so the check
+# that the layout is right can run as anyone.
+if [ "$(id -u)" -eq 0 ]; then
+    OWN="-o root -g root"
+else
+    OWN=""
 fi
 
 if [ "${1:-}" = "--uninstall" ]; then
     echo "stopping and disabling the service"
-    systemctl stop focus-daemon.service 2>/dev/null || true
-    systemctl disable focus-daemon.service 2>/dev/null || true
-    # Thaw before removing the thing that knows how to thaw.
-    if [ -x "$PREFIX/bin/focusctl" ]; then
-        "$PREFIX/bin/focusctl" release || true
+    if [ -z "$DESTDIR" ]; then
+        systemctl stop focus-daemon.service 2>/dev/null || true
+        systemctl disable focus-daemon.service 2>/dev/null || true
+        # Thaw before removing the thing that knows how to thaw.
+        if [ -x "$PREFIX/bin/focusctl" ]; then
+            "$PREFIX/bin/focusctl" release || true
+        fi
     fi
-    rm -f "$UNIT" /usr/local/bin/focusctl
+    rm -f "$UNIT_DIR/focus-daemon.service" "$LINK_DIR/focusctl"
     rm -rf "$PREFIX"
-    systemctl daemon-reload
+    [ -z "$DESTDIR" ] && systemctl daemon-reload
     echo "removed. $CONFIG is left alone, in case there is an allowlist in it."
     exit 0
 fi
@@ -44,40 +67,50 @@ fi
 
 echo "installing the package to $PREFIX"
 rm -rf "$PREFIX/focus"
-install -d -o root -g root -m 0755 "$PREFIX" "$PREFIX/bin" "$PREFIX/focus"
-# Copy only the source, never __pycache__ from whoever ran the tests last.
+# shellcheck disable=SC2086
+install -d $OWN -m 0755 "$PREFIX" "$PREFIX/bin"
+# Only the source, never a __pycache__ from whoever last ran the tests.
 ( cd "$HERE" && find focus -name '*.py' -print ) | while read -r file; do
-    install -D -o root -g root -m 0644 "$HERE/$file" "$PREFIX/$file"
+    # shellcheck disable=SC2086
+    install -D $OWN -m 0644 "$HERE/$file" "$PREFIX/$file"
 done
 
 echo "writing the entry points"
-# -I is the important flag: it makes the interpreter ignore PYTHONPATH and the
+# -I is the important flag: the interpreter then ignores PYTHONPATH and the
 # user's site-packages, so a root process cannot be made to import code from a
 # directory that user can write to. It also means PYTHONPATH cannot be used to
-# tell it where the package is, which was checked rather than assumed, so the
-# one root owned directory is inserted explicitly instead.
+# say where the package is, which was checked rather than assumed, so the one
+# root owned directory is inserted explicitly instead.
 write_wrapper() {
     cat > "$PREFIX/bin/$1" <<WRAPPER
 #!/bin/sh
-exec /usr/bin/python3 -I -c 'import sys; sys.path.insert(0, "$PREFIX"); from focus.$2 import main; sys.exit(main())' "\$@"
+exec /usr/bin/python3 -I -c 'import sys; sys.path.insert(0, "$RUNTIME_PREFIX"); from focus.$2 import main; sys.exit(main())' "\$@"
 WRAPPER
-    chown root:root "$PREFIX/bin/$1"
+    [ "$(id -u)" -eq 0 ] && chown root:root "$PREFIX/bin/$1"
     chmod 0755 "$PREFIX/bin/$1"
 }
 write_wrapper focus-daemon daemon
 write_wrapper focusctl cli
 
-install -d -o root -g root -m 0755 "$CONFIG"
-install -o root -g root -m 0644 "$HERE/packaging/focus-daemon.service" "$UNIT"
-ln -sf "$PREFIX/bin/focusctl" /usr/local/bin/focusctl
-systemctl daemon-reload
+# shellcheck disable=SC2086
+install -d $OWN -m 0755 "$CONFIG" "$UNIT_DIR" "$LINK_DIR"
+# shellcheck disable=SC2086
+install $OWN -m 0644 "$HERE/packaging/focus-daemon.service" "$UNIT_DIR/focus-daemon.service"
+ln -sf "$RUNTIME_PREFIX/bin/focusctl" "$LINK_DIR/focusctl"
+[ -z "$DESTDIR" ] && systemctl daemon-reload
 
 echo
 echo "installed:"
 echo "  daemon    $PREFIX/bin/focus-daemon"
-echo "  command   focusctl  (symlink to $PREFIX/bin/focusctl)"
-echo "  unit      $UNIT  (installed, not enabled)"
+echo "  command   focusctl  (symlink in $LINK_DIR)"
+echo "  unit      $UNIT_DIR/focus-daemon.service  (installed, not enabled)"
 echo "  config    $CONFIG"
+if [ -n "$DESTDIR" ]; then
+    echo
+    echo "This was a staged install under $DESTDIR. Nothing outside it changed,"
+    echo "and the wrappers point at $RUNTIME_PREFIX, where a real install puts them."
+    exit 0
+fi
 echo
 echo "Nothing is running yet. To start it:"
 echo "  sudo systemctl enable --now focus-daemon"
