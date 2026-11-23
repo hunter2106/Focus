@@ -1,16 +1,77 @@
 # Focus
 
-A pomodoro timer for Android that blocks the apps you choose while a focus
-phase is running, lets them through during the breaks, and resists being
-uninstalled in a moment of weakness.
+A pomodoro timer that blocks the apps you choose while a focus phase is
+running, lets them through during the breaks, and resists being stopped in a
+moment of weakness. One session, enforced on a phone and a PC.
 
-Built for one phone, a Motorola Edge 60 Pro, and installed by sideloading. Not
-aimed at the Play Store, which rejects accessibility-based blockers.
+Built for one phone, a Motorola Edge 60 Pro, installed by sideloading, and one
+machine, Ubuntu 22.04 on Wayland. Not aimed at the Play Store, which rejects
+accessibility-based blockers.
 
 ## Layout
 
-The Android app lives in `android/`. Gradle commands run from there, not from
-the repository root.
+- `android/` is the phone app. Gradle commands run from there, not from the
+  repository root.
+- `desktop/` is the PC half: a `focusctl` command and, in time, a root owned
+  daemon. Python 3.10, no dependencies at all.
+
+The two share no code and do not need to. A session is one immutable fact, a
+plan and a start time, and the phase is derived from it rather than stored, so
+both sides compute the same answer from the same two values with nothing
+flowing between them continuously. `desktop/focus/core/plan.py` is a
+deliberate mirror of `android/.../core/FocusPlan.kt`, and a test pins the
+numbers so the two cannot drift apart unnoticed.
+
+## The PC side
+
+Blocking on a PC is the other way round from the phone, in two respects.
+
+**Sites are allowlisted, apps are blocklisted.** The web is unbounded, so the
+only workable approach is to list what the current task needs and refuse the
+rest. Desktop processes are the opposite: the set that must stay alive on a
+Wayland desktop is large, not fully knowable in advance, and includes the
+compositor, so an allowlist there would end the login session rather than a
+distraction. `desktop/focus/core/allowlist.py` holds the first,
+`desktop/focus/core/freezer.py` the second.
+
+**A blocked app is frozen, not killed.** A frozen app keeps its memory, its
+sockets and its window, so a chat sits mid conversation and resumes exactly
+where it was when the break starts. Electron apps are the easy case, since a
+whole process tree lives in one cgroup.
+
+### Why apps are moved rather than frozen in place
+
+systemd delegates everything from `user@<uid>.service` downwards to the logged
+in user, so you own `cgroup.freeze` on your own app scopes and could thaw a
+blocked app by hand, without sudo, in a single write. Read off this machine
+rather than assumed: `cgroup.procs` is root owned at `/`, `/user.slice` and
+`/user-1000.slice`, and user owned from `user@1000.service` down.
+
+So a held app is moved into `/focus.slice/held`, which is root owned and never
+delegated. Two separate kernel rules then stand in the way of freeing it:
+
+- `cgroup.freeze` there is root owned, so it cannot be thawed by hand.
+- Migrating a process out needs write access to the destination's
+  `cgroup.procs` **and** to the `cgroup.procs` of the common ancestor of
+  source and destination. For the holder and anything of yours that ancestor
+  is the root cgroup, which is root owned. Writing a pid into a root owned
+  `cgroup.procs` was measured here and fails with `EACCES`.
+
+`focusctl verify-escape` runs both attempts as you, without sudo, and reports
+whether either worked. It is the one check the whole design rests on.
+
+Three consequences worth knowing. The holder is frozen while still empty and
+only then are processes moved in, so each arrives already frozen with no
+window in which it runs free. systemd garbage collects an app's scope the
+moment its last process leaves, so there is nothing to put an app back into,
+and a release thaws it where it is rather than moving it twice. And the
+holder lives outside the daemon's own service cgroup on purpose, so stopping
+the daemon never kills what it was holding.
+
+A frozen app is still killable: `SIGKILL` terminates it at once, though it
+stays a zombie until its parent reaps it and the parent is usually frozen
+beside it. So a freeze cannot become a permanent hang, and thawing rather
+than killing is the first thing to try if anything looks stuck.
 
 ## How it works
 
@@ -117,11 +178,34 @@ Two things worth remembering about this combination:
 
 ## Tests
 
+### The phone
+
 `core/` is pure Kotlin with no Android imports, so it is tested on the JVM with
 no device and no emulator. 39 tests cover the plan shape, phase boundaries,
 clock tampering, settings clamping, the lockout case, time formatting, what the
 block screen should do before anything has loaded, and how the timer screen
 sizes itself.
+
+### The PC
+
+```
+cd desktop
+python3 -m unittest discover -s tests -t .   # 160 tests, no dependencies
+python3 -m focus.cli plan                    # what would be held, and why not
+python3 -m focus.cli status                  # the holder and its contents
+```
+
+Almost all of it is pure and runs as values. The one exception is
+`tests/test_hold_integration.py`, which starts a real process, moves it into a
+holder under your own `app.slice` and checks the kernel agrees, because a wrong
+assumption about cgroup v2 would otherwise stay invisible until a real session.
+It needs no root and skips where there is no systemd user session, which is the
+case on a CI runner.
+
+Every guard in the freezing and holding code has been checked by putting its
+bug back and watching the suite go red. That found two guards with no test
+behind them and one that was decorative: `re.match` already anchors, so a `^`
+in the location pattern was doing nothing at all.
 
 One of them walks every tracked source file and fails the build on an em dash.
 It caught one within a minute of being written.

@@ -12,6 +12,7 @@ project is developed inside, suspending the session mid script before the line
 that would have thawed it.
 """
 
+import os
 import unittest
 
 from focus import cgroups
@@ -23,8 +24,14 @@ class RefusesToFreezeTheSessionItRunsIn(unittest.TestCase):
             cgroups.set_frozen(cgroups.self_cgroup(), True)
 
     def test_an_ancestor_of_the_callers_own_cgroup_is_refused(self):
+        # Derived from where this process actually is, not written out, so it
+        # holds on a CI runner as well as on a desktop. A hardcoded
+        # /user.slice/user-1000.slice passed here only because that happens to
+        # be an ancestor on this machine.
+        own = cgroups.self_cgroup().rstrip("/")
+        ancestor = own.rsplit("/", 1)[0] or "/"
         with self.assertRaises(cgroups.RefusedFreeze):
-            cgroups.set_frozen("/user.slice/user-1000.slice", True)
+            cgroups.set_frozen(ancestor, True)
 
     def test_the_slices_holding_the_desktop_are_refused(self):
         for path in ("/", "/user.slice", "/system.slice", "/init.scope"):
@@ -57,10 +64,14 @@ class ReadsRealState(unittest.TestCase):
         self.assertTrue(own.startswith("/"), own)
 
     def test_a_cgroup_reports_the_processes_below_it(self):
-        # Recursive, so the caller's own slice has to report at least the
-        # caller. A non recursive read is how a slice full of the compositor
-        # looks safely empty.
-        self.assertIn("python3", cgroups.processes_in("/user.slice"))
+        # Recursive, so an ancestor of this process has to report this
+        # process. A non recursive read is how a slice full of the compositor
+        # looks safely empty. Asserted by pid rather than by name, since the
+        # interpreter is called python3 here and python elsewhere.
+        own = cgroups.self_cgroup().rstrip("/")
+        ancestor = own.rsplit("/", 1)[0] or "/"
+        self.assertIn(str(os.getpid()), cgroups._pids_in(ancestor))
+        self.assertTrue(cgroups.processes_in(ancestor))
 
     def test_nothing_is_left_frozen_on_this_machine(self):
         self.assertEqual(cgroups.frozen_under("/"), ())
@@ -177,3 +188,48 @@ class TheDaemonCannotDeadlockItself(unittest.TestCase):
 
     def test_a_cgroup_that_does_not_exist_cannot_be_killed(self):
         self.assertFalse(cgroups.kill_cgroup("/focus-no-such-cgroup"))
+
+
+class TheHolderGuardStandsOnItsOwn(unittest.TestCase):
+    """
+    set_holder_frozen is tested directly rather than only through hold().
+
+    A negative control found this gap: its guard could be deleted and nothing
+    went red, because ensure_holder validates the path first and hold() is the
+    only caller. That is precisely the shape of the mistake that froze this
+    machine's session, where the pure policy was correct and a direct call to
+    the writer went around it. A public function has to refuse on its own.
+    """
+
+    def test_a_slice_holding_the_desktop_is_refused_as_a_holder(self):
+        for path in ("/", "/user.slice", "/system.slice"):
+            with self.subTest(path=path):
+                with self.assertRaises(cgroups.RefusedFreeze):
+                    cgroups.set_holder_frozen(path, True)
+
+    def test_an_app_scope_is_refused_as_a_holder(self):
+        scope = "/user.slice/user-1000.slice/user@1000.service/app.slice/app-discord-1.scope"
+        with self.assertRaises(cgroups.RefusedFreeze):
+            cgroups.set_holder_frozen(scope, True)
+
+    def test_the_holder_root_itself_is_refused(self):
+        with self.assertRaises(cgroups.RefusedFreeze):
+            cgroups.set_holder_frozen("/focus.slice", True)
+
+    def test_the_daemons_own_cgroup_is_refused_as_a_holder(self):
+        daemon = "/system.slice/focus-daemon.service"
+        with self.assertRaises(cgroups.RefusedFreeze):
+            cgroups.set_holder_frozen(daemon, True, protected_paths=(daemon,))
+
+    def test_thawing_a_bad_holder_is_refused_too(self):
+        # Unlike set_frozen, where thawing is deliberately unguarded, a bad
+        # holder path is wrong in both directions: writing a 0 to
+        # /user.slice/cgroup.freeze is not a rescue, it is a different bug.
+        with self.assertRaises(cgroups.RefusedFreeze):
+            cgroups.set_holder_frozen("/user.slice", False)
+
+    def test_creating_a_bad_holder_is_refused_before_any_mkdir(self):
+        with self.assertRaises(cgroups.HolderUnavailable):
+            cgroups.ensure_holder("/user.slice")
+        with self.assertRaises(cgroups.HolderUnavailable):
+            cgroups.ensure_holder("/focus.slice/held/deeper")
