@@ -31,6 +31,7 @@ ROOT = repo_root()
 DESKTOP = ROOT / "desktop"
 INSTALLER = DESKTOP / "packaging" / "install.sh"
 REAL_PREFIX = pathlib.Path("/opt/focus")
+WRAPPERS = ("focus-daemon", "focusctl", "focus", "focus-overlay")
 
 
 def fingerprint(path: pathlib.Path) -> tuple:
@@ -119,7 +120,7 @@ class StagedInstall(unittest.TestCase):
     def test_the_wrappers_point_at_the_runtime_path_not_the_staging_one(self):
         # Getting this wrong would install a daemon that imports from a
         # temporary directory, which would work once and then not exist.
-        for name in ("focus-daemon", "focusctl"):
+        for name in WRAPPERS:
             text = (self.prefix / "bin" / name).read_text()
             with self.subTest(name=name):
                 self.assertIn('sys.path.insert(0, "/opt/focus")', text)
@@ -128,7 +129,7 @@ class StagedInstall(unittest.TestCase):
     def test_the_wrappers_isolate_the_interpreter(self):
         # -I so PYTHONPATH and the user's site-packages are ignored. A root
         # process must not be pointable at code the user can write.
-        for name in ("focus-daemon", "focusctl"):
+        for name in WRAPPERS:
             with self.subTest(name=name):
                 self.assertIn("python3 -I", (self.prefix / "bin" / name).read_text())
 
@@ -138,12 +139,12 @@ class StagedInstall(unittest.TestCase):
         # __pycache__ there on its first start, which a real install showed
         # and this suite could not have caught, since it only ever checks what
         # the installer produces.
-        for name in ("focus-daemon", "focusctl"):
+        for name in WRAPPERS:
             with self.subTest(name=name):
                 self.assertIn("-B", (self.prefix / "bin" / name).read_text())
 
     def test_the_wrappers_pass_arguments_through(self):
-        for name in ("focus-daemon", "focusctl"):
+        for name in WRAPPERS:
             with self.subTest(name=name):
                 self.assertIn('"$@"', (self.prefix / "bin" / name).read_text())
 
@@ -153,8 +154,9 @@ class StagedInstall(unittest.TestCase):
                 self.assertEqual(path.stat().st_mode & 0o022, 0)
 
     def test_the_wrappers_are_executable_and_the_sources_are_not(self):
-        for name in ("focus-daemon", "focusctl"):
-            self.assertEqual((self.prefix / "bin" / name).stat().st_mode & 0o777, 0o755)
+        for name in WRAPPERS:
+            with self.subTest(name=name):
+                self.assertEqual((self.prefix / "bin" / name).stat().st_mode & 0o777, 0o755)
         self.assertEqual((self.prefix / "focus" / "daemon.py").stat().st_mode & 0o777, 0o644)
 
     def test_the_unit_is_installed_unchanged(self):
@@ -174,10 +176,22 @@ class StagedInstall(unittest.TestCase):
     def test_the_config_directory_is_created(self):
         self.assertTrue((self.stage / "etc" / "focus").is_dir())
 
-    def test_the_command_is_linked_onto_the_path(self):
-        link = self.stage / "usr" / "local" / "bin" / "focusctl"
-        self.assertTrue(link.is_symlink())
-        self.assertEqual(os.readlink(link), "/opt/focus/bin/focusctl")
+    def test_the_commands_are_linked_onto_the_path(self):
+        for name in ("focusctl", "focus", "focus-overlay"):
+            link = self.stage / "usr" / "local" / "bin" / name
+            with self.subTest(name=name):
+                self.assertTrue(link.is_symlink())
+                self.assertEqual(os.readlink(link), f"/opt/focus/bin/{name}")
+
+    def test_the_daemon_is_not_linked_onto_the_path(self):
+        # Nothing should invite running it by hand: systemd starts it, and a
+        # second copy would fight the first over the same holder.
+        self.assertFalse((self.stage / "usr" / "local" / "bin" / "focus-daemon").exists())
+
+    def test_every_wrapper_exists(self):
+        for name in WRAPPERS:
+            with self.subTest(name=name):
+                self.assertTrue((self.prefix / "bin" / name).is_file())
 
     def test_installing_twice_is_safe(self):
         again = subprocess.run(
