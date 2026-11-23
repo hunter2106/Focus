@@ -112,9 +112,10 @@ Two things worth remembering about this combination:
 ## Tests
 
 `core/` is pure Kotlin with no Android imports, so it is tested on the JVM with
-no device and no emulator. 33 tests cover the plan shape, phase boundaries,
-clock tampering, settings clamping, the lockout case, time formatting and what
-the block screen should do before anything has loaded.
+no device and no emulator. 39 tests cover the plan shape, phase boundaries,
+clock tampering, settings clamping, the lockout case, time formatting, what the
+block screen should do before anything has loaded, and how the timer screen
+sizes itself.
 
 One of them walks every tracked source file and fails the build on an em dash.
 It caught one within a minute of being written.
@@ -122,6 +123,18 @@ It caught one within a minute of being written.
 Lint reports no issues, and `warningsAsErrors` is on so it stays that way. One
 check is disabled, `ObsoleteSdkInt`, because its suggestion breaks the build;
 the reason is written next to it in `app/build.gradle.kts`.
+
+### In CI
+
+`.github/workflows/ci.yml` runs on every pull request and on every push to
+`main`: unit tests, then lint, then the build, in that order and each one
+blocking. None of it is optional, so a pull request cannot show a green tick
+while the tests are red. Reports are uploaded as an artifact when a run fails.
+
+Every action is pinned to an exact released version, and the Android SDK step
+installs `platforms;android-37.2` by name, since plain `platforms;android-37`
+is canary only and `sdkmanager` abandons the whole install when one package
+name is wrong.
 
 ### Checked on the device
 
