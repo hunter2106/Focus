@@ -135,6 +135,25 @@ with the same pure code the daemon uses, so none of the three can disagree
 about how long is left. Starting and stopping go through `pkexec`, which keeps
 the password barrier the design depends on while moving it off the terminal.
 
+### Saying how long you have
+
+The main window asks how long you want to work for, as one click: 1 hr, 2 hrs,
+4 hrs, or a custom number of minutes. The shape of the session is worked out
+from that, because nobody thinks in blocks and sets. They think "I have two
+hours".
+
+`core/target.py` searches every shape the settings allow and takes the nearest
+total, leaving the durations alone: the length of a focus block is the thing
+being asked for, and stretching it to twenty seven minutes so the arithmetic
+lands on the hour would be solving a different problem. Ties break towards the
+configured blocks per set, which earns its place at four hours, where eight
+blocks straight through and two sets of four are both five minutes off and only
+one of them gives you a long break in the middle.
+
+The window says what it will actually run, and how far off the target it lands,
+before you start it. `focusctl start --target 120` does the same from the
+command line.
+
 ### In the app drawer
 
 One entry, `Focus`, with the floating timer on its right click menu rather
@@ -473,7 +492,7 @@ sizes itself.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 482 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 517 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 ```
