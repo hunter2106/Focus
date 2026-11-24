@@ -22,7 +22,7 @@ from .core.holding import DEFAULT_HOLDER, is_system_holder
 from .core.plan import FocusSettings, Session, SessionStart
 from .core.state import StoredState
 from .daemon import now_boot_ms, now_wall_ms
-from .store import SessionStore
+from .store import SessionStore, TokenStore
 
 # The apps actually installed on this machine, read off it rather than guessed:
 # all four are snaps. Thunderbird is deliberately not here, because email
@@ -239,6 +239,64 @@ def cmd_release(args) -> int:
     return 0
 
 
+def lan_addresses() -> tuple[str, ...]:
+    """
+    This machine's addresses as another device on the network would reach it.
+
+    Found by opening a UDP socket towards an address and asking the kernel
+    which local address it would use. Nothing is sent and nothing connects;
+    it is just the routing table answering a question. Simpler and more
+    honest than parsing `ip addr`, which lists addresses that cannot
+    necessarily be reached from anywhere useful.
+    """
+    import socket
+
+    found = []
+    for family, probe in ((socket.AF_INET, ("192.168.1.1", 1)), (socket.AF_INET6, ("2001:4860:4860::8888", 1))):
+        sock = socket.socket(family, socket.SOCK_DGRAM)
+        try:
+            sock.connect(probe)
+            address = sock.getsockname()[0]
+            if address and address not in found:
+                found.append(address)
+        except OSError:
+            pass
+        finally:
+            sock.close()
+    return tuple(found)
+
+
+def cmd_pair(args) -> int:
+    """Everything the phone needs, in one place."""
+    from .mdns import SERVICE_TYPE, service_name
+    from .server import DEFAULT_PORT, TOKEN_HEADER
+
+    store = TokenStore(args.token)
+    token = store.read()
+    if not token:
+        print(
+            f"There is no token at {store.path} yet. It is generated the first time\n"
+            "the daemon starts, so start it and try again:\n"
+            "  sudo systemctl enable --now focus-daemon",
+            file=sys.stderr,
+        )
+        return 1
+
+    addresses = lan_addresses()
+    print(f"service    {service_name()}  ({SERVICE_TYPE})")
+    print(f"port       {DEFAULT_PORT}")
+    for address in addresses:
+        print(f"address    {address}")
+    print(f"token      {token}")
+    print()
+    print("The phone finds the service by name over mDNS, so the address is only")
+    print("needed if discovery does not work. To check it from here:")
+    host = addresses[0] if addresses else "127.0.0.1"
+    bracket = f"[{host}]" if ":" in host else host
+    print(f"  curl -s -H '{TOKEN_HEADER}: {token}' http://{bracket}:{DEFAULT_PORT}/session")
+    return 0
+
+
 def cmd_selftest(args) -> int:
     """
     One command instead of seven.
@@ -344,6 +402,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="focusctl", description=__doc__.strip().splitlines()[0])
     parser.add_argument("--holder", default=DEFAULT_HOLDER, help="cgroup to hold apps in")
     parser.add_argument("--session", default=str(SessionStore().path), help="session store path")
+    parser.add_argument("--token", default=str(TokenStore().path), help="api token path")
     parser.add_argument("--allowlist", help=f"allowlist json to read the freeze list from (default {CONFIG_PATH})")
     parser.add_argument("--blocked", help="comma separated process names, overriding the allowlist")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -357,6 +416,7 @@ def main(argv: list[str] | None = None) -> int:
         ("release", cmd_release, "thaw the holder (root)"),
         ("verify-escape", cmd_verify_escape, "prove a held app cannot be freed without root"),
         ("selftest", cmd_selftest, "prove the whole mechanism in one command (root)"),
+        ("pair", cmd_pair, "show what the phone needs to connect"),
     ):
         command = sub.add_parser(name, help=help_text)
         command.set_defaults(func=handler)

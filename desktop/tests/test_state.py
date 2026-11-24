@@ -160,3 +160,79 @@ class TheStoreOnDisk(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheApiToken(unittest.TestCase):
+    """
+    The shared secret the phone presents.
+
+    Readable by anyone on the machine, deliberately, because it authorises
+    reading the session and starting one and nothing else: there is no way to
+    end a session over the API. A local process that reads it gains the
+    ability to start a focus session on a machine it is already on.
+    """
+
+    def setUp(self):
+        from focus.store import TokenStore
+
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.store = TokenStore(Path(self.directory.name) / "focus" / "token")
+
+    def test_nothing_stored_reads_as_empty(self):
+        self.assertEqual(self.store.read(), "")
+
+    def test_the_first_call_generates_one(self):
+        token = self.store.ensure()
+        self.assertTrue(token)
+        self.assertGreaterEqual(len(token), 32)
+
+    def test_it_is_never_regenerated(self):
+        # A new token on every start would unpair the phone each time the
+        # daemon restarted.
+        first = self.store.ensure()
+        self.assertEqual(self.store.ensure(), first)
+        self.assertEqual(self.store.read(), first)
+
+    def test_two_tokens_are_not_the_same(self):
+        from focus.store import TokenStore
+
+        other = TokenStore(Path(self.directory.name) / "other" / "token")
+        self.assertNotEqual(self.store.ensure(), other.ensure())
+
+    def test_it_is_readable_by_anyone_and_writable_by_its_owner_only(self):
+        self.store.ensure()
+        self.assertEqual(self.store.path.stat().st_mode & 0o777, 0o644)
+
+    def test_surrounding_whitespace_is_not_part_of_it(self):
+        self.store.path.parent.mkdir(parents=True, exist_ok=True)
+        self.store.path.write_text("  a-token-with-space  \n")
+        self.assertEqual(self.store.read(), "a-token-with-space")
+
+    def test_an_unreadable_token_reads_as_empty_rather_than_raising(self):
+        self.store.path.parent.mkdir(parents=True, exist_ok=True)
+        self.store.path.mkdir()
+        self.assertEqual(self.store.read(), "")
+
+    def test_an_empty_token_authorises_nobody(self):
+        # Paired with token_matches refusing an empty expected value, this is
+        # what stops a daemon that failed to write a token from accepting
+        # every caller.
+        from focus.core.api import token_matches
+
+        self.assertEqual(self.store.read(), "")
+        self.assertFalse(token_matches("anything", self.store.read()))
+
+    def test_no_temporary_files_are_left_behind(self):
+        self.store.ensure()
+        leftovers = [p.name for p in self.store.path.parent.iterdir() if p.name.startswith(".")]
+        self.assertEqual(leftovers, [])
+
+    def test_the_real_location_is_not_writable_without_root(self):
+        import os
+
+        from focus.store import TokenStore
+
+        if os.geteuid() == 0:
+            self.skipTest("running as root, where it is writable by design")
+        self.assertFalse(TokenStore().writable())

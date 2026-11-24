@@ -24,7 +24,7 @@ from typing import Callable, Protocol
 from . import cgroups
 from .core.holding import DEFAULT_HOLDER
 from .core.supervisor import POLL_MS, Tick, tick
-from .store import SessionStore
+from .store import SessionStore, TokenStore
 
 
 def now_wall_ms() -> int:
@@ -177,11 +177,20 @@ class Loop:
 def main(argv: list[str] | None = None) -> int:
     import argparse
 
+    from .mdns import Advertiser
+    from .server import DEFAULT_PORT, SessionServer
+
     parser = argparse.ArgumentParser(prog="focus-daemon", description="Enforce a focus session")
     parser.add_argument("--holder", default=DEFAULT_HOLDER)
     parser.add_argument("--session", default=str(SessionStore().path))
+    parser.add_argument("--token", default=str(TokenStore().path))
     parser.add_argument("--poll-ms", type=int, default=POLL_MS)
     parser.add_argument("--once", action="store_true", help="run one iteration and exit")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT,
+                        help="port for the session API, or 0 to pick a free one")
+    parser.add_argument("--host", default="0.0.0.0", help="address to serve the API on")
+    parser.add_argument("--no-api", action="store_true",
+                        help="enforce only, with no network API and no mDNS")
     args = parser.parse_args(argv)
 
     if not cgroups.running_as_root():
@@ -199,8 +208,9 @@ def main(argv: list[str] | None = None) -> int:
         print(str(error), file=sys.stderr)
         return 1
 
+    session_store = SessionStore(args.session)
     loop = Loop(
-        store=SessionStore(args.session),
+        store=session_store,
         enforcer=CgroupEnforcer(args.holder),
         poll_ms=args.poll_ms,
     )
@@ -210,7 +220,39 @@ def main(argv: list[str] | None = None) -> int:
     if args.once:
         loop.run_once()
         return 0
-    return loop.run()
+
+    # The API and the advertisement are started around the loop rather than
+    # inside it, so a failure to bind a port is loud and immediate instead of
+    # being discovered on the first request. Enforcement is the job, though,
+    # so neither of them failing stops the daemon: a session still holds apps
+    # on this machine with no network at all.
+    server: SessionServer | None = None
+    advertiser: Advertiser | None = None
+    if not args.no_api:
+        token_store = TokenStore(args.token)
+        try:
+            token_store.ensure()
+            server = SessionServer(
+                session_store=session_store,
+                token_store=token_store,
+                host=args.host,
+                port=args.port,
+                log=loop.log,
+            )
+            port = server.start()
+            advertiser = Advertiser(port=port, log=loop.log)
+            advertiser.start()
+        except OSError as error:
+            loop.log(f"api: not serving ({error}). Enforcement carries on regardless.")
+            server = None
+
+    try:
+        return loop.run()
+    finally:
+        if advertiser is not None:
+            advertiser.stop()
+        if server is not None:
+            server.stop()
 
 
 if __name__ == "__main__":

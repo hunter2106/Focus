@@ -232,3 +232,54 @@ class StartingASessionWhenOneIsRunning(unittest.TestCase):
         self.assertIn("running", out)
         self.assertIn("focus 1 of 7", out)
         self.assertIn("discord", out)
+
+
+class ShowingWhatThePhoneNeeds(unittest.TestCase):
+    def _run(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = cli.main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def setUp(self):
+        import tempfile
+
+        from focus.store import TokenStore
+
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.token_path = str(pathlib.Path(directory.name) / "token")
+        self.store = TokenStore(self.token_path)
+
+    def test_without_a_token_it_says_how_to_get_one(self):
+        code, _, err = self._run(["--token", self.token_path, "pair"])
+        self.assertEqual(code, 1)
+        self.assertIn("no token", err)
+        self.assertIn("systemctl enable --now focus-daemon", err)
+
+    def test_it_shows_the_service_the_port_and_the_token(self):
+        token = self.store.ensure()
+        code, out, _ = self._run(["--token", self.token_path, "pair"])
+        self.assertEqual(code, 0)
+        self.assertIn("_focus._tcp", out)
+        self.assertIn("46337", out)
+        self.assertIn(token, out)
+
+    def test_it_gives_a_command_that_can_be_pasted_to_check_it(self):
+        token = self.store.ensure()
+        _, out, _ = self._run(["--token", self.token_path, "pair"])
+        self.assertIn("curl", out)
+        self.assertIn("X-Focus-Token: " + token, out)
+        self.assertIn("/session", out)
+
+    def test_it_reports_an_address_another_device_could_reach(self):
+        self.store.ensure()
+        _, out, _ = self._run(["--token", self.token_path, "pair"])
+        self.assertIn("address", out)
+
+    def test_the_addresses_are_the_ones_routing_would_choose(self):
+        addresses = cli.lan_addresses()
+        self.assertTrue(addresses)
+        for address in addresses:
+            with self.subTest(address=address):
+                self.assertNotIn(address, ("0.0.0.0", "::"))

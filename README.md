@@ -152,6 +152,45 @@ the file unrecognisable as an image while remaining perfectly valid XML. The
 comment lives inside the root element for that reason, and a test asserts the
 opening tag stays near the start.
 
+### One session on two devices
+
+The daemon serves a small HTTP API on the local network, port 46337, and
+advertises itself over mDNS as `_focus._tcp` so the phone can find it without
+being told an address. `focusctl pair` prints everything the phone needs: the
+service name, the port, this machine's addresses, the token, and a `curl`
+command to check it.
+
+Sync sends two facts once rather than a stream of state, because the phase is
+derived rather than stored. Only the wall clock crosses the wire: boot time is
+local and unrelated between devices, so the receiver rebuilds its own with
+`adopt()` and stays tamper resistant on its own terms.
+
+Three things about the API are deliberate.
+
+**Reading needs the token**, even though the same session file is world
+readable on the PC. On the machine, the reader is already whoever owns the
+session. Over a network it is whoever is on the wifi, and the session names
+what you are working on.
+
+**There is no DELETE.** Ending a session early is the one thing that must stay
+expensive, and on the PC that means sudo, so a phone on the same network must
+not be a way around it. The verb does not exist rather than being refused,
+because a route that is not there cannot be mis-implemented later. `PUT`,
+`PATCH` and `DELETE` all answer 405 with a note saying why.
+
+**Authentication happens before routing.** With routing first, an
+unauthenticated caller maps which paths exist by watching 404 against 401, so
+everything except `/health` answers 401 instead.
+
+Starting a session while one runs is refused with 409, the same as the command
+line, since replacing it with a plan whose first phase is a break would end it
+early without the password.
+
+It is plain HTTP, and that is a real limitation rather than an oversight. The
+token travels in a header, so anyone watching your wifi could capture it and
+start sessions. They could not end one, because the API has no way to. Signing
+each request would be better and is not done.
+
 ### Installing it
 
 The package is copied to `/opt/focus` rather than run from this checkout, and
@@ -319,7 +358,7 @@ sizes itself.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 353 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 426 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 ```
