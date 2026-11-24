@@ -283,3 +283,156 @@ class ShowingWhatThePhoneNeeds(unittest.TestCase):
         for address in addresses:
             with self.subTest(address=address):
                 self.assertNotIn(address, ("0.0.0.0", "::"))
+
+
+class ShowingHowMuchYouActuallyWorked(unittest.TestCase):
+    """
+    focusctl studied, which is a view of the file the floating timer keeps.
+
+    It must never write, and it must distinguish "you worked none of it" from
+    "nothing was counting", because the second one is a problem with the setup
+    and the first one is a problem with the afternoon.
+    """
+
+    def setUp(self):
+        import os
+
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.root = pathlib.Path(self.directory.name)
+        self.session_path = str(self.root / "session.json")
+        self.activity_path = str(self.root / "activity.json")
+        self._environment = dict(os.environ)
+        self.addCleanup(lambda: (os.environ.clear(), os.environ.update(self._environment)))
+
+    def _run(self, extra):
+        out, err = io.StringIO(), io.StringIO()
+        argv = ["--session", self.session_path, "--activity", self.activity_path] + extra
+        with redirect_stdout(out), redirect_stderr(err):
+            code = cli.main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def _start_a_session(self, started_ms, focus_minutes=25):
+        from focus.core.allowlist import Allowlist
+        from focus.core.plan import FocusSettings, Session, SessionStart
+        from focus.core.state import StoredState
+        from focus.store import SessionStore
+
+        SessionStore(self.session_path).save(StoredState(
+            session=Session(
+                FocusSettings(focus_minutes=focus_minutes),
+                SessionStart(wall_ms=started_ms, boot_ms=started_ms),
+            ),
+            allowlist=Allowlist(task="algebra", freeze=("discord",)),
+        ))
+
+    def _record(self, start_wall_ms, worked_ms, watched_ms, task="algebra"):
+        from focus.core.activity import Record
+        from focus.tracking import ActivityStore
+
+        ActivityStore(self.activity_path).save([
+            Record(start_wall_ms=start_wall_ms, task=task,
+                   worked_ms=worked_ms, watched_ms=watched_ms),
+        ])
+
+    def test_it_says_what_counts_as_working(self):
+        code, out, _ = self._run(["studied"])
+        self.assertEqual(code, 0)
+        self.assertIn("10 seconds", out)
+
+    def test_with_nothing_recorded_it_names_the_file_it_looked_in(self):
+        code, out, _ = self._run(["studied"])
+        self.assertEqual(code, 0)
+        self.assertIn("none running", out)
+        self.assertIn(self.activity_path, out)
+
+    def test_it_reports_a_tracked_session(self):
+        from focus.daemon import now_wall_ms
+
+        started = now_wall_ms() - 600_000  # ten minutes in
+        self._start_a_session(started)
+        self._record(started, worked_ms=540_000, watched_ms=600_000)
+        code, out, _ = self._run(["studied"])
+        self.assertEqual(code, 0)
+        self.assertIn("algebra", out)
+        self.assertIn("9 min", out)
+        self.assertIn("90%", out)
+
+    def test_an_untracked_session_is_distinguished_from_an_idle_one(self):
+        from focus.daemon import now_wall_ms
+
+        self._start_a_session(now_wall_ms() - 600_000)
+        code, out, _ = self._run(["studied"])
+        self.assertEqual(code, 0)
+        self.assertIn("nothing has tracked it", out)
+        self.assertIn("floating timer", out)
+
+    def test_a_long_unwatched_stretch_is_named(self):
+        from focus.daemon import now_wall_ms
+
+        started = now_wall_ms() - 600_000
+        self._start_a_session(started)
+        self._record(started, worked_ms=120_000, watched_ms=180_000)
+        _, out, _ = self._run(["studied"])
+        self.assertIn("not watched", out)
+
+    def test_it_lists_what_was_done_before(self):
+        from focus.daemon import now_wall_ms
+
+        self._record(now_wall_ms() - 86_400_000, worked_ms=1_800_000, watched_ms=1_800_000,
+                     task="revision")
+        _, out, _ = self._run(["studied"])
+        self.assertIn("recent", out)
+        self.assertIn("revision", out)
+        self.assertIn("30 min", out)
+
+    def test_it_writes_nothing(self):
+        from focus.daemon import now_wall_ms
+
+        started = now_wall_ms() - 600_000
+        self._start_a_session(started)
+        self._record(started, worked_ms=540_000, watched_ms=600_000)
+        before = pathlib.Path(self.activity_path).read_bytes()
+        for _ in range(3):
+            self._run(["studied"])
+        self.assertEqual(pathlib.Path(self.activity_path).read_bytes(), before)
+
+
+class FindingTheUsersOwnFiles(unittest.TestCase):
+    """
+    Under sudo, pathlib.Path.home() is /root. Looking there would report an
+    empty allowlist and zero hours worked, both of which read as a mistake
+    the user made rather than one the command made.
+    """
+
+    def test_sudo_looks_in_the_invoking_users_home(self):
+        import os
+        from unittest import mock
+
+        with mock.patch.dict(os.environ, {"SUDO_USER": "root"}):
+            self.assertEqual(cli.invoking_home(), pathlib.Path("/root"))
+
+    def test_an_unknown_sudo_user_falls_back_rather_than_raising(self):
+        import os
+        from unittest import mock
+
+        with mock.patch.dict(os.environ, {"SUDO_USER": "nobody-called-this"}):
+            self.assertEqual(cli.invoking_home(), pathlib.Path.home())
+
+    def test_both_of_the_users_files_are_found_the_same_way(self):
+        import os
+        from unittest import mock
+
+        with mock.patch.dict(os.environ, {"SUDO_USER": "root"}):
+            self.assertEqual(cli.user_allowlist_path(),
+                             pathlib.Path("/root/.config/focus/allowlist.json"))
+            self.assertEqual(cli.user_activity_path(),
+                             pathlib.Path("/root/.local/state/focus/activity.json"))
+
+    def test_without_sudo_the_xdg_setting_is_honoured(self):
+        import os
+        from unittest import mock
+
+        with mock.patch.dict(os.environ, {"XDG_STATE_HOME": "/tmp/elsewhere"}, clear=True):
+            self.assertEqual(cli.user_activity_path(),
+                             pathlib.Path("/tmp/elsewhere/focus/activity.json"))

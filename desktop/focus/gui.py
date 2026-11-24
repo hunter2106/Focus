@@ -29,7 +29,7 @@ from gi.repository import GLib, Gtk  # noqa: E402
 
 from . import entry  # noqa: E402
 from .single import OVERLAY_INSTANCE, is_running  # noqa: E402
-from .core.display import summary  # noqa: E402
+from .core.display import studied_lines, summary  # noqa: E402
 from .core.plan import FocusSettings  # noqa: E402
 from .core.target import (  # noqa: E402
     CUSTOM_RANGE,
@@ -39,6 +39,7 @@ from .core.target import (  # noqa: E402
 )
 from .daemon import now_boot_ms, now_wall_ms  # noqa: E402
 from .store import SessionStore  # noqa: E402
+from .tracking import ActivityStore, read_only_live  # noqa: E402
 
 GLib.set_prgname("focus")
 GLib.set_application_name("Focus")
@@ -49,14 +50,16 @@ STYLE = b"""
 .focus-heading { font-size: 15px; font-weight: bold; }
 .focus-clock { font-family: monospace; font-size: 48px; font-weight: bold; }
 .focus-dim { color: alpha(currentColor, 0.6); font-size: 11px; }
+.focus-studied { font-size: 12px; font-weight: bold; }
 .focus-error { color: #dc2626; font-size: 11px; }
 """
 
 
 class Window(Gtk.Window):
-    def __init__(self, store: SessionStore):
+    def __init__(self, store: SessionStore, activity: ActivityStore | None = None):
         super().__init__(title="Focus")
         self.store = store
+        self.activity = activity if activity is not None else ActivityStore()
         self.set_default_size(400, 400)
         self.set_resizable(False)
 
@@ -81,6 +84,15 @@ class Window(Gtk.Window):
         self.plan.get_style_context().add_class("focus-dim")
         self.blocking = Gtk.Label(xalign=0, wrap=True)
         self.blocking.get_style_context().add_class("focus-dim")
+        # How much of the focus time you were actually at the desk for. Read
+        # from the file the floating timer keeps, never written here: exactly
+        # one process may add the time up or the same second gets counted
+        # twice, and that process is the timer, because it is the one that is
+        # always running and is single instanced.
+        self.studied = Gtk.Label(xalign=0, wrap=True)
+        self.studied.get_style_context().add_class("focus-studied")
+        self.today = Gtk.Label(xalign=0)
+        self.today.get_style_context().add_class("focus-dim")
         self.message = Gtk.Label(xalign=0, wrap=True)
         self.message.get_style_context().add_class("focus-error")
 
@@ -90,6 +102,8 @@ class Window(Gtk.Window):
         outer.pack_start(self.bar, False, False, 0)
         outer.pack_start(self.plan, False, False, 0)
         outer.pack_start(self.blocking, False, False, 0)
+        outer.pack_start(self.studied, False, False, 0)
+        outer.pack_start(self.today, False, False, 0)
 
         # How long to work for, as one click. The shape of the session, how
         # many blocks and whether they need a long break in the middle, is
@@ -206,6 +220,11 @@ class Window(Gtk.Window):
             task=stored.allowlist.task if stored else "",
             blocking=stored.allowlist.freeze if stored else (),
         )
+        live = read_only_live(self.activity, session, now_wall_ms(), now_boot_ms())
+        studied, today = studied_lines(live)
+        self.studied.set_text(studied)
+        self.today.set_text(today)
+
         self.heading.set_text(lines.heading)
         self.phase.set_text(lines.phase)
         self.clock.set_text(lines.clock or "--:--")
@@ -286,9 +305,13 @@ class Window(Gtk.Window):
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="focus", description="Focus, the PC half")
     parser.add_argument("--session", default=str(SessionStore().path))
+    parser.add_argument("--activity", default=None, help="tracked hours json")
     args = parser.parse_args(argv)
 
-    window = Window(SessionStore(args.session))
+    window = Window(
+        SessionStore(args.session),
+        ActivityStore(args.activity) if args.activity else None,
+    )
     window.show_all()
     GLib.timeout_add(TICK_MS, window.tick)
     Gtk.main()

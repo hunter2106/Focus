@@ -44,15 +44,18 @@ from . import entry  # noqa: E402
 from .core.display import (  # noqa: E402
     ACCENT_BREAK,
     ACCENT_FOCUS,
+    Badge,
     OverlayState,
     controls_for,
     overlay_state,
+    studied_badge,
     tick_interval,
 )
 from .core.geometry import Drag, Rect, clamp_to_monitors  # noqa: E402
 from .single import OVERLAY_INSTANCE, claim  # noqa: E402
 from .daemon import now_boot_ms, now_wall_ms  # noqa: E402
 from .store import SessionStore  # noqa: E402
+from .tracking import ActivityStore, Tracker, read_only_live  # noqa: E402
 
 # Sets WM_CLASS, which is what everything else on the desktop uses to name a
 # window. Without it the class is taken from the script and reads overlay.py.
@@ -115,6 +118,17 @@ STYLE = b"""
 
 .focus-detail { font-size: 10px; color: rgba(250, 250, 250, 0.40); }
 
+/*
+ * The tracked time, and whether it is counting right now. A filled dot while
+ * your last input was recent enough to count, hollow once it was not, so the
+ * one thing that is easy to get wrong about this feature, whether a pause is
+ * being counted, is visible without hovering or opening anything.
+ */
+.focus-studied { font-size: 10px; font-weight: bold; letter-spacing: 0.04em; }
+.studied-working { color: #4ade80; }
+.studied-resting { color: rgba(250, 250, 250, 0.35); }
+.studied-off     { color: rgba(250, 250, 250, 0.28); }
+
 .focus-control {
   background: rgba(255, 255, 255, 0.08);
   border: none;
@@ -153,9 +167,16 @@ def _save_position(x: int, y: int) -> None:
 
 
 class Overlay(Gtk.Window):
-    def __init__(self, store: SessionStore):
+    def __init__(self, store: SessionStore, tracker: Tracker | None = None):
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
         self.store = store
+        # This process is the one that counts the time, and it is the only one
+        # that may: two of them would credit the same second twice. It is this
+        # one because it is single instanced by the lock claimed in main()
+        # before any window exists, and because it is already ticking anyway.
+        # The main window and focusctl read the file it keeps.
+        self.tracker = tracker if tracker is not None else Tracker()
+        self._badge_state = ""
         self._shown = False
         self._accent_class = ""
         self._interval = 0
@@ -222,12 +243,14 @@ class Overlay(Gtk.Window):
         self.clock.get_style_context().add_class("focus-clock")
         self.detail = Gtk.Label(label="")
         self.detail.get_style_context().add_class("focus-detail")
+        self.studied = Gtk.Label(label="")
+        self.studied.get_style_context().add_class("focus-studied")
 
         self.bar = Gtk.ProgressBar()
         self.bar.set_show_text(False)
         self.bar.set_size_request(-1, 3)
 
-        for widget in (self.label, self.clock, self.detail, self.bar):
+        for widget in (self.label, self.clock, self.detail, self.studied, self.bar):
             box.pack_start(widget, False, False, 0)
 
         # The controls row is always allocated, and only its opacity and
@@ -489,13 +512,26 @@ class Overlay(Gtk.Window):
                 self._place()
                 self._placed = True
 
-    def apply_controls(self) -> None:
+    def apply_badge(self, badge: Badge) -> None:
+        """Show the tracked time, and whether it is counting at this moment."""
+        self.studied.set_text(badge.text)
+        if badge.state != self._badge_state:
+            context = self.studied.get_style_context()
+            if self._badge_state:
+                context.remove_class(f"studied-{self._badge_state}")
+            context.add_class(f"studied-{badge.state}")
+            self._badge_state = badge.state
+
+    def apply_controls(self, session=None, wall_ms=None, boot_ms=None) -> None:
         """Enable what can be done right now, and say why not when it cannot."""
-        stored = self.store.load()
+        if wall_ms is None:
+            stored = self.store.load()
+            session = stored.session if stored else None
+            wall_ms, boot_ms = now_wall_ms(), now_boot_ms()
         controls = controls_for(
-            session=stored.session if stored else None,
-            now_wall_ms=now_wall_ms(),
-            now_boot_ms=now_boot_ms(),
+            session=session,
+            now_wall_ms=wall_ms,
+            now_boot_ms=boot_ms,
             hovered=self._hovered,
         )
         self.start_button.set_sensitive(controls.can_start)
@@ -509,10 +545,28 @@ class Overlay(Gtk.Window):
         One update. Returns False when it has rescheduled itself at a new
         interval, which is how a GLib timeout changes period: the source has a
         fixed one, so a different rate means replacing it.
+
+        The session and the clock are read once here and passed down, rather
+        than read again by each of the three things that need them. Reading
+        the clock twice in one tick is how the countdown and the tracked time
+        would come to disagree about which second it is.
         """
-        state = self.current_state()
+        stored = self.store.load()
+        session = stored.session if stored else None
+        wall_ms, boot_ms = now_wall_ms(), now_boot_ms()
+        state = overlay_state(
+            session=session,
+            now_wall_ms=wall_ms,
+            now_boot_ms=boot_ms,
+            blocking=stored.allowlist.freeze if stored else (),
+        )
+        live = self.tracker.sample(
+            session, wall_ms, boot_ms,
+            task=stored.allowlist.task if stored else "",
+        )
         self.apply(state)
-        self.apply_controls()
+        self.apply_badge(studied_badge(live))
+        self.apply_controls(session, wall_ms, boot_ms)
         wanted = tick_interval(state.visible)
         if wanted != self._interval:
             self.schedule(wanted)
@@ -538,6 +592,8 @@ def main(argv: list[str] | None = None) -> int:
         prog="focus-overlay", description="A floating timer pinned above other windows"
     )
     parser.add_argument("--session", default=str(SessionStore().path))
+    parser.add_argument("--activity", default=None,
+                        help="tracked hours json (default the user's state directory)")
     parser.add_argument(
         "--print-state", action="store_true",
         help="print what would be shown and exit, without opening a window",
@@ -556,6 +612,14 @@ def main(argv: list[str] | None = None) -> int:
         for field, value in vars(state).items():
             print(f"{field}: {value}")
         print(f"tooltip: {state.tooltip}")
+        # read_only_live rather than a Tracker, so asking what it would show
+        # cannot add to your recorded hours.
+        live = read_only_live(
+            ActivityStore(args.activity), stored.session if stored else None,
+            now_wall_ms(), now_boot_ms(),
+        )
+        print(f"studied: {studied_badge(live).text or '(nothing)'}")
+        print(f"today: {live.worked_today_ms} ms")
         return 0
 
     # Claimed before any window is built. Every way of launching this, the
@@ -571,7 +635,10 @@ def main(argv: list[str] | None = None) -> int:
         # true. Exiting non zero would make the desktop file report an error.
         return 0
 
-    overlay = Overlay(store)
+    overlay = Overlay(
+        store,
+        Tracker(ActivityStore(args.activity)) if args.activity else None,
+    )
     overlay.tick()
     Gtk.main()
     return 0

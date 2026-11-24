@@ -302,3 +302,135 @@ class HoverControls(unittest.TestCase):
         for prefix in ("card", "clock", "label", "accent"):
             for suffix in ("focus", "break", "idle"):
                 self.assertIn(f".{prefix}-{suffix}", css, f"{prefix}-{suffix} has no rule")
+        for state in ("working", "resting", "off"):
+            self.assertIn(f".studied-{state}", css, f"studied-{state} has no rule")
+
+
+@unittest.skipUnless(have_display(), "needs a display")
+class TheTrackedTimeOnTheTimer(unittest.TestCase):
+    """
+    The wiring between the tracker and the badge on the window.
+
+    The arithmetic is tested in test_activity.py and the wording in
+    test_display.py. What is left here is that the window actually asks, and
+    actually shows the answer, with a tracker handed in so nothing touches
+    the real recorded hours.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from focus import overlay
+        except (ImportError, ValueError) as error:
+            raise unittest.SkipTest(f"GTK unavailable: {error}")
+        cls.overlay_module = overlay
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+
+        from focus.core.activity import Live, Studied
+        from focus.store import SessionStore
+
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.asked = []
+
+        class FakeTracker:
+            live = Live(tracking=True, working=True,
+                        studied=Studied(45_000, 60_000, 60_000), worked_today_ms=45_000)
+
+            def sample(inner, session, now_wall_ms, now_boot_ms, task=""):
+                self.asked.append((session, now_wall_ms, now_boot_ms, task))
+                return inner.live
+
+        self.tracker = FakeTracker()
+        self.window = self.overlay_module.Overlay(
+            SessionStore(Path(directory.name) / "session.json"),
+            tracker=self.tracker,
+        )
+        self.addCleanup(self.window.destroy)
+
+    def _classes(self, widget):
+        return widget.get_style_context().list_classes()
+
+    def test_a_tick_asks_the_tracker_and_shows_what_it_said(self):
+        self.window.tick()
+        self.assertEqual(len(self.asked), 1)
+        self.assertIn("45s", self.window.studied.get_text())
+
+    def test_the_clock_is_read_once_and_shared(self):
+        # Reading it again for the tracking is how the countdown and the
+        # tracked time would come to disagree about which second it is.
+        self.window.tick()
+        _, wall, boot, _ = self.asked[0]
+        self.assertIsInstance(wall, int)
+        self.assertIsInstance(boot, int)
+
+    def test_working_and_resting_look_different(self):
+        from focus.core.activity import Live, Studied
+
+        self.window.tick()
+        self.assertIn("studied-working", self._classes(self.window.studied))
+        self.tracker.live = Live(tracking=True, working=False,
+                                 studied=Studied(45_000, 60_000, 60_000),
+                                 worked_today_ms=45_000)
+        self.window.tick()
+        self.assertIn("studied-resting", self._classes(self.window.studied))
+
+    def test_the_old_state_class_is_removed_rather_than_piled_up(self):
+        # Adding a class that is already there is free; removing one that is
+        # not logs a warning on every tick, and keeping both would make the
+        # colour depend on which rule came last in the stylesheet.
+        from focus.core.activity import Live
+
+        self.window.tick()
+        self.tracker.live = Live(tracking=True, working=False, studied=None,
+                                 worked_today_ms=45_000)
+        self.window.tick()
+        classes = self._classes(self.window.studied)
+        self.assertIn("studied-off", classes)
+        self.assertNotIn("studied-working", classes)
+
+    def test_the_badge_row_is_always_there_so_the_window_does_not_resize(self):
+        from focus.core.activity import Live
+
+        self.tracker.live = Live(tracking=True, working=False, studied=None,
+                                 worked_today_ms=0)
+        self.window.tick()
+        self.assertEqual(self.window.studied.get_text(), "")
+        self.assertIn(self.window.studied, self.window.card.get_children())
+
+
+class OnlyOneProcessCountsTheTime(unittest.TestCase):
+    """
+    Two processes adding up the same seconds would double every total, and
+    nothing in the arithmetic could notice: both would be right about the
+    spans they saw. So it is settled structurally instead, here, where it
+    fails if someone later gives the main window a tracker of its own.
+    """
+
+    def _source(self, name):
+        import pathlib
+
+        return (pathlib.Path(__file__).resolve().parent.parent / "focus" / name).read_text()
+
+    def test_the_floating_timer_is_the_one_that_counts(self):
+        self.assertIn("Tracker(", self._source("overlay.py"))
+
+    def test_the_main_window_only_reads(self):
+        source = self._source("gui.py")
+        self.assertIn("read_only_live", source)
+        self.assertNotIn("Tracker(", source)
+
+    def test_focusctl_only_reads(self):
+        source = self._source("cli.py")
+        self.assertIn("read_only_live", source)
+        self.assertNotIn("Tracker(", source)
+
+    def test_the_daemon_does_not_track_at_all(self):
+        # It runs as root and outside the user's session, so it has no session
+        # bus to ask and no business writing into a home directory.
+        source = self._source("daemon.py")
+        self.assertNotIn("tracking", source)
+        self.assertNotIn("Tracker", source)

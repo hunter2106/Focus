@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .activity import Live, format_worked
 from .format import format_clock, format_span
 from .plan import PhaseKind, Session
 
@@ -102,6 +103,48 @@ def overlay_state(
     )
 
 
+# What the tracking badge is doing, as named states rather than colours, so
+# the palette stays in the window files with the rest of the CSS.
+BADGE_WORKING = "working"
+BADGE_RESTING = "resting"
+BADGE_OFF = "off"
+
+# A filled circle when you are counted as working, hollow when you are not.
+# Two glyphs of the same width, so the badge does not jump as it changes.
+DOT_WORKING = "\u25cf"
+DOT_RESTING = "\u25cb"
+
+
+@dataclass(frozen=True)
+class Badge:
+    """The one line of tracking on the floating timer."""
+
+    text: str
+    state: str
+
+
+def studied_badge(live: Live) -> Badge:
+    """
+    What the timer should say about the time you have actually worked.
+
+    Four cases, and they are genuinely four rather than one with edge cases:
+    no session but something done today, no session and nothing done, a
+    session with no reading available, and a session being tracked. The third
+    is the one worth keeping separate: it has to read as absent rather than as
+    zero, because zero would be a claim about you and absent is a claim about
+    the tracker.
+    """
+    if live.studied is None:
+        if live.worked_today_ms <= 0:
+            return Badge("", BADGE_OFF)
+        return Badge(f"{format_worked(live.worked_today_ms)} today", BADGE_OFF)
+    if not live.tracking:
+        return Badge("not tracked", BADGE_OFF)
+    dot = DOT_WORKING if live.working else DOT_RESTING
+    return Badge(f"{dot} {format_worked(live.studied.worked_ms)}",
+                 BADGE_WORKING if live.working else BADGE_RESTING)
+
+
 @dataclass(frozen=True)
 class SummaryLines:
     """The main window's text, which is the overlay plus what the plan is."""
@@ -151,6 +194,25 @@ def summary(
         plan=plan_text,
         blocking=", ".join(blocking) or "nothing",
     )
+
+
+def studied_lines(live: Live) -> tuple[str, str]:
+    """
+    (this session, today) for the main window, in plain words.
+
+    The main window only ever reads the file the floating timer keeps, so it
+    has to be able to say that nothing is keeping it. Silence there would look
+    like a session in which you did no work.
+    """
+    today = f"Today {format_worked(live.worked_today_ms)}" if live.worked_today_ms else ""
+    if live.studied is None:
+        return ("", today)
+    if not live.tracking:
+        return (
+            "Not tracking: the floating timer keeps the count, and it is not running",
+            today,
+        )
+    return (live.studied.describe(), today)
 
 
 @dataclass(frozen=True)

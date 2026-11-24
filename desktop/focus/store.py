@@ -56,7 +56,7 @@ class SessionStore:
     def save(self, state: StoredState) -> None:
         # Readable by anyone, writable only by the owner, which is root when
         # the daemon wrote it.
-        _write_atomically(
+        write_atomically(
             self.path, json.dumps(encode(state), indent=2, sort_keys=True) + "\n", 0o644
         )
 
@@ -73,7 +73,7 @@ class SessionStore:
         return os.access(parent.parent, os.W_OK) if parent.parent.is_dir() else False
 
 
-def _write_atomically(path: pathlib.Path, text: str, mode: int) -> None:
+def write_atomically(path: pathlib.Path, text: str, mode: int) -> None:
     """
     Replace a file in one step, or not at all.
 
@@ -131,7 +131,7 @@ class TokenStore:
         if existing:
             return existing
         token = secrets.token_urlsafe(TOKEN_BYTES)
-        _write_atomically(self.path, token + "\n", 0o644)
+        write_atomically(self.path, token + "\n", 0o644)
         return token
 
     def writable(self) -> bool:
