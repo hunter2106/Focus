@@ -208,6 +208,15 @@ and a PC that cannot be reached. The last of those is not a conflict and not a
 reason to change anything, since a phone with no wifi still enforces its own
 session.
 
+What the PC is doing is a `RemoteState`, not a nullable session, and that is
+worth knowing because the same mistake has been made three times here. A null
+had to mean both "the PC has no session" and "the PC could not be reached",
+which lead to opposite behaviour: the first is a reason to offer this phone's
+session, the second a reason to change nothing. It cost the block screen two
+failed attempts, `ApiResult` was added to prevent it at the HTTP layer, and it
+then reappeared one layer up and reported a request that returned 200 as a
+failure. A type is the only version of this that stays fixed.
+
 Two things about Android 17 were established on the device rather than
 assumed. `ACCESS_LOCAL_NETWORK` exists in API 37 and `dumpsys` reports
 `prot=dangerous`, so it needs a runtime grant; without it the phone enforces
@@ -354,7 +363,7 @@ clone builds without touching any shell profile:
 
 ```
 cd android
-./gw :app:testDebugUnitTest     # 107 unit tests
+./gw :app:testDebugUnitTest     # 114 unit tests
 ./gw :app:assembleDebug         # app/build/outputs/apk/debug/app-debug.apk
 ./gw :app:lintDebug
 ```
@@ -381,7 +390,7 @@ Two things worth remembering about this combination:
 ### The phone
 
 `core/` is pure Kotlin with no Android imports, so it is tested on the JVM with
-no device and no emulator. 107 tests cover the plan shape, phase boundaries,
+no device and no emulator. 114 tests cover the plan shape, phase boundaries,
 clock tampering, settings clamping, the lockout case, time formatting, what the
 block screen should do before anything has loaded, and how the timer screen
 sizes itself.

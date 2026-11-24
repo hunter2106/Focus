@@ -172,8 +172,8 @@ fun PcScreen() {
                     }
                 }
 
-                val remote = state.remote
-                if (remote != null && remote.isRunning) {
+                val remote = state.remoteSession
+                if (remote != null) {
                     Text(
                         text = stringResource(
                             R.string.pc_remote_running,

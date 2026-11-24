@@ -38,19 +38,20 @@ class SyncTest {
 
     private fun action(
         localSession: LocalSession?,
-        remoteSession: RemoteSession?,
+        remoteState: RemoteState,
         elapsed: Long = 60_000L,
     ) = syncAction(
         local = localSession,
-        remote = remoteSession,
+        remote = remoteState,
         nowWallMs = start.wallMs + elapsed,
         nowRealtimeMs = start.realtimeMs + elapsed,
     )
 
+    private fun running(session: RemoteSession = remote()) = RemoteState.Running(session)
+
     @Test
     fun `nothing anywhere means nothing to do`() {
-        assertEquals(SyncAction.NOTHING, action(null, null))
-        assertEquals(SyncAction.NOTHING, action(null, remote(kind = null)))
+        assertEquals(SyncAction.NOTHING, action(null, RemoteState.Idle))
     }
 
     @Test
@@ -58,47 +59,62 @@ class SyncTest {
         // A phone with no wifi still enforces its own session. Treating an
         // unreachable PC as a disagreement would have it changing state
         // because the network dropped.
-        assertEquals(SyncAction.NOTHING, action(local, null))
+        assertEquals(SyncAction.NOTHING, action(local, RemoteState.Unknown))
+        assertEquals(SyncAction.NOTHING, action(null, RemoteState.Unknown))
+    }
+
+    @Test
+    fun `an idle pc is not the same as an unreachable one`() {
+        // The distinction this whole type exists for. A PC that answered and
+        // has nothing is a reason to offer this phone's session; a PC that
+        // did not answer is a reason to do nothing. Conflating them reported
+        // a request that returned 200 as a failure.
+        assertEquals(SyncAction.PUSH, action(local, RemoteState.Idle))
+        assertEquals(SyncAction.NOTHING, action(local, RemoteState.Unknown))
     }
 
     @Test
     fun `a session on the pc and none here is adopted`() {
-        assertEquals(SyncAction.ADOPT, action(null, remote()))
+        assertEquals(SyncAction.ADOPT, action(null, running()))
     }
 
     @Test
     fun `a break on the pc is still a session worth adopting`() {
-        assertEquals(SyncAction.ADOPT, action(null, remote(kind = PhaseKind.SHORT_BREAK)))
-        assertEquals(SyncAction.ADOPT, action(null, remote(kind = PhaseKind.LONG_BREAK)))
+        assertEquals(SyncAction.ADOPT, action(null, running(remote(kind = PhaseKind.SHORT_BREAK))))
+        assertEquals(SyncAction.ADOPT, action(null, running(remote(kind = PhaseKind.LONG_BREAK))))
     }
 
     @Test
     fun `a session here and none there is offered`() {
-        assertEquals(SyncAction.PUSH, action(local, remote(kind = null)))
+        assertEquals(SyncAction.PUSH, action(local, RemoteState.Idle))
     }
 
     @Test
     fun `the same session on both sides is in sync`() {
-        assertEquals(SyncAction.IN_SYNC, action(local, remote()))
+        assertEquals(SyncAction.IN_SYNC, action(local, running()))
     }
 
     @Test
     fun `different sessions on both sides is a conflict`() {
-        assertEquals(SyncAction.CONFLICT, action(local, remote(startWallMs = start.wallMs - 99_000L)))
+        assertEquals(
+            SyncAction.CONFLICT,
+            action(local, running(remote(startWallMs = start.wallMs - 99_000L))),
+        )
     }
 
     @Test
     fun `a finished session here is not a session`() {
         // It should be replaced by the PC's rather than fought over.
         val over = FocusSettings().buildPlan().totalMs + 1_000L
-        assertEquals(SyncAction.ADOPT, action(local, remote(), elapsed = over))
+        assertEquals(SyncAction.ADOPT, action(local, running(), elapsed = over))
     }
 
     @Test
-    fun `a finished session on the pc is not a session either`() {
-        // The daemon clears it on its next tick, but until then it reports no
-        // phase, and there is nothing to adopt.
-        assertEquals(SyncAction.PUSH, action(local, remote(kind = null)))
+    fun `a finished session on the pc counts as idle`() {
+        // The daemon clears it on its next tick, but until then there is
+        // nothing to adopt, so this phone's session is the one worth having.
+        assertEquals(RemoteState.Idle, remoteStateOf(ApiResult.Ok(remote(kind = null))))
+        assertEquals(SyncAction.PUSH, action(local, remoteStateOf(ApiResult.Ok(remote(kind = null)))))
     }
 
     @Test
@@ -611,5 +627,64 @@ class AddressPreferenceTest {
             AddressCandidate("127.0.0.1", isIpv4 = true, isLoopback = true),
         )
         assertEquals("192.168.1.28", preferredAddress(real))
+    }
+}
+
+
+/**
+ * Tests for turning an HTTP result into what is known about the PC.
+ *
+ * The one distinction that matters: a PC that answered and has nothing is not
+ * the same as a PC that could not be asked. Getting that wrong reported a
+ * request which returned 200 as a failure, and it is the third time this
+ * project has made that mistake with a nullable.
+ */
+class RemoteStateTest {
+
+    private fun session(kind: PhaseKind? = PhaseKind.FOCUS) = RemoteSession(
+        settings = FocusSettings(),
+        startWallMs = 1_700_000_000_000L,
+        task = "DSA",
+        blocking = listOf("discord"),
+        phaseKind = kind,
+        phaseIndex = 1,
+        totalPhases = 7,
+        remainingMs = 60_000L,
+    )
+
+    @Test
+    fun `an answer with no session is idle, not unknown`() {
+        assertEquals(RemoteState.Idle, remoteStateOf(ApiResult.Ok(null)))
+    }
+
+    @Test
+    fun `an answer with a running session is running`() {
+        val state = remoteStateOf(ApiResult.Ok(session()))
+        assertTrue(state is RemoteState.Running)
+        assertEquals("DSA", (state as RemoteState.Running).session.task)
+    }
+
+    @Test
+    fun `an answer with a finished session is idle`() {
+        assertEquals(RemoteState.Idle, remoteStateOf(ApiResult.Ok(session(kind = null))))
+    }
+
+    @Test
+    fun `a conflict carries the session that won`() {
+        val state = remoteStateOf(ApiResult.Conflict(session()))
+        assertTrue(state is RemoteState.Running)
+    }
+
+    @Test
+    fun `a failure is unknown rather than idle`() {
+        assertEquals(RemoteState.Unknown, remoteStateOf(ApiResult.Failed("no route")))
+    }
+
+    @Test
+    fun `a refused token is unknown rather than idle`() {
+        // The PC may well have a session; this phone is not allowed to see
+        // it. Reading that as "nothing there" would have the phone offering
+        // to replace a session it cannot read.
+        assertEquals(RemoteState.Unknown, remoteStateOf(ApiResult.Unauthorised))
     }
 }

@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import dev.rakshit.focuslock.core.ApiResult
 import dev.rakshit.focuslock.core.LocalSession
 import dev.rakshit.focuslock.core.RemoteSession
+import dev.rakshit.focuslock.core.RemoteState
+import dev.rakshit.focuslock.core.remoteStateOf
 import dev.rakshit.focuslock.core.SyncAction
 import dev.rakshit.focuslock.core.adopt
 import dev.rakshit.focuslock.core.cleanToken
@@ -29,12 +31,15 @@ data class PcUiState(
     val hasPermission: Boolean = false,
     val pairing: Pairing = Pairing(),
     val busy: Boolean = false,
-    val remote: RemoteSession? = null,
+    val remote: RemoteState = RemoteState.Unknown,
     val action: SyncAction = SyncAction.NOTHING,
     val message: String = "",
     val asked: Boolean = false,
 ) {
     val canAsk: Boolean get() = hasPermission && pairing.isPaired && pairing.hasAddress
+
+    /** The PC's session, when there is one to show. */
+    val remoteSession: RemoteSession? get() = (remote as? RemoteState.Running)?.session
 }
 
 /**
@@ -97,8 +102,10 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
     fun forget() {
         viewModelScope.launch {
             store.clearPairing()
-            _state.value = _state.value.copy(remote = null, action = SyncAction.NOTHING,
-                                             message = "Forgotten.", asked = false)
+            _state.value = _state.value.copy(
+                remote = RemoteState.Unknown, action = SyncAction.NOTHING,
+                message = "Forgotten.", asked = false,
+            )
         }
     }
 
@@ -148,21 +155,24 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
         _state.value = _state.value.copy(busy = true)
         viewModelScope.launch {
             when (val result = api(pairing).session()) {
-                is ApiResult.Ok -> describe(result.session)
+                is ApiResult.Ok, is ApiResult.Conflict -> describe(remoteStateOf(result))
                 ApiResult.Unauthorised -> {
-                    _state.value = _state.value.copy(remote = null, action = SyncAction.NOTHING)
+                    _state.value = _state.value.copy(
+                        remote = RemoteState.Unknown, action = SyncAction.NOTHING,
+                    )
                     say("The PC refused the token. Run focusctl pair again and paste the new one.")
                 }
-                is ApiResult.Conflict -> describe(result.session)
                 is ApiResult.Failed -> {
-                    _state.value = _state.value.copy(remote = null, action = SyncAction.NOTHING)
+                    _state.value = _state.value.copy(
+                        remote = RemoteState.Unknown, action = SyncAction.NOTHING,
+                    )
                     say(result.reason.replaceFirstChar { it.uppercase() } + ".")
                 }
             }
         }
     }
 
-    private suspend fun describe(remote: RemoteSession?) {
+    private suspend fun describe(remote: RemoteState) {
         val local = store.activeSessionNow()?.let { LocalSession(it.start, it.settings) }
         val action = syncAction(
             local = local,
@@ -177,16 +187,20 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
                 SyncAction.ADOPT -> "Your PC has a session running."
                 SyncAction.PUSH -> "This phone has a session your PC does not."
                 SyncAction.CONFLICT -> "Both are running different sessions."
+                // Reached only when the PC answered, so nothing here means
+                // nothing on either side. Saying "could not read the PC"
+                // because the session was absent is what made a request that
+                // returned 200 look like a failure.
                 SyncAction.NOTHING ->
-                    if (remote == null) "Could not read the PC." else "Nothing running on either."
+                    if (remote is RemoteState.Unknown) "Could not read the PC."
+                    else "Nothing running on either."
             },
         )
     }
 
     /** Takes on the PC's session, settings and all. */
     fun adoptRemote() {
-        val remote = _state.value.remote ?: return
-        if (!remote.isRunning) return
+        val remote = _state.value.remoteSession ?: return
         _state.value = _state.value.copy(busy = true)
         viewModelScope.launch {
             store.adoptSession(

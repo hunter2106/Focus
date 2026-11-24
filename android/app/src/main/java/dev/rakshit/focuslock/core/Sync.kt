@@ -42,6 +42,54 @@ data class RemoteSession(
 /** A session on this phone, reduced to the two facts it actually is. */
 data class LocalSession(val start: SessionStart, val settings: FocusSettings)
 
+/**
+ * What is known about the PC, with "could not ask" as a value.
+ *
+ * This replaces a nullable [RemoteSession], where null had to mean both "the
+ * PC has no session" and "the PC could not be reached". Those lead to
+ * opposite behaviour: the first is a reason to offer this phone's session, the
+ * second is a reason to change nothing at all.
+ *
+ * That conflation is the third time this exact mistake has been made in this
+ * project. It cost the block screen two failed attempts, [ApiResult] exists
+ * to prevent it at the HTTP layer, and then it reappeared here anyway, where
+ * it reported a PC that had answered perfectly well as unreadable. Making it
+ * a type rather than a convention is the only version of this that stays
+ * fixed.
+ */
+sealed interface RemoteState {
+    /** The PC could not be asked, or refused the token. */
+    data object Unknown : RemoteState
+
+    /** The PC answered and has no session running. */
+    data object Idle : RemoteState
+
+    /** The PC answered and is running this. */
+    data class Running(val session: RemoteSession) : RemoteState
+}
+
+/**
+ * What an HTTP result says about the PC.
+ *
+ * A session that has finished but not been cleared counts as idle, because
+ * there is nothing to adopt from it. A refused token is Unknown rather than
+ * Idle: the PC may well have a session, this phone just is not allowed to see
+ * it, and treating that as "nothing there" would have the phone offering to
+ * replace a session it cannot read.
+ */
+fun remoteStateOf(result: ApiResult): RemoteState = when (result) {
+    is ApiResult.Ok -> result.session.toRemoteState()
+    is ApiResult.Conflict -> result.session.toRemoteState()
+    ApiResult.Unauthorised -> RemoteState.Unknown
+    is ApiResult.Failed -> RemoteState.Unknown
+}
+
+private fun RemoteSession?.toRemoteState(): RemoteState = when {
+    this == null -> RemoteState.Idle
+    isRunning -> RemoteState.Running(this)
+    else -> RemoteState.Idle
+}
+
 enum class SyncAction {
     /** Nothing to do: neither side has a session, or the PC could not be read. */
     NOTHING,
@@ -79,29 +127,27 @@ fun isSameSession(local: LocalSession, remote: RemoteSession): Boolean =
 /**
  * What to do, given both sides and the time.
  *
- * [remote] is null when the PC could not be reached, which is not a conflict
- * and not a reason to change anything: a phone with no wifi still enforces
- * its own session.
+ * [RemoteState.Unknown] changes nothing. A phone that cannot reach the PC
+ * still enforces its own session, and treating silence as "the PC has
+ * nothing" would have it offering a session to a machine it never spoke to.
  */
 fun syncAction(
     local: LocalSession?,
-    remote: RemoteSession?,
+    remote: RemoteState,
     nowWallMs: Long,
     nowRealtimeMs: Long,
 ): SyncAction {
     val localRunning = local != null && local.settings.buildPlan()
         .snapshotAt(elapsedMs(local.start, nowWallMs, nowRealtimeMs)) != null
-    val remoteRunning = remote != null && remote.isRunning
 
     return when {
-        !localRunning && !remoteRunning -> SyncAction.NOTHING
-        !localRunning && remoteRunning -> SyncAction.ADOPT
-        localRunning && !remoteRunning ->
-            // Only worth offering if the PC answered at all. With no answer
-            // there is nobody to offer it to.
-            if (remote == null) SyncAction.NOTHING else SyncAction.PUSH
-        isSameSession(local!!, remote!!) -> SyncAction.IN_SYNC
-        else -> SyncAction.CONFLICT
+        remote is RemoteState.Unknown -> SyncAction.NOTHING
+        remote is RemoteState.Running && !localRunning -> SyncAction.ADOPT
+        remote is RemoteState.Running && isSameSession(local!!, remote.session) ->
+            SyncAction.IN_SYNC
+        remote is RemoteState.Running -> SyncAction.CONFLICT
+        localRunning -> SyncAction.PUSH
+        else -> SyncAction.NOTHING
     }
 }
 
