@@ -118,6 +118,17 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             store.setPairedAddress(found.host, found.port)
+            // Read back rather than trusting the copy in state, which the
+            // flow collector has not necessarily updated yet.
+            val paired = store.pairingNow().isPaired
+            if (!paired) {
+                // Without this, check() runs next and replaces a message
+                // saying the PC was found with one complaining about the
+                // token, so a search that worked looks like one that failed.
+                // That is exactly how it read on the device.
+                say("Found ${found.name} at ${found.host}. Now paste the token and press Save.")
+                return@launch
+            }
             say("Found ${found.name} at ${found.host}.")
             check()
         }

@@ -170,3 +170,72 @@ class OverRealHttp(Harness):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ServingBothAddressFamilies(unittest.TestCase):
+    """
+    One socket for IPv4 and IPv6.
+
+    The daemon advertises both an IPv4 and an IPv6 address over mDNS, and a
+    phone is as likely to resolve the IPv6 one first. Bound to 0.0.0.0 it
+    refused exactly that connection, so the phone found the PC and then could
+    not reach it, which looked from the outside like discovery failing.
+    """
+
+    def test_a_colon_in_the_host_means_the_ipv6_family(self):
+        import socket
+
+        from focus.server import address_family_for
+
+        for host in ("::", "::1", "2401:4900::1"):
+            with self.subTest(host=host):
+                self.assertEqual(address_family_for(host), socket.AF_INET6)
+
+    def test_anything_else_is_ipv4(self):
+        import socket
+
+        from focus.server import address_family_for
+
+        for host in ("0.0.0.0", "127.0.0.1", "192.168.1.28", "localhost"):
+            with self.subTest(host=host):
+                self.assertEqual(address_family_for(host), socket.AF_INET)
+
+    def test_the_default_host_serves_both(self):
+        from focus.server import DEFAULT_HOST
+
+        self.assertEqual(DEFAULT_HOST, "::")
+
+    def test_one_socket_answers_on_both_families(self):
+        import socket
+        import urllib.error
+        import urllib.request
+
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        box = pathlib.Path(directory.name)
+        tokens = TokenStore(box / "token")
+        tokens.ensure()
+        server = SessionServer(SessionStore(box / "s.json"), tokens, port=0, log=lambda _: None)
+        port = server.start()
+        self.addCleanup(server.stop)
+
+        self.assertEqual(server._server.address_family, socket.AF_INET6)
+        for url in (f"http://127.0.0.1:{port}/health", f"http://[::1]:{port}/health"):
+            with self.subTest(url=url):
+                with urllib.request.urlopen(url, timeout=10) as response:
+                    self.assertEqual(response.status, 200)
+
+    def test_an_explicit_ipv4_host_is_still_honoured(self):
+        import socket
+
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        box = pathlib.Path(directory.name)
+        tokens = TokenStore(box / "token")
+        tokens.ensure()
+        server = SessionServer(
+            SessionStore(box / "s.json"), tokens, host="127.0.0.1", port=0, log=lambda _: None
+        )
+        server.start()
+        self.addCleanup(server.stop)
+        self.assertEqual(server._server.address_family, socket.AF_INET)
