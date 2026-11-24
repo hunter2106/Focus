@@ -1,0 +1,147 @@
+package dev.rakshit.focuslock.data
+
+import dev.rakshit.focuslock.core.ApiResult
+import dev.rakshit.focuslock.core.FocusSettings
+import dev.rakshit.focuslock.core.readSessionResponse
+import dev.rakshit.focuslock.core.startRequestBody
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.URL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * Talking to the PC's session API.
+ *
+ * HttpURLConnection rather than a library, because the whole protocol is two
+ * requests and the app otherwise has no networking dependency at all. What a
+ * reply means lives in core/Sync.kt as a pure function; this only moves bytes.
+ *
+ * Timeouts are short on purpose. The PC is on the same wifi or it is not, and
+ * a phone waiting thirty seconds to find out has already made the user think
+ * the app is broken.
+ */
+class FocusApi(
+    private val host: String,
+    private val port: Int,
+    private val token: String,
+    private val connectTimeoutMs: Int = 2_000,
+    private val readTimeoutMs: Int = 3_000,
+) {
+
+    private fun url(path: String): URL {
+        // An IPv6 literal has to be bracketed in a URL, and the address a
+        // phone gets from mDNS on this network is as likely to be IPv6 as not.
+        val authority = if (host.contains(':') && !host.startsWith("[")) "[$host]" else host
+        return URL("http://$authority:$port$path")
+    }
+
+    private fun open(path: String, method: String): HttpURLConnection =
+        (url(path).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = connectTimeoutMs
+            readTimeout = readTimeoutMs
+            instanceFollowRedirects = false
+            setRequestProperty(TOKEN_HEADER, token)
+            setRequestProperty("Accept", "application/json")
+        }
+
+    private fun HttpURLConnection.readBody(): String =
+        try {
+            (if (responseCode in 200..299) inputStream else errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+        } catch (error: IOException) {
+            ""
+        }
+
+    /** The PC's session, or what went wrong trying to ask. */
+    suspend fun session(): ApiResult = withContext(Dispatchers.IO) {
+        val connection = try {
+            open("/session", "GET")
+        } catch (error: Exception) {
+            return@withContext ApiResult.Failed(describe(error))
+        }
+        try {
+            readSessionResponse(connection.responseCode, connection.readBody())
+        } catch (error: Exception) {
+            ApiResult.Failed(describe(error))
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /**
+     * Offers this phone's session to the PC.
+     *
+     * The PC stamps a session with its own clock when it accepts one, so the
+     * reply carries the session that now exists on both sides and the caller
+     * is expected to adopt it. Keeping the phone's own start time would leave
+     * the two devices in conflict over the session they had just agreed on.
+     */
+    suspend fun startSession(
+        settings: FocusSettings,
+        task: String,
+        blocking: Collection<String>,
+    ): ApiResult = withContext(Dispatchers.IO) {
+        val body = startRequestBody(settings, task, blocking).toByteArray()
+        val connection = try {
+            open("/session", "POST").apply {
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+                setFixedLengthStreamingMode(body.size)
+            }
+        } catch (error: Exception) {
+            return@withContext ApiResult.Failed(describe(error))
+        }
+        try {
+            connection.outputStream.use { it.write(body) }
+            readSessionResponse(connection.responseCode, connection.readBody())
+        } catch (error: Exception) {
+            ApiResult.Failed(describe(error))
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /** Whether something at this address is a Focus daemon, without a token. */
+    suspend fun reachable(): Boolean = withContext(Dispatchers.IO) {
+        val connection = try {
+            open("/health", "GET")
+        } catch (error: Exception) {
+            return@withContext false
+        }
+        try {
+            connection.responseCode == 200 && connection.readBody().contains("\"focus\"")
+        } catch (error: Exception) {
+            false
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    companion object {
+        const val TOKEN_HEADER = "X-Focus-Token"
+        const val DEFAULT_PORT = 46337
+
+        /**
+         * A reason fit to show someone.
+         *
+         * Exception class names and stack traces say nothing useful to the
+         * person holding the phone, and the common failures here all have a
+         * plain description.
+         */
+        fun describe(error: Throwable): String = when (error) {
+            is java.net.SocketTimeoutException -> "the PC did not answer in time"
+            is java.net.ConnectException -> "nothing answered at that address"
+            is java.net.UnknownHostException -> "that address could not be found"
+            is java.net.NoRouteToHostException -> "no route to the PC; is it on the same wifi?"
+            is SecurityException ->
+                "the app is not allowed on the local network yet"
+            else -> error.message?.takeIf { it.isNotBlank() } ?: error::class.java.simpleName
+        }
+
+        fun of(address: InetAddress, port: Int, token: String): FocusApi =
+            FocusApi(address.hostAddress ?: address.hostName, port, token)
+    }
+}

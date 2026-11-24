@@ -40,6 +40,24 @@ android {
         // that minSdk is 31. AAPT2 then fails to find the resource at all, so
         // the suggestion is wrong here and the qualifier stays.
         disable += "ObsoleteSdkInt"
+
+        // InsecureBaseConfiguration is correct and is overridden knowingly.
+        // The PC's session API is plain HTTP on the local network, and a
+        // network security config cannot be narrowed to private address
+        // ranges: it matches domains, and the PC's address is whatever DHCP
+        // gave it today. Listing a fixed address breaks on a different
+        // network, and listing a /24 as 254 entries would look narrower while
+        // being more brittle.
+        //
+        // What is actually exposed: someone watching the same wifi could
+        // capture the token and start a focus session. They could not end
+        // one, because the API has no way to and ending needs root on the PC.
+        //
+        // The real fix is TLS with a certificate exchanged during pairing,
+        // which would let this check go back on. Until that exists this is a
+        // stated tradeoff rather than an oversight, which is why it is here
+        // with a reason instead of buried in a lint baseline.
+        disable += "InsecureBaseConfiguration"
     }
 }
 
@@ -60,6 +78,7 @@ dependencies {
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.junit)
+    testImplementation(libs.org.json)
 }
 
 // NoEmDashTest walks every tracked file in the repository, which is an input

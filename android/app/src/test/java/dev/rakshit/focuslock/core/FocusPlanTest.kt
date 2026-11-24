@@ -179,3 +179,67 @@ class ElapsedTimeTest {
         assertEquals(0L, elapsed)
     }
 }
+
+/**
+ * Tests for taking on a session that began on another device.
+ *
+ * This mirrors the Adoption tests in desktop/tests/test_plan.py. The two
+ * sides enforce one session, so if these drift apart the phone and the PC
+ * will disagree about when a break starts and nothing else will notice.
+ */
+class AdoptionTest {
+
+    @Test
+    fun `a session adopted ten minutes in is ten minutes in`() {
+        val tenMinutes = 10 * MINUTE_MS
+        val start = adopt(
+            startWallMs = 1_000_000L,
+            nowWallMs = 1_000_000L + tenMinutes,
+            nowRealtimeMs = 777_000L,
+        )
+        assertEquals(
+            tenMinutes,
+            elapsedMs(start, nowWallMs = 1_000_000L + tenMinutes, nowRealtimeMs = 777_000L),
+        )
+    }
+
+    @Test
+    fun `the wall clock is kept exactly as it arrived`() {
+        // Which is what lets the two devices compare sessions for equality
+        // instead of guessing at a tolerance for clock skew.
+        val start = adopt(startWallMs = 1_700_000_000_000L, nowWallMs = 9L, nowRealtimeMs = 5L)
+        assertEquals(1_700_000_000_000L, start.wallMs)
+    }
+
+    @Test
+    fun `adopting a session that just started reads as zero`() {
+        val start = adopt(startWallMs = 5_000_000L, nowWallMs = 5_000_000L, nowRealtimeMs = 4_000L)
+        assertEquals(0L, elapsedMs(start, 5_000_000L, 4_000L))
+    }
+
+    @Test
+    fun `a start time in the future does not run the session backwards`() {
+        val start = adopt(startWallMs = 9_000_000L, nowWallMs = 5_000_000L, nowRealtimeMs = 4_000L)
+        assertEquals(0L, elapsedMs(start, 5_000_000L, 4_000L))
+    }
+
+    @Test
+    fun `both devices land in the same phase`() {
+        // 27 minutes in, which is inside the first short break rather than on
+        // a boundary, where either side of the join would be a valid answer.
+        val settings = FocusSettings()
+        val pcStart = SessionStart(wallMs = 1_700_000_000_000L, realtimeMs = 12_345L)
+        val age = 27 * MINUTE_MS
+        val nowWall = pcStart.wallMs + age
+
+        val phoneStart = adopt(pcStart.wallMs, nowWall, nowRealtimeMs = 98_765_000L)
+        val onPhone = settings.buildPlan()
+            .snapshotAt(elapsedMs(phoneStart, nowWall, 98_765_000L))
+        val onPc = settings.buildPlan()
+            .snapshotAt(elapsedMs(pcStart, nowWall, 12_345L + age))
+
+        assertEquals(onPc, onPhone)
+        assertEquals(PhaseKind.SHORT_BREAK, onPhone!!.kind)
+        assertEquals(3 * MINUTE_MS, onPhone.remainingMs)
+    }
+}
