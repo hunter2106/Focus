@@ -229,3 +229,74 @@ class StartingASession(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReadingFromThisMachine(unittest.TestCase):
+    """
+    The loopback exemption, which sounds like a hole and is not.
+
+    /etc/focus/session.json is world readable, so anything already running on
+    this machine can read the session without asking. A token on a loopback
+    GET would protect nothing while forcing the browser extension through a
+    pairing step for information it could simply have opened. Writing is the
+    opposite: nothing local can write that file, since root owns it, so the
+    token there is the whole protection.
+    """
+
+    def test_an_ipv4_mapped_address_is_still_loopback(self):
+        # The daemon serves both families on one socket, so a local IPv4
+        # client arrives as ::ffff:127.0.0.1. Reading that as remote would
+        # send the extension through pairing for nothing.
+        from focus.core.api import is_loopback
+
+        for address in ("127.0.0.1", "::1", "::ffff:127.0.0.1", "[::1]", "127.0.0.5"):
+            with self.subTest(address=address):
+                self.assertTrue(is_loopback(address))
+
+    def test_a_real_address_is_not_loopback(self):
+        from focus.core.api import is_loopback
+
+        for address in ("192.168.1.26", "::ffff:192.168.1.26", "2401:4900::1", "", "nonsense"):
+            with self.subTest(address=address):
+                self.assertFalse(is_loopback(address))
+
+    def test_reading_from_loopback_needs_no_token(self):
+        from focus.core.api import needs_token
+
+        self.assertFalse(needs_token("GET", "/session", from_loopback=True))
+
+    def test_reading_from_anywhere_else_does(self):
+        from focus.core.api import needs_token
+
+        self.assertTrue(needs_token("GET", "/session", from_loopback=False))
+
+    def test_writing_needs_the_token_even_from_loopback(self):
+        # A local process cannot write the session file itself, so this is a
+        # capability the token genuinely grants rather than one it duplicates.
+        from focus.core.api import needs_token
+
+        self.assertTrue(needs_token("POST", "/session", from_loopback=True))
+
+    def test_the_extension_can_read_the_session_with_no_token_at_all(self):
+        request = Request("GET", "/session", token=None, client="127.0.0.1")
+        outcome = handle(request, running(), NOW, BOOT, TOKEN)
+        self.assertEqual(outcome.status, 200)
+        self.assertEqual(outcome.payload["allowlist"]["task"], "DSA")
+
+    def test_the_same_request_from_the_network_is_refused(self):
+        request = Request("GET", "/session", token=None, client="192.168.1.26")
+        self.assertEqual(handle(request, running(), NOW, BOOT, TOKEN).status, 401)
+
+    def test_a_request_with_no_client_address_is_treated_as_remote(self):
+        # Failing closed: an unknown origin is not this machine.
+        self.assertEqual(ask("GET", "/session", token=None, state=running()).status, 401)
+
+    def test_loopback_cannot_start_a_session_without_the_token(self):
+        request = Request("POST", "/session", token=None, body=b"{}", client="127.0.0.1")
+        outcome = handle(request, None, NOW, BOOT, TOKEN)
+        self.assertEqual(outcome.status, 401)
+        self.assertIsNone(outcome.start)
+
+    def test_loopback_cannot_reach_an_unknown_path_without_the_token(self):
+        request = Request("GET", "/secrets", token=None, client="127.0.0.1")
+        self.assertEqual(handle(request, None, NOW, BOOT, TOKEN).status, 401)

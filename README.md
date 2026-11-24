@@ -14,6 +14,8 @@ accessibility-based blockers.
   repository root.
 - `desktop/` is the PC half: a root owned daemon and a `focusctl` command.
   Python 3.10, no dependencies at all.
+- `extension/` is the browser half, a Chrome extension that enforces the site
+  allowlist. Manifest V3, no dependencies, no build step.
 
 The two share no code and do not need to. A session is one immutable fact, a
 plan and a start time, and the phase is derived from it rather than stored, so
@@ -232,6 +234,46 @@ That is also why sessions are compared for equality with no tolerance: the
 start time travels as a number and is stored verbatim, so two devices sharing
 a session hold identical values however far apart their clocks are.
 
+## The browser half
+
+The `freeze` list holds apps; `sites` holds what the browser may open, and
+this is the half that enforces it. Until now `sites` was stored and ignored.
+
+It uses `declarativeNetRequest` rather than watching navigations and
+redirecting them, so the rules are enforced in the network stack: there is no
+window in which a blocked page has already started loading, and nothing to
+race. One catch-all rule redirects every top level navigation to an
+explanation page, and higher priority allow rules let the session's own sites
+through. Only `main_frame` is touched, so an allowed page can still load its
+own scripts and images from a CDN.
+
+**It fails open.** A break, no session, an unreachable daemon, or a reply this
+build cannot parse all produce no rules at all. A blocker stuck on is worse
+than one stuck off, because the person it traps cannot work and cannot easily
+discover why.
+
+**It never computes a phase.** It asks the daemon, is told which phase is
+running and how long is left, and schedules its next ask just past the
+boundary. The phase arithmetic already exists twice, on the PC and the phone,
+kept in step by a test that pins the same numbers on both. A third copy with
+nothing checking it would eventually disagree with the other two.
+
+**It always allows loopback**, whatever the allowlist says. An extension's
+requests are subject to its own rules, so without that exemption the catch-all
+would block the polling that reports the session has ended, and the block
+would outlive the focus phase with nothing left running to notice.
+
+Reading the session needs no token, because the daemon exempts loopback reads:
+`/etc/focus/session.json` is world readable, so anything on the machine can
+already see the session, and a token there would protect nothing while putting
+the extension through a pairing step. Writing still needs the token
+everywhere, since nothing local can write that file.
+
+```
+cd extension
+npm test          # or: node --test tests/*.test.js
+```
+
 ### Installing it
 
 The package is copied to `/opt/focus` rather than run from this checkout, and
@@ -399,7 +441,7 @@ sizes itself.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 431 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 441 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 ```

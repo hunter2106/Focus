@@ -97,3 +97,25 @@ jobs:
 
       - name: Unit tests
         run: python -m unittest discover -s tests -t . -v
+
+  # No dependencies and no build step, so this is the fastest job here. Node's
+  # test runner is built in, which is the whole reason the extension's logic
+  # is testable at all without adding a toolchain to a project that has none.
+  extension:
+    name: Extension tests
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: extension
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Set up Node 24
+        uses: actions/setup-node@v6.0.0
+        with:
+          node-version: '24'
+
+      - name: Unit tests
+        run: node --test tests/*.test.js

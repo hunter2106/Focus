@@ -28,11 +28,20 @@ refused: a route that is not there cannot be mis-implemented later.
 Authentication happens before routing. With routing first, an unauthenticated
 caller can map which paths exist by watching 404 against 401, so everything
 except /health answers 401 instead.
+
+Reading from loopback needs no token, which sounds like a hole and is not.
+/etc/focus/session.json is world readable, so anything already running on this
+machine can read the session without asking anyone, and a token on a loopback
+GET would protect nothing while forcing the browser extension through a
+pairing step for information it could simply have opened. Writing still needs
+the token everywhere, because a local process genuinely cannot start a session
+on its own: the session file is owned by root.
 """
 
 from __future__ import annotations
 
 import hmac
+import ipaddress
 import json
 from dataclasses import dataclass, field
 from typing import Any
@@ -55,6 +64,11 @@ class Request:
     path: str
     token: str | None = None
     body: bytes = b""
+    client: str = ""
+
+    @property
+    def from_loopback(self) -> bool:
+        return is_loopback(self.client)
 
 
 @dataclass(frozen=True)
@@ -68,6 +82,43 @@ class Outcome:
     @property
     def ok(self) -> bool:
         return 200 <= self.status < 300
+
+
+def is_loopback(address: str) -> bool:
+    """
+    Whether a client address is this machine talking to itself.
+
+    IPv4 mapped addresses are unwrapped first, because the daemon serves both
+    families on one socket and a local IPv4 client arrives as
+    ::ffff:127.0.0.1. Reading that as a remote address would send the
+    extension through pairing for no reason.
+    """
+    text = (address or "").strip().strip("[]")
+    if not text:
+        return False
+    try:
+        parsed = ipaddress.ip_address(text)
+    except ValueError:
+        return False
+    if getattr(parsed, "ipv4_mapped", None) is not None:
+        parsed = parsed.ipv4_mapped
+    return parsed.is_loopback
+
+
+def needs_token(method: str, path: str, from_loopback: bool) -> bool:
+    """
+    Whether a request has to present the token.
+
+    The loopback exemption covers reading and only reading. Anything on this
+    machine can already read /etc/focus/session.json, so a token there buys
+    nothing; nothing on this machine can write it, so a token there buys
+    everything.
+    """
+    if path in OPEN_PATHS:
+        return False
+    if from_loopback and method == "GET" and path == "/session":
+        return False
+    return True
 
 
 def token_matches(presented: str | None, expected: str) -> bool:
@@ -173,7 +224,9 @@ def handle(
     """
     path = request.path.split("?", 1)[0].rstrip("/") or "/"
 
-    if path not in OPEN_PATHS and not token_matches(request.token, token):
+    if needs_token(request.method, path, request.from_loopback) and not token_matches(
+        request.token, token
+    ):
         return Outcome(401, {"error": "a valid token is required"})
 
     if path == "/health":

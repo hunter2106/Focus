@@ -1,0 +1,10 @@
+{
+  "name": "focus-extension",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The browser half of Focus: enforces the site allowlist during a focus phase",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  }
+}
