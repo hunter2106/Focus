@@ -124,6 +124,7 @@ class Overlay(Gtk.Window):
         self._drag: Drag | None = None
         self._placed = False
         self._hovered = False
+        self._tooltip = ""
 
         self.set_title("Focus timer")
         self.set_keep_above(True)
@@ -415,7 +416,13 @@ class Overlay(Gtk.Window):
             idle.remove_class("focus-idle")
         else:
             idle.add_class("focus-idle")
-        self.set_tooltip_text(state.tooltip + "   (drag to move, right click to close)")
+        # Set only when it changes. Calling set_tooltip_text while a tooltip
+        # is showing restarts it, so doing it on every tick kept it on screen
+        # for good.
+        tooltip = state.tooltip + "   (drag to move, right click to close)"
+        if tooltip != self._tooltip:
+            self.set_tooltip_text(tooltip)
+            self._tooltip = tooltip
 
         wanted = {ACCENT_FOCUS: "accent-focus", ACCENT_BREAK: "accent-break"}.get(
             state.accent, "accent-idle"
