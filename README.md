@@ -141,6 +141,24 @@ One entry, `Focus`, with the floating timer on its right click menu rather
 than as a second entry. The icon is a drawn timer ring, `focus.svg` in the
 hicolor theme, which renders from 16 pixels up.
 
+Hovering it reveals start, stop and settings. The row is always allocated
+and only its opacity and sensitivity change, because showing and hiding it
+would resize the window under the pointer, moving the thing you are reaching
+for. It is insensitive while invisible, so a click there starts a drag rather
+than pressing a button nobody can see.
+
+Start and stop both go through `pkexec`, so both cost a password. That is the
+point rather than an inconvenience.
+
+**There is no pause, deliberately.** A pause reachable from a hover button
+without a password is a way to end a focus phase without one, which is the
+single thing this project exists to prevent. A test asserts its absence, so if
+it ever arrives it arrives on purpose.
+
+Because the play button lives on the timer, the timer no longer hides itself
+when nothing is running: it stays on screen showing Ready. A button on a
+hidden window cannot be pressed. Right click still closes it.
+
 Only one timer can run at a time, enforced by the timer itself rather than
 by whatever launched it: the button, the drawer entry's right click action,
 the autostart file and the command line all end up in the same `main()`, which
@@ -453,7 +471,7 @@ sizes itself.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 455 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 473 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 ```

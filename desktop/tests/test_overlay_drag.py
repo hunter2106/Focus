@@ -119,3 +119,99 @@ class DraggingTheOverlay(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(have_display(), "needs a display")
+class HoverControls(unittest.TestCase):
+    """
+    The row of buttons that appears under the pointer.
+
+    What is tested here is the wiring, since the state is covered by
+    controls_for in test_display.py. The case worth having is the INFERIOR
+    leave event: moving onto a child widget fires a leave on the window, and
+    treating that as leaving fades the row out at the one moment it must not,
+    which is as you reach for a button.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from focus import overlay
+        except (ImportError, ValueError) as error:
+            raise unittest.SkipTest(f"GTK unavailable: {error}")
+        cls.overlay_module = overlay
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+
+        from focus.store import SessionStore
+
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.window = self.overlay_module.Overlay(
+            SessionStore(Path(directory.name) / "session.json")
+        )
+        self.addCleanup(self.window.destroy)
+
+    def _leave(self, detail):
+        return types.SimpleNamespace(detail=detail)
+
+    def test_the_row_is_invisible_and_untouchable_until_hovered(self):
+        self.assertEqual(self.window.controls.get_opacity(), 0.0)
+        self.assertFalse(self.window.controls.get_sensitive())
+
+    def test_entering_reveals_it(self):
+        self.window._on_enter(None, None)
+        self.assertEqual(self.window.controls.get_opacity(), 1.0)
+        self.assertTrue(self.window.controls.get_sensitive())
+
+    def test_leaving_hides_it_again(self):
+        from gi.repository import Gdk
+
+        self.window._on_enter(None, None)
+        self.window._on_leave(None, self._leave(Gdk.NotifyType.ANCESTOR))
+        self.assertEqual(self.window.controls.get_opacity(), 0.0)
+
+    def test_moving_onto_a_button_does_not_count_as_leaving(self):
+        # The one that matters. Without this the row fades out as you reach
+        # for it, so the buttons can be seen and never pressed.
+        from gi.repository import Gdk
+
+        self.window._on_enter(None, None)
+        self.window._on_leave(None, self._leave(Gdk.NotifyType.INFERIOR))
+        self.assertEqual(self.window.controls.get_opacity(), 1.0)
+        self.assertTrue(self.window.controls.get_sensitive())
+
+    def test_it_offers_start_stop_and_settings(self):
+        labels = [child.get_label() for child in self.window.controls.get_children()]
+        self.assertEqual(labels, ["▶", "■", "⚙"])
+
+    def test_with_no_session_start_is_the_one_that_works(self):
+        self.window.apply_controls()
+        self.assertTrue(self.window.start_button.get_sensitive())
+        self.assertFalse(self.window.stop_button.get_sensitive())
+        self.assertIn("password", self.window.start_button.get_tooltip_text())
+
+    def test_the_disabled_button_explains_itself(self):
+        self.window.apply_controls()
+        self.assertIn("Nothing to stop", self.window.stop_button.get_tooltip_text())
+
+    def test_the_window_stays_on_screen_with_no_session(self):
+        # The play button lives here, and a button on a hidden window cannot
+        # be pressed, which is why this no longer hides itself when idle.
+        from focus.core.display import overlay_state
+
+        state = overlay_state(None, 1, 1)
+        self.assertFalse(state.visible)
+        self.window.apply(state)
+        self.assertEqual(self.window.clock.get_text(), "Ready")
+
+    def test_a_running_session_shows_the_countdown_instead(self):
+        from focus.core.display import overlay_state
+        from focus.core.plan import FocusSettings, Session, SessionStart
+
+        start = SessionStart(wall_ms=1_000_000, boot_ms=1_000)
+        state = overlay_state(Session(FocusSettings(), start), 1_060_000, 61_000)
+        self.window.apply(state)
+        self.assertEqual(self.window.clock.get_text(), "24:00")

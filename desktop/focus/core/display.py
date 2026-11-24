@@ -142,3 +142,45 @@ def summary(
         plan=plan_text,
         blocking=", ".join(blocking) or "nothing",
     )
+
+
+@dataclass(frozen=True)
+class Controls:
+    """
+    What the timer's hover controls should offer at this instant.
+
+    Which buttons exist never changes, only whether they can be used. A row
+    that gains and loses buttons would resize the window under the pointer,
+    and a control that vanishes as you reach for it is worse than one that is
+    there and greyed.
+    """
+
+    shown: bool
+    can_start: bool
+    can_stop: bool
+    start_tooltip: str
+    stop_tooltip: str
+
+
+def controls_for(session: Session | None, now_wall_ms: int, now_boot_ms: int,
+                 hovered: bool) -> Controls:
+    """
+    Start is offered only when nothing is running, stop only when something
+    is, and both need root, which is the point rather than an inconvenience.
+
+    There is no pause. A pause reachable without a password is a way to end a
+    focus phase without one, and ending a focus phase without one is the
+    single thing this project exists to prevent.
+    """
+    running = session is not None and session.snapshot(now_wall_ms, now_boot_ms) is not None
+    return Controls(
+        shown=hovered,
+        can_start=not running,
+        can_stop=running,
+        start_tooltip=(
+            "A session is already running" if running else "Start a focus session (asks for your password)"
+        ),
+        stop_tooltip=(
+            "End this session early (asks for your password)" if running else "Nothing to stop"
+        ),
+    )
