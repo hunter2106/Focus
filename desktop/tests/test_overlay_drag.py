@@ -241,3 +241,64 @@ class HoverControls(unittest.TestCase):
         for offset in (60_000, 61_000, 62_000):
             self.window.apply(overlay_state(session, 1_000_000 + offset, 1_000 + offset))
         self.assertEqual(len(calls), 1, "the clock changing should not reset it")
+
+    def _classes(self, widget):
+        return set(widget.get_style_context().list_classes())
+
+    def _state(self, kind):
+        from focus.core.display import overlay_state
+        from focus.core.plan import FocusSettings, Session, SessionStart
+
+        if kind == "idle":
+            return overlay_state(None, 1, 1)
+        start = SessionStart(wall_ms=1_000_000, boot_ms=1_000)
+        session = Session(FocusSettings(), start)
+        offset = 60_000 if kind == "focus" else 26 * 60_000
+        return overlay_state(session, 1_000_000 + offset, 1_000 + offset)
+
+    def test_the_whole_card_takes_the_phase_colour(self):
+        # Not just the progress bar. A 3px bar is the least visible part of a
+        # small window, and tinting only that left the timer looking the same
+        # whether it was holding your apps or not.
+        self.window.apply(self._state("focus"))
+        for widget, expected in (
+            (self.window.card, "card-focus"),
+            (self.window.clock, "clock-focus"),
+            (self.window.label, "label-focus"),
+            (self.window.bar, "accent-focus"),
+        ):
+            self.assertIn(expected, self._classes(widget))
+
+    def test_a_break_recolours_all_of_it(self):
+        self.window.apply(self._state("break"))
+        for widget, expected in (
+            (self.window.card, "card-break"),
+            (self.window.clock, "clock-break"),
+            (self.window.label, "label-break"),
+            (self.window.bar, "accent-break"),
+        ):
+            self.assertIn(expected, self._classes(widget))
+
+    def test_changing_phase_removes_the_previous_colour(self):
+        # Leaving the old class behind would have two palettes fighting, and
+        # which won would depend on the order they appear in the stylesheet.
+        self.window.apply(self._state("focus"))
+        self.window.apply(self._state("break"))
+        self.assertNotIn("card-focus", self._classes(self.window.card))
+        self.assertNotIn("clock-focus", self._classes(self.window.clock))
+        self.assertIn("card-break", self._classes(self.window.card))
+
+    def test_idle_has_its_own_palette_rather_than_none(self):
+        self.window.apply(self._state("idle"))
+        self.assertIn("card-idle", self._classes(self.window.card))
+        self.assertIn("clock-idle", self._classes(self.window.clock))
+
+    def test_the_stylesheet_defines_every_class_the_code_applies(self):
+        # A class with no rule behind it is a widget that silently keeps the
+        # default colour, which looks like the feature not working.
+        from focus import overlay
+
+        css = overlay.STYLE.decode()
+        for prefix in ("card", "clock", "label", "accent"):
+            for suffix in ("focus", "break", "idle"):
+                self.assertIn(f".{prefix}-{suffix}", css, f"{prefix}-{suffix} has no rule")

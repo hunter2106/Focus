@@ -141,6 +141,8 @@ One entry, `Focus`, with the floating timer on its right click menu rather
 than as a second entry. The icon is a drawn timer ring, `focus.svg` in the
 hicolor theme, which renders from 16 pixels up.
 
+It is coloured by what is happening: amber while focus runs, green during a break, neutral when idle. The whole card takes the hue, a tinted gradient, a coloured border and a soft glow of the same colour, with the digits brightest, so it reads from across the room rather than needing to be looked at. Tinting only the progress bar, which is what it did before, left a 3px line as the only difference between holding your apps and not.
+
 Hovering it reveals start, stop and settings. The row is always allocated
 and only its opacity and sensitivity change, because showing and hiding it
 would resize the window under the pointer, moving the thing you are reaching
@@ -471,7 +473,7 @@ sizes itself.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 477 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 482 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 ```
