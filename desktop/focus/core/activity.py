@@ -1,0 +1,298 @@
+"""
+How much of a focus phase you were actually at the desk for.
+
+A session says you worked for 55 minutes. That is a promise the plan makes,
+not a fact about you: the timer runs just as happily while you are in the
+kitchen. This file is the fact. It turns a stream of "how long since the last
+key or mouse movement" readings into minutes actually worked.
+
+Everything here is pure. Time is passed in, the idle reading is passed in, and
+nothing reads a clock, a file or a session of its own. The one piece of
+arithmetic that matters, credit_ms, is four lines, and every judgement the
+tracker makes is that function. There is no running total kept anywhere else
+that could disagree with it.
+
+The rule, stated once: you are working at an instant when your last input was
+less than the threshold ago. Nothing else counts, and that definition is the
+only place the threshold appears.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from typing import Any, Iterable, Mapping
+
+from .format import format_span
+from .plan import MINUTE_MS, FocusPlan, PhaseKind
+
+# How long a stillness has to last before it stops counting as work. Below
+# this you are reading a line or thinking; above it you have left.
+#
+# Ten seconds is the forgiving end of what was asked for. It is also short
+# enough to be honest: reading a page of a book without touching anything will
+# be scored as not working, and that is a real limit of measuring attention
+# through a keyboard rather than a bug to be tuned away.
+IDLE_THRESHOLD_MS = 10_000
+THRESHOLD_RANGE = (5_000, 120_000)
+
+# A span longer than this is not credited at all, in either direction. The
+# tracker samples about once a second, so a thirty second gap means something
+# stopped watching: the machine suspended, the timer was closed, the process
+# was starved. None of those are evidence that you were working, and none are
+# evidence that you were not, so the span is recorded as unwatched instead of
+# being guessed at. This is what makes "watched" and "worked" separate numbers.
+MAX_GAP_MS = 30_000
+
+
+def clamp_threshold(ms: int) -> int:
+    low, high = THRESHOLD_RANGE
+    return max(low, min(high, int(ms)))
+
+
+def is_working(idle_ms: int, threshold_ms: int = IDLE_THRESHOLD_MS) -> bool:
+    """Whether this instant counts, which is the whole definition."""
+    return 0 <= int(idle_ms) < threshold_ms
+
+
+@dataclass(frozen=True)
+class Sample:
+    """One reading: the wall clock, and how long since the last input."""
+
+    now_ms: int
+    idle_ms: int
+
+    @property
+    def last_input_ms(self) -> int:
+        """When the last key or movement happened, on the same clock."""
+        return self.now_ms - max(0, self.idle_ms)
+
+
+def credit_ms(
+    previous: Sample,
+    current: Sample,
+    threshold_ms: int = IDLE_THRESHOLD_MS,
+    max_gap_ms: int = MAX_GAP_MS,
+) -> tuple[int, int]:
+    """
+    (worked, watched) milliseconds to add for the span between two readings.
+
+    Watched is the whole span. Worked is the part of it where the last input
+    was less than the threshold ago, and that part can be worked out exactly
+    rather than estimated, because between two readings the idle time only
+    ever grows or resets to zero. So the instants that count are those before
+    last_input + threshold, and the credit is where that moment falls:
+
+      past the end of the span   the whole span counts, you were active in it
+      inside the span            the part up to it counts, you stopped partway
+      before the span began      none of it counts, you were already away
+
+    All three are the same clamp, which is why this is one expression rather
+    than three branches with three chances to be wrong.
+    """
+    span = current.now_ms - previous.now_ms
+    if span <= 0 or span > max_gap_ms:
+        # Backwards clocks, repeated readings and unwatched gaps all credit
+        # nothing, including nothing watched. A span this code did not see is
+        # not a span it gets to have an opinion about.
+        return (0, 0)
+    worked = min(span, max(0, current.last_input_ms + threshold_ms - previous.now_ms))
+    return (worked, span)
+
+
+def focus_elapsed_ms(plan: FocusPlan, elapsed_ms: int) -> int:
+    """
+    How much focus time the plan has spent so far, breaks excluded.
+
+    The denominator for everything else here: worked minutes are only ever
+    compared against focus minutes, never against wall clock time, or a long
+    break would read as an hour of failure.
+    """
+    elapsed = max(0, int(elapsed_ms))
+    spent = 0
+    consumed = 0
+    for phase in plan.phases:
+        if elapsed <= consumed:
+            break
+        used = min(phase.duration_ms, elapsed - consumed)
+        if phase.kind is PhaseKind.FOCUS:
+            spent += used
+        consumed += phase.duration_ms
+    return spent
+
+
+@dataclass(frozen=True)
+class Record:
+    """
+    What one session added up to.
+
+    Keyed by the session's start on the wall clock, which is the one identity
+    a session has that both devices agree on and that survives the session
+    file being cleared when it ends.
+    """
+
+    start_wall_ms: int
+    task: str = ""
+    worked_ms: int = 0
+    watched_ms: int = 0
+
+    def plus(self, worked_ms: int, watched_ms: int) -> "Record":
+        return replace(
+            self,
+            worked_ms=self.worked_ms + max(0, worked_ms),
+            watched_ms=self.watched_ms + max(0, watched_ms),
+        )
+
+    def to_dict(self) -> dict:
+        return {
+            "start_wall_ms": int(self.start_wall_ms),
+            "task": self.task,
+            "worked_ms": int(self.worked_ms),
+            "watched_ms": int(self.watched_ms),
+        }
+
+    @staticmethod
+    def from_dict(raw: Mapping) -> "Record":
+        return Record(
+            start_wall_ms=int(raw["start_wall_ms"]),
+            task=str(raw.get("task", "")),
+            worked_ms=max(0, int(raw.get("worked_ms", 0))),
+            watched_ms=max(0, int(raw.get("watched_ms", 0))),
+        )
+
+
+VERSION = 1
+
+# Enough to cover several weeks of sessions, and bounded so the file cannot
+# grow for ever on a machine nobody prunes.
+KEEP_RECORDS = 200
+
+
+def encode_records(records: Iterable[Record]) -> dict:
+    ordered = sorted(records, key=lambda record: record.start_wall_ms)
+    return {
+        "version": VERSION,
+        "records": [record.to_dict() for record in ordered[-KEEP_RECORDS:]],
+    }
+
+
+def decode_records(raw: Any) -> tuple[Record, ...]:
+    """
+    The stored history, or nothing.
+
+    Unreadable means empty rather than an error, same as the session store.
+    A tracker that refused to start because last month's history is malformed
+    would be a tracker that stops tracking, and the history is the less
+    important of the two.
+    """
+    if not isinstance(raw, Mapping) or raw.get("version") != VERSION:
+        return ()
+    rows = raw.get("records")
+    if not isinstance(rows, list):
+        return ()
+    found = []
+    for row in rows:
+        if not isinstance(row, Mapping):
+            continue
+        try:
+            found.append(Record.from_dict(row))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return tuple(sorted(found, key=lambda record: record.start_wall_ms))
+
+
+def record_for(records: Iterable[Record], start_wall_ms: int) -> Record | None:
+    for record in records:
+        if record.start_wall_ms == start_wall_ms:
+            return record
+    return None
+
+
+def worked_since(records: Iterable[Record], since_wall_ms: int) -> int:
+    """Total worked time in sessions that began at or after a moment."""
+    return sum(
+        record.worked_ms for record in records if record.start_wall_ms >= since_wall_ms
+    )
+
+
+@dataclass(frozen=True)
+class Studied:
+    """What to show about one session's tracking, as numbers and as words."""
+
+    worked_ms: int
+    watched_ms: int
+    focus_elapsed_ms: int
+
+    @property
+    def share(self) -> float:
+        """Worked over focus time so far, as a fraction, zero before any."""
+        if self.focus_elapsed_ms <= 0:
+            return 0.0
+        return min(1.0, max(0.0, self.worked_ms / self.focus_elapsed_ms))
+
+    @property
+    def percent(self) -> int:
+        return round(self.share * 100)
+
+    @property
+    def unwatched_ms(self) -> int:
+        """
+        Focus time that passed with nothing watching: the timer closed, or
+        the machine asleep. Reported rather than assumed either way.
+        """
+        return max(0, self.focus_elapsed_ms - self.watched_ms)
+
+    def describe(self) -> str:
+        if self.focus_elapsed_ms <= 0:
+            return "Not in a focus block yet"
+        text = (
+            f"Worked {format_span(self.worked_ms)} of "
+            f"{format_span(self.focus_elapsed_ms)} focus so far, {self.percent}%"
+        )
+        # A minute of slop is sampling noise rather than a gap worth naming.
+        if self.unwatched_ms >= 60_000:
+            text += f" ({format_span(self.unwatched_ms)} not watched)"
+        return text
+
+
+def format_worked(ms: int) -> str:
+    """
+    Like format_span, but says something during the first minute.
+
+    format_span floors to whole minutes, which is right for a plan length and
+    wrong for a total that starts at zero and is being watched: a badge that
+    reads "0 min" for the first minute of every session looks broken.
+    """
+    ms = max(0, int(ms))
+    if ms < MINUTE_MS:
+        return f"{ms // 1000}s"
+    return format_span(ms)
+
+
+@dataclass(frozen=True)
+class Live:
+    """
+    Everything that can be said about the tracking right now.
+
+    studied is None when no session is running, and that is distinct from a
+    session with nothing worked yet. tracking is False when there is no idle
+    reading to be had at all, which is distinct again: it means the number is
+    absent rather than zero.
+    """
+
+    tracking: bool
+    working: bool
+    studied: "Studied | None"
+    worked_today_ms: int
+    note: str = ""
+
+
+def studied_for(
+    record: Record | None,
+    plan: FocusPlan,
+    elapsed_ms: int,
+) -> Studied:
+    return Studied(
+        worked_ms=record.worked_ms if record else 0,
+        watched_ms=record.watched_ms if record else 0,
+        focus_elapsed_ms=focus_elapsed_ms(plan, elapsed_ms),
+    )

@@ -249,3 +249,111 @@ class TheHoverControls(unittest.TestCase):
 
         names = {f.name for f in fields(self._controls())}
         self.assertNotIn("can_pause", names)
+
+
+class TheTrackedTimeBadge(unittest.TestCase):
+    """
+    The one line of tracking on the floating timer.
+
+    Four cases, and the one that matters is "a session is running and nothing
+    is counting it". That has to read as absent rather than as zero, because
+    zero is a claim about the person and absent is a claim about the tracker.
+    """
+
+    def _live(self, **kwargs):
+        from focus.core.activity import Live
+
+        defaults = dict(tracking=True, working=False, studied=None, worked_today_ms=0)
+        defaults.update(kwargs)
+        return Live(**defaults)
+
+    def _studied(self, worked_ms, focus_ms):
+        from focus.core.activity import Studied
+
+        return Studied(worked_ms=worked_ms, watched_ms=focus_ms, focus_elapsed_ms=focus_ms)
+
+    def test_working_right_now_is_a_filled_dot(self):
+        from focus.core.display import BADGE_WORKING, DOT_WORKING, studied_badge
+
+        badge = studied_badge(self._live(working=True, studied=self._studied(45_000, 60_000)))
+        self.assertTrue(badge.text.startswith(DOT_WORKING))
+        self.assertEqual(badge.state, BADGE_WORKING)
+
+    def test_having_stopped_is_a_hollow_one(self):
+        from focus.core.display import BADGE_RESTING, DOT_RESTING, studied_badge
+
+        badge = studied_badge(self._live(working=False, studied=self._studied(45_000, 60_000)))
+        self.assertTrue(badge.text.startswith(DOT_RESTING))
+        self.assertEqual(badge.state, BADGE_RESTING)
+
+    def test_the_two_dots_are_the_same_width(self):
+        # The badge sits in a 132 pixel window. A dot that changed width would
+        # shift the text beside it every time you paused.
+        from focus.core.display import DOT_RESTING, DOT_WORKING
+
+        self.assertEqual(len(DOT_WORKING), len(DOT_RESTING))
+
+    def test_the_first_minute_is_counted_in_seconds(self):
+        from focus.core.display import studied_badge
+
+        badge = studied_badge(self._live(working=True, studied=self._studied(45_000, 60_000)))
+        self.assertIn("45s", badge.text)
+
+    def test_after_a_minute_it_reads_in_minutes(self):
+        from focus.core.display import studied_badge
+
+        badge = studied_badge(self._live(working=True, studied=self._studied(2_880_000, 3_300_000)))
+        self.assertIn("48 min", badge.text)
+
+    def test_an_untracked_session_says_so_rather_than_showing_zero(self):
+        from focus.core.display import BADGE_OFF, studied_badge
+
+        badge = studied_badge(self._live(tracking=False, studied=self._studied(0, 600_000)))
+        self.assertEqual(badge.text, "not tracked")
+        self.assertEqual(badge.state, BADGE_OFF)
+
+    def test_with_no_session_it_shows_what_the_day_came_to(self):
+        from focus.core.display import studied_badge
+
+        badge = studied_badge(self._live(worked_today_ms=7_800_000))
+        self.assertEqual(badge.text, "2 h 10 min today")
+
+    def test_with_nothing_done_today_it_says_nothing_at_all(self):
+        from focus.core.display import studied_badge
+
+        self.assertEqual(studied_badge(self._live()).text, "")
+
+
+class WhatTheMainWindowSaysAboutTracking(unittest.TestCase):
+    def _live(self, **kwargs):
+        from focus.core.activity import Live
+
+        defaults = dict(tracking=True, working=False, studied=None, worked_today_ms=0)
+        defaults.update(kwargs)
+        return Live(**defaults)
+
+    def test_it_reports_the_session_and_the_day(self):
+        from focus.core.activity import Studied
+        from focus.core.display import studied_lines
+
+        studied, today = studied_lines(self._live(
+            studied=Studied(1_200_000, 1_500_000, 1_500_000),
+            worked_today_ms=4_000_000,
+        ))
+        self.assertEqual(studied, "Worked 20 min of 25 min focus so far, 80%")
+        self.assertEqual(today, "Today 1 h 6 min")
+
+    def test_it_explains_an_untracked_session_rather_than_staying_silent(self):
+        from focus.core.activity import Studied
+        from focus.core.display import studied_lines
+
+        studied, _ = studied_lines(self._live(
+            tracking=False, studied=Studied(0, 0, 600_000),
+        ))
+        self.assertIn("floating timer", studied)
+        self.assertIn("not running", studied)
+
+    def test_with_no_session_there_is_nothing_to_say_about_one(self):
+        from focus.core.display import studied_lines
+
+        self.assertEqual(studied_lines(self._live())[0], "")

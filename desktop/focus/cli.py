@@ -10,6 +10,7 @@ from somewhere inside a write.
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import os
 import pathlib
@@ -33,25 +34,46 @@ DEFAULT_BLOCKED = ("discord", "telegram-desktop", "slack", "vlc")
 CONFIG_PATH = pathlib.Path("/etc/focus/allowlist.json")
 
 
-def user_allowlist_path() -> pathlib.Path:
+def invoking_home() -> pathlib.Path:
     """
-    The allowlist the user prepares, in their own home.
+    The home directory of whoever typed the command, not of whoever is
+    running it.
 
     SUDO_USER rather than the expanded home, because `sudo focusctl start`
     runs with root's home and would otherwise look in /root and find nothing,
-    which reads as an empty allowlist rather than as a mistake.
+    which reads as an empty allowlist rather than as a mistake. The same
+    applies to the tracked hours, which live under the user's home too.
     """
     user = os.environ.get("SUDO_USER")
     if user:
         import pwd
 
         try:
-            home = pathlib.Path(pwd.getpwnam(user).pw_dir)
+            return pathlib.Path(pwd.getpwnam(user).pw_dir)
         except KeyError:
-            home = pathlib.Path.home()
-    else:
-        home = pathlib.Path.home()
-    return home / ".config" / "focus" / "allowlist.json"
+            pass
+    return pathlib.Path.home()
+
+
+def user_allowlist_path() -> pathlib.Path:
+    """The allowlist the user prepares, in their own home."""
+    return invoking_home() / ".config" / "focus" / "allowlist.json"
+
+
+def user_activity_path() -> pathlib.Path:
+    """
+    The tracked hours, in the user's own state directory.
+
+    XDG_STATE_HOME is honoured only when the command is not being run through
+    sudo, because under sudo it would be root's setting rather than the
+    user's, and pointing at the wrong file would report zero hours worked,
+    which looks like a tracker that is not running.
+    """
+    if os.environ.get("SUDO_USER"):
+        return invoking_home() / ".local" / "state" / "focus" / "activity.json"
+    from .tracking import activity_path
+
+    return activity_path()
 
 
 def _blocked_from(args) -> tuple[str, ...]:
@@ -202,6 +224,52 @@ def cmd_status(args) -> int:
     print(f"running as root  {cgroups.running_as_root()}")
     frozen_anywhere = cgroups.frozen_under("/")
     print(f"frozen anywhere  {', '.join(frozen_anywhere) if frozen_anywhere else 'nothing'}")
+    return 0
+
+
+def cmd_studied(args) -> int:
+    """
+    How much of your focus time you were actually at the desk for.
+
+    Reads only. The floating timer is what counts the time, so this is a view
+    of its file, and it says plainly when that file shows nothing for a
+    running session rather than reporting a zero.
+    """
+    from .core.activity import IDLE_THRESHOLD_MS, format_worked
+    from .tracking import ActivityStore, read_only_live
+
+    store = SessionStore(args.session)
+    state = store.load()
+    session = state.session if state else None
+    activity = ActivityStore(args.activity)
+    live = read_only_live(activity, session, now_wall_ms(), now_boot_ms())
+
+    print(f"counted when    your last key or mouse move was under "
+          f"{IDLE_THRESHOLD_MS // 1000} seconds ago")
+    print(f"today           {format_worked(live.worked_today_ms)}")
+    if live.studied is None:
+        print("session         none running")
+    elif not live.tracking:
+        print("session         running, but nothing has tracked it")
+        print("  why           the floating timer keeps the count. Start it from")
+        print("                the Focus window and this fills in.")
+    else:
+        print(f"session         {state.allowlist.task or 'no task named'}")
+        print(f"  worked        {format_worked(live.studied.worked_ms)}")
+        print(f"  of focus time {format_worked(live.studied.focus_elapsed_ms)}, "
+              f"{live.studied.percent}%")
+        if live.studied.unwatched_ms >= 60_000:
+            print(f"  not watched   {format_worked(live.studied.unwatched_ms)}")
+
+    records = activity.load()
+    if records:
+        print("recent")
+        for record in reversed(records[-7:]):
+            when = datetime.datetime.fromtimestamp(record.start_wall_ms / 1000)
+            print(f"  {when:%d %b %H:%M}    {format_worked(record.worked_ms):>9}"
+                  f"  {record.task or ''}")
+    else:
+        print(f"recent          nothing recorded yet ({activity.path})")
     return 0
 
 
@@ -420,6 +488,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--holder", default=DEFAULT_HOLDER, help="cgroup to hold apps in")
     parser.add_argument("--session", default=str(SessionStore().path), help="session store path")
     parser.add_argument("--token", default=str(TokenStore().path), help="api token path")
+    parser.add_argument("--activity", default=None,
+                        help="tracked hours json (default the user's own state directory)")
     parser.add_argument("--allowlist", help=f"allowlist json to read the freeze list from (default {CONFIG_PATH})")
     parser.add_argument("--blocked", help="comma separated process names, overriding the allowlist")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -428,6 +498,7 @@ def main(argv: list[str] | None = None) -> int:
         ("start", cmd_start, "start a session (root)"),
         ("stop", cmd_stop, "end the running session early (root)"),
         ("status", cmd_status, "show the session, the holder and what is in it"),
+        ("studied", cmd_studied, "show how much of the focus time you were actually at the desk"),
         ("plan", cmd_plan, "show what would be held, and what is refused and why"),
         ("hold", cmd_hold, "move blocked apps into the frozen holder (root)"),
         ("release", cmd_release, "thaw the holder (root)"),
@@ -454,6 +525,8 @@ def main(argv: list[str] | None = None) -> int:
             )
 
     args = parser.parse_args(argv)
+    if args.activity is None:
+        args.activity = str(user_activity_path())
     try:
         return args.func(args)
     except (cgroups.HolderUnavailable, cgroups.RefusedFreeze, cgroups.CgroupsUnavailable) as error:

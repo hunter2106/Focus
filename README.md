@@ -12,8 +12,8 @@ accessibility-based blockers.
 
 - `android/` is the phone app. Gradle commands run from there, not from the
   repository root.
-- `desktop/` is the PC half: a root owned daemon and a `focusctl` command.
-  Python 3.10, no dependencies at all.
+- `desktop/` is the PC half: a root owned daemon, a `focusctl` command, two
+  windows and an activity tracker. Python 3.10, no dependencies at all.
 - `extension/` is the browser half, a Chrome extension that enforces the site
   allowlist. Manifest V3, no dependencies, no build step.
 
@@ -153,6 +153,75 @@ one of them gives you a long break in the middle.
 The window says what it will actually run, and how far off the target it lands,
 before you start it. `focusctl start --target 120` does the same from the
 command line.
+
+### Counting the time you actually worked
+
+A session says you worked for 55 minutes. That is a promise the plan makes,
+not a fact about you: the timer runs just as happily while you are in the
+kitchen. So the floating timer also tracks whether you were there, and the
+main window reports it.
+
+The rule is one sentence. You are working at an instant when your last key
+press or mouse movement was less than ten seconds ago. Everything else follows
+from that, and the threshold appears in exactly one place.
+
+Wayland is why this needs explaining. An ordinary application has no way to
+watch input it did not receive, which is the right decision and is what makes
+a global key logger impossible for a program like this one. There is no X11
+escape either: XScreenSaver's idle counter only sees XWayland clients, so it
+would sit at zero while you typed in anything native. The compositor does
+know, though, and GNOME publishes it: `org.gnome.Mutter.IdleMonitor` on the
+session bus returns milliseconds since the last input, over the whole desktop,
+and needs no privileges and no device access. It is the same counter the lock
+screen uses. The cost is that this part is GNOME specific, and on anything else
+the tracker reports that there is no reading rather than recording zeroes.
+
+`core/activity.py` holds the arithmetic, and the part worth reading is four
+lines. Between two readings the idle time only ever grows or resets, so the
+instants that counted can be worked out exactly rather than estimated: they
+are the ones before `last input + threshold`, and the credit is a single clamp
+of where that moment falls relative to the span. One keypress followed by
+silence is therefore worth exactly one threshold, whether the readings come
+every tenth of a second or every three seconds, and there is a test asserting
+that at four different rates.
+
+Three numbers are kept rather than one, because they answer different
+questions:
+
+- **worked** is time your last input was recent enough to count.
+- **watched** is time anything was looking at all.
+- **focus elapsed** is how much of the plan's focus time has passed, breaks
+  excluded, so a long break cannot read as an hour of failure.
+
+Watched exists so that "you were not at your desk" and "nothing was counting"
+stay separate. A suspend, a closed timer or a starved process leaves a gap, and
+a gap is not evidence either way, so it is reported as unwatched rather than
+guessed at. Any span longer than thirty seconds is treated as one of those.
+
+Exactly one process may add the time up, or the same second would be counted
+twice, and nothing in the arithmetic could notice: both counters would be right
+about the spans they saw. That process is the floating timer, which is
+autostarted at login, already reads the session once a second, and is already
+single instanced by a lock it claims before it draws anything. The main window
+and `focusctl studied` only read the file it keeps. A test asserts that
+structurally, by reading the source of all four programs, so giving the main
+window a tracker of its own fails the build.
+
+The timer shows a filled dot while you are being counted and a hollow one once
+you are not, which makes the one thing that is easy to get wrong about this,
+whether a pause is counting, visible without hovering over anything. With no
+session running it shows what the day has come to instead.
+
+The numbers live in `~/.local/state/focus/activity.json`, mode 0600, keyed by
+the session's start on the wall clock. Not beside the session in `/etc/focus`,
+which is root owned so that a session cannot be ended without a password:
+none of that reasoning applies to a record of your own hours, and writing it
+must never cost a password.
+
+What it cannot do: reading a page of a book without touching anything is
+scored as not working. That is a real limit of measuring attention through a
+keyboard rather than something to be tuned away, and ten seconds is the
+forgiving end of the range it is meant to sit in.
 
 ### In the app drawer
 
@@ -492,9 +561,10 @@ sizes itself.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 517 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 623 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
+python3 -m focus.cli studied                 # how much of it you actually worked
 ```
 
 Almost all of it is pure and runs as values. The one exception is
@@ -508,6 +578,15 @@ Every guard in the freezing and holding code has been checked by putting its
 bug back and watching the suite go red. That found three guards with no test
 behind them and one that was decorative: `re.match` already anchors, so a `^`
 in the location pattern was doing nothing at all.
+
+The activity tracker was checked the same way, with fifteen bugs put back one
+at a time. Two of them survived the first pass, and both for the same reason:
+the test meant to catch each one was being satisfied by a different guard
+standing in front of it. A sixty second outage was rejected by the thirty
+second gap limit before the code under test was reached, and a forced write
+was covered by a throttle that happened to be due anyway. The third was better
+news: one line could not be caught by any test because it did nothing, the
+same reset written twice on two paths, and it was deleted rather than tested.
 
 The daemon has also been run for real across a phase boundary, against a live
 process in a sandbox holder, with a session arranged to have four seconds of
