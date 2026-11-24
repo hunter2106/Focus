@@ -141,6 +141,18 @@ One entry, `Focus`, with the floating timer on its right click menu rather
 than as a second entry. The icon is a drawn timer ring, `focus.svg` in the
 hicolor theme, which renders from 16 pixels up.
 
+Only one timer can run at a time, enforced by the timer itself rather than
+by whatever launched it: the button, the drawer entry's right click action,
+the autostart file and the command line all end up in the same `main()`, which
+claims an abstract Unix socket before building a window. An abstract socket
+rather than a lock file because the name lives in the kernel's socket
+namespace and is released the moment the process dies, however it dies, with
+nothing to clean up and no stale pid to second guess.
+
+That is not hypothetical tidiness. Clicking the button three times produced
+three always on top windows, each polling four times a second, which made the
+desktop unusable.
+
 The timer is also autostarted at login, hidden. It shows nothing at all while
 no session is running, so that costs an idle process rather than something on
 screen, and it means the timer appears by itself when a session starts instead
@@ -441,7 +453,7 @@ sizes itself.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 441 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 455 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 ```
