@@ -92,6 +92,9 @@ class FocusStore(context: Context) {
 
     suspend fun pairingNow(): Pairing = dataStore.data.first().readPairing()
 
+    suspend fun blockedPackagesNow(): Set<String> =
+        dataStore.data.first()[Keys.blockedPackages] ?: emptySet()
+
     suspend fun updateSettings(transform: (FocusSettings) -> FocusSettings) {
         dataStore.edit { prefs ->
             val next = transform(prefs.readSettings()).sanitized()

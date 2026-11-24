@@ -5,6 +5,7 @@
     <string name="tab_timer">Timer</string>
     <string name="tab_apps">Apps</string>
     <string name="tab_setup">Setup</string>
+    <string name="tab_pc">PC</string>
 
     <string name="phase_focus">Focus</string>
     <string name="phase_short_break">Short break</string>
@@ -74,4 +75,29 @@
     <string name="device_admin_label">Focus uninstall protection</string>
     <string name="device_admin_explanation">Stops Focus being uninstalled on an impulse during a focus session. It takes no other control of the phone.</string>
     <string name="device_admin_disable_warning">Turning this off lets Focus be uninstalled, so a focus session is no longer protected from a moment of weakness.</string>
+
+    <string name="pc_intro">Your PC and this phone can run one session between them. Pair once, then adopt whichever session is already going. Nothing happens automatically: adopting or offering a session is always a button here.</string>
+
+    <string name="pc_permission_title">Local network access</string>
+    <string name="pc_permission_body">Android 17 asks before an app may reach other devices on your wifi. Without it Focus still blocks apps on this phone exactly as before, it just cannot see your PC.</string>
+    <string name="pc_permission_action">Allow local network</string>
+
+    <string name="pc_pairing_title">Pair with your PC</string>
+    <string name="pc_pairing_body">Run focusctl pair on the PC and paste what it shows. The token is the only part that matters; the address can be found for you, and is only needed if that fails.</string>
+    <string name="pc_paired_with">Paired with %1$s on port %2$d</string>
+    <string name="pc_paired_no_address">Paired, but the address is not known yet</string>
+    <string name="pc_token_label">Token from focusctl pair</string>
+    <string name="pc_address_label">Address, optional</string>
+    <string name="pc_save">Save</string>
+    <string name="pc_find">Find my PC</string>
+    <string name="pc_forget">Forget this PC</string>
+
+    <string name="pc_status_title">Your PC</string>
+    <string name="pc_remote_running">%1$s, phase %2$d of %3$d, %4$s left</string>
+    <string name="pc_remote_blocking">Holding: %1$s</string>
+    <string name="pc_no_task">No task named</string>
+    <string name="pc_check">Check</string>
+    <string name="pc_adopt">Use the PC\'s session</string>
+    <string name="pc_push">Offer this session</string>
+    <string name="pc_conflict_note">Both sides are running something different. Taking the PC\'s replaces the one on this phone; the PC keeps its own either way, since ending a session there needs root.</string>
 </resources>

@@ -1,0 +1,237 @@
+package dev.rakshit.focuslock.ui
+
+import android.app.Application
+import android.os.SystemClock
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import dev.rakshit.focuslock.core.ApiResult
+import dev.rakshit.focuslock.core.LocalSession
+import dev.rakshit.focuslock.core.RemoteSession
+import dev.rakshit.focuslock.core.SyncAction
+import dev.rakshit.focuslock.core.adopt
+import dev.rakshit.focuslock.core.cleanToken
+import dev.rakshit.focuslock.core.parseAddress
+import dev.rakshit.focuslock.core.syncAction
+import dev.rakshit.focuslock.data.FocusApi
+import dev.rakshit.focuslock.data.FoundPc
+import dev.rakshit.focuslock.data.Graph
+import dev.rakshit.focuslock.data.Pairing
+import dev.rakshit.focuslock.data.PcDiscovery
+import dev.rakshit.focuslock.service.Permissions
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+
+/** Everything the PC tab shows at once. */
+data class PcUiState(
+    val hasPermission: Boolean = false,
+    val pairing: Pairing = Pairing(),
+    val busy: Boolean = false,
+    val remote: RemoteSession? = null,
+    val action: SyncAction = SyncAction.NOTHING,
+    val message: String = "",
+    val asked: Boolean = false,
+) {
+    val canAsk: Boolean get() = hasPermission && pairing.isPaired && pairing.hasAddress
+}
+
+/**
+ * The PC tab's work, off the main thread and out of the composables.
+ *
+ * Every decision it makes comes from core/Sync.kt, which is pure and tested.
+ * What is left here is sequencing: ask, then act on the answer, then tell the
+ * screen. The one rule worth stating is that a push ends by adopting what the
+ * PC returns, because the PC stamps a session with its own clock and a phone
+ * keeping its own start time would be in conflict with the session it just
+ * created.
+ */
+class PcViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val store = Graph.store(application)
+    private val _state = MutableStateFlow(PcUiState())
+    val state: StateFlow<PcUiState> = _state.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            store.pairing.collectLatest { pairing ->
+                _state.value = _state.value.copy(pairing = pairing)
+            }
+        }
+        refreshPermission()
+    }
+
+    fun refreshPermission() {
+        _state.value = _state.value.copy(
+            hasPermission = Permissions.hasLocalNetworkAccess(getApplication()),
+        )
+    }
+
+    private fun api(pairing: Pairing) =
+        FocusApi(host = pairing.host, port = pairing.port, token = pairing.token)
+
+    private fun say(message: String) {
+        _state.value = _state.value.copy(message = message, busy = false, asked = true)
+    }
+
+    /** Saves whatever was typed, after making sense of it. */
+    fun save(tokenText: String, addressText: String) {
+        val token = cleanToken(tokenText)
+        if (token.isEmpty()) {
+            say("Paste the token that focusctl pair printed.")
+            return
+        }
+        val address = parseAddress(addressText, FocusApi.DEFAULT_PORT)
+        if (address == null) {
+            say("That address could not be read. An address like 192.168.1.28 is enough.")
+            return
+        }
+        viewModelScope.launch {
+            store.setPairing(Pairing(token = token, host = address.host, port = address.port))
+            say("Saved. Checking the PC.")
+            check()
+        }
+    }
+
+    fun forget() {
+        viewModelScope.launch {
+            store.clearPairing()
+            _state.value = _state.value.copy(remote = null, action = SyncAction.NOTHING,
+                                             message = "Forgotten.", asked = false)
+        }
+    }
+
+    /** Looks for the PC on the network and remembers where it answered. */
+    fun discover() {
+        _state.value = _state.value.copy(busy = true, message = "Looking for your PC.")
+        viewModelScope.launch {
+            val found: FoundPc? = PcDiscovery.find(getApplication())
+            if (found == null) {
+                say(
+                    if (!Permissions.hasLocalNetworkAccess(getApplication())) {
+                        "Allow local network access first, then look again."
+                    } else {
+                        "No PC answered. Is the daemon running, and are you on the same wifi?"
+                    },
+                )
+                return@launch
+            }
+            store.setPairedAddress(found.host, found.port)
+            say("Found ${found.name} at ${found.host}.")
+            check()
+        }
+    }
+
+    /** Asks the PC what it is doing, and works out what that means. */
+    fun check() {
+        val pairing = _state.value.pairing
+        if (!pairing.isPaired) {
+            say("Paste the token first.")
+            return
+        }
+        if (!pairing.hasAddress) {
+            say("Find your PC, or type its address.")
+            return
+        }
+        _state.value = _state.value.copy(busy = true)
+        viewModelScope.launch {
+            when (val result = api(pairing).session()) {
+                is ApiResult.Ok -> describe(result.session)
+                ApiResult.Unauthorised -> {
+                    _state.value = _state.value.copy(remote = null, action = SyncAction.NOTHING)
+                    say("The PC refused the token. Run focusctl pair again and paste the new one.")
+                }
+                is ApiResult.Conflict -> describe(result.session)
+                is ApiResult.Failed -> {
+                    _state.value = _state.value.copy(remote = null, action = SyncAction.NOTHING)
+                    say(result.reason.replaceFirstChar { it.uppercase() } + ".")
+                }
+            }
+        }
+    }
+
+    private suspend fun describe(remote: RemoteSession?) {
+        val local = store.activeSessionNow()?.let { LocalSession(it.start, it.settings) }
+        val action = syncAction(
+            local = local,
+            remote = remote,
+            nowWallMs = System.currentTimeMillis(),
+            nowRealtimeMs = SystemClock.elapsedRealtime(),
+        )
+        _state.value = _state.value.copy(remote = remote, action = action, busy = false, asked = true)
+        _state.value = _state.value.copy(
+            message = when (action) {
+                SyncAction.IN_SYNC -> "In sync with your PC."
+                SyncAction.ADOPT -> "Your PC has a session running."
+                SyncAction.PUSH -> "This phone has a session your PC does not."
+                SyncAction.CONFLICT -> "Both are running different sessions."
+                SyncAction.NOTHING ->
+                    if (remote == null) "Could not read the PC." else "Nothing running on either."
+            },
+        )
+    }
+
+    /** Takes on the PC's session, settings and all. */
+    fun adoptRemote() {
+        val remote = _state.value.remote ?: return
+        if (!remote.isRunning) return
+        _state.value = _state.value.copy(busy = true)
+        viewModelScope.launch {
+            store.adoptSession(
+                start = adopt(
+                    startWallMs = remote.startWallMs,
+                    nowWallMs = System.currentTimeMillis(),
+                    nowRealtimeMs = SystemClock.elapsedRealtime(),
+                ),
+                settings = remote.settings,
+            )
+            say("Adopted your PC's session.")
+            check()
+        }
+    }
+
+    /**
+     * Offers this phone's session to the PC, then adopts what comes back.
+     *
+     * The second half is not politeness. The PC stamps a session with its own
+     * clock, so without adopting the reply the two devices would hold
+     * different start times for the same session and read as a conflict for
+     * the rest of it.
+     */
+    fun pushLocal() {
+        val pairing = _state.value.pairing
+        _state.value = _state.value.copy(busy = true)
+        viewModelScope.launch {
+            val local = store.activeSessionNow()
+            if (local == null) {
+                say("There is no session on this phone to offer.")
+                return@launch
+            }
+            val blocked = store.blockedPackagesNow()
+            when (val result = api(pairing).startSession(local.settings, "", blocked)) {
+                is ApiResult.Ok -> {
+                    val accepted = result.session
+                    if (accepted != null) {
+                        store.adoptSession(
+                            start = adopt(
+                                startWallMs = accepted.startWallMs,
+                                nowWallMs = System.currentTimeMillis(),
+                                nowRealtimeMs = SystemClock.elapsedRealtime(),
+                            ),
+                            settings = accepted.settings,
+                        )
+                    }
+                    say("Your PC took the session.")
+                    check()
+                }
+                is ApiResult.Conflict -> {
+                    say("Your PC already had one, so it kept that.")
+                    check()
+                }
+                ApiResult.Unauthorised -> say("The PC refused the token.")
+                is ApiResult.Failed -> say(result.reason.replaceFirstChar { it.uppercase() } + ".")
+            }
+        }
+    }
+}

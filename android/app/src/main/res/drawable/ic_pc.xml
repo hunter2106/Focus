@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  A monitor with a phone beside it: the two devices this tab is about.
+  Drawn to match the weight of the other tab icons rather than taken from a
+  set, so the row reads as one family.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- The monitor: a screen with a stand. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M2,4h13v2h-13zM2,4h2v9h-2zM13,4h2v9h-2zM2,11h13v2h-13zM6.5,13h2v4h-2zM4,17h7v2h-7z" />
+    <!-- The phone, beside it. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M17,8h5v2h-5zM17,8h2v11h-2zM20,8h2v11h-2zM17,17h5v2h-5z" />
+</vector>

@@ -1,0 +1,228 @@
+package dev.rakshit.focuslock.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import dev.rakshit.focuslock.R
+import dev.rakshit.focuslock.core.SyncAction
+import dev.rakshit.focuslock.core.formatClock
+import dev.rakshit.focuslock.service.Permissions
+
+/**
+ * The PC tab: pair with the machine, see what it is doing, and agree on one
+ * session.
+ *
+ * Deliberately manual. Nothing here polls, and adopting or offering a session
+ * is a button rather than something that happens while you are not looking,
+ * because a session appearing on your phone unannounced is the kind of
+ * surprise that gets an app uninstalled.
+ */
+@Composable
+fun PcScreen() {
+    val model: PcViewModel = viewModel()
+    val state by model.state.collectAsStateWithLifecycle()
+
+    var token by rememberSaveable { mutableStateOf("") }
+    var address by rememberSaveable { mutableStateOf("") }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.refreshPermission() }
+
+    val requestPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { model.refreshPermission() }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.pc_intro),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+
+        if (!state.hasPermission) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.pc_permission_title),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = stringResource(R.string.pc_permission_body),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Button(onClick = { requestPermission.launch(Permissions.LOCAL_NETWORK_PERMISSION) }) {
+                        Text(stringResource(R.string.pc_permission_action))
+                    }
+                }
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.pc_pairing_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = stringResource(R.string.pc_pairing_body),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+
+                if (state.pairing.isPaired) {
+                    Text(
+                        text = if (state.pairing.hasAddress) {
+                            stringResource(
+                                R.string.pc_paired_with,
+                                state.pairing.host,
+                                state.pairing.port,
+                            )
+                        } else {
+                            stringResource(R.string.pc_paired_no_address)
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+
+                OutlinedTextField(
+                    value = token,
+                    onValueChange = { token = it },
+                    label = { Text(stringResource(R.string.pc_token_label)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = address,
+                    onValueChange = { address = it },
+                    label = { Text(stringResource(R.string.pc_address_label)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { model.save(token, address) },
+                        enabled = !state.busy,
+                    ) { Text(stringResource(R.string.pc_save)) }
+                    OutlinedButton(
+                        onClick = { model.discover() },
+                        enabled = !state.busy && state.hasPermission,
+                    ) { Text(stringResource(R.string.pc_find)) }
+                }
+                if (state.pairing.isPaired) {
+                    OutlinedButton(onClick = { model.forget() }, enabled = !state.busy) {
+                        Text(stringResource(R.string.pc_forget))
+                    }
+                }
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.pc_status_title),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    if (state.busy) {
+                        CircularProgressIndicator(modifier = Modifier.padding(2.dp))
+                    }
+                }
+
+                val remote = state.remote
+                if (remote != null && remote.isRunning) {
+                    Text(
+                        text = stringResource(
+                            R.string.pc_remote_running,
+                            remote.task.ifBlank { stringResource(R.string.pc_no_task) },
+                            remote.phaseIndex,
+                            remote.totalPhases,
+                            formatClock(remote.remainingMs),
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    if (remote.blocking.isNotEmpty()) {
+                        Text(
+                            text = stringResource(
+                                R.string.pc_remote_blocking,
+                                remote.blocking.joinToString(", "),
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+
+                if (state.message.isNotBlank()) {
+                    Text(text = state.message, style = MaterialTheme.typography.bodyMedium)
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { model.check() }, enabled = !state.busy && state.canAsk) {
+                        Text(stringResource(R.string.pc_check))
+                    }
+                    when (state.action) {
+                        SyncAction.ADOPT, SyncAction.CONFLICT ->
+                            Button(onClick = { model.adoptRemote() }, enabled = !state.busy) {
+                                Text(stringResource(R.string.pc_adopt))
+                            }
+                        SyncAction.PUSH ->
+                            Button(onClick = { model.pushLocal() }, enabled = !state.busy) {
+                                Text(stringResource(R.string.pc_push))
+                            }
+                        SyncAction.IN_SYNC, SyncAction.NOTHING -> Unit
+                    }
+                }
+
+                if (state.action == SyncAction.CONFLICT) {
+                    Text(
+                        text = stringResource(R.string.pc_conflict_note),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        }
+    }
+}

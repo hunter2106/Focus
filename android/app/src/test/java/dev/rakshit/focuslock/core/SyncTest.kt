@@ -428,3 +428,114 @@ class StartRequestTest {
         assertEquals(0, json.getJSONObject("allowlist").getJSONArray("freeze").length())
     }
 }
+
+/**
+ * Tests for making sense of a pasted address.
+ *
+ * `focusctl pair` prints the address, the port and a curl command containing
+ * both, so any of them could plausibly be what arrives. Refusing all but a
+ * bare host would be defensible and annoying.
+ */
+class AddressParsingTest {
+
+    private val default = 46337
+
+    @Test
+    fun `a bare ipv4 address gets the default port`() {
+        assertEquals(AddressParts("192.168.1.28", default), parseAddress("192.168.1.28"))
+    }
+
+    @Test
+    fun `a host and port are both taken`() {
+        assertEquals(AddressParts("192.168.1.28", 1234), parseAddress("192.168.1.28:1234"))
+    }
+
+    @Test
+    fun `a url is reduced to its host and port`() {
+        assertEquals(
+            AddressParts("192.168.1.28", 46337),
+            parseAddress("http://192.168.1.28:46337/session"),
+        )
+        assertEquals(AddressParts("192.168.1.28", default), parseAddress("http://192.168.1.28/"))
+    }
+
+    @Test
+    fun `a bracketed ipv6 literal works with and without a port`() {
+        assertEquals(AddressParts("fe80::1", 46337), parseAddress("[fe80::1]:46337"))
+        assertEquals(AddressParts("fe80::1", default), parseAddress("[fe80::1]"))
+        assertEquals(
+            AddressParts("2401:4900:88ca:19fb::1", 46337),
+            parseAddress("http://[2401:4900:88ca:19fb::1]:46337/session"),
+        )
+    }
+
+    @Test
+    fun `a bare ipv6 literal is treated as a host`() {
+        // Unbracketed, a trailing colon and port cannot be told apart from
+        // part of the address, so the whole thing is the host.
+        assertEquals(
+            AddressParts("2401:4900:88ca:19fb::1", default),
+            parseAddress("2401:4900:88ca:19fb::1"),
+        )
+    }
+
+    @Test
+    fun `a hostname works too`() {
+        assertEquals(AddressParts("hunter2106.local", default), parseAddress("hunter2106.local"))
+    }
+
+    @Test
+    fun `surrounding whitespace and quotes are not part of it`() {
+        assertEquals(AddressParts("192.168.1.28", 46337), parseAddress("  '192.168.1.28:46337' "))
+    }
+
+    @Test
+    fun `nothing usable reads as nothing`() {
+        for (text in listOf("", "   ", "://", "http://", "/session", ":", "\"\"")) {
+            assertNull("should refuse: '$text'", parseAddress(text))
+        }
+    }
+
+    @Test
+    fun `a port that is not a number is refused rather than ignored`() {
+        // Silently falling back to the default would connect to the wrong
+        // place and report it as unreachable.
+        assertNull(parseAddress("192.168.1.28:abc"))
+        assertNull(parseAddress("[fe80::1]:abc"))
+    }
+
+    @Test
+    fun `a port outside the range is refused`() {
+        assertNull(parseAddress("192.168.1.28:0"))
+        assertNull(parseAddress("192.168.1.28:70000"))
+        assertNull(parseAddress("192.168.1.28:-1"))
+    }
+
+    @Test
+    fun `the default port can be overridden`() {
+        assertEquals(AddressParts("10.0.0.5", 9), parseAddress("10.0.0.5", defaultPort = 9))
+    }
+}
+
+class TokenCleaningTest {
+
+    @Test
+    fun `whitespace and quotes from a paste are removed`() {
+        assertEquals("abc123", cleanToken("  abc123\n"))
+        assertEquals("abc123", cleanToken("'abc123'"))
+        assertEquals("abc123", cleanToken("\"abc123\""))
+        assertEquals("abc123", cleanToken("  \"abc123\"  "))
+    }
+
+    @Test
+    fun `a token with nothing in it stays empty`() {
+        assertEquals("", cleanToken("   "))
+        assertEquals("", cleanToken(""))
+    }
+
+    @Test
+    fun `the token itself is not altered`() {
+        val real = "BLAN8Nti8hNQx59sDYGWuwTwH8lMhzSdpUs0CHedeKk"
+        assertEquals(real, cleanToken(real))
+    }
+}

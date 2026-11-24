@@ -280,3 +280,62 @@ fun startRequestBody(settings: FocusSettings, task: String, blocking: Collection
         .put("allowlist", allowlistJson)
         .toString()
 }
+
+/** A host and port, as something to connect to. */
+data class AddressParts(val host: String, val port: Int)
+
+/**
+ * Makes sense of whatever gets pasted as the PC's address.
+ *
+ * `focusctl pair` prints an address on one line and a port on another, and a
+ * curl command containing both, so what arrives here could reasonably be any
+ * of them. Refusing anything but a bare host would be technically defensible
+ * and annoying.
+ *
+ * Handled: a bare host or IPv4 literal, host:port, a bracketed IPv6 literal
+ * with or without a port, a bare IPv6 literal, and any of those wrapped in a
+ * http:// URL with a trailing path. Returns null when there is no host left
+ * after all that, rather than an empty one.
+ */
+fun parseAddress(text: String, defaultPort: Int = 46337): AddressParts? {
+    var rest = text.trim().trim('"', '\'')
+    if (rest.isEmpty()) return null
+
+    // A scheme and anything after the authority are both noise here.
+    rest = rest.substringAfter("://", rest)
+    rest = rest.substringBefore('/')
+    if (rest.isEmpty()) return null
+
+    if (rest.startsWith('[')) {
+        val closing = rest.indexOf(']')
+        if (closing <= 1) return null
+        val host = rest.substring(1, closing)
+        val tail = rest.substring(closing + 1)
+        val port = if (tail.startsWith(':')) tail.drop(1).toIntOrNull() ?: return null else defaultPort
+        return finish(host, port)
+    }
+
+    // An unbracketed IPv6 literal has several colons, so a trailing :port
+    // cannot be told apart from part of the address. Treated as a bare host.
+    if (rest.count { it == ':' } > 1) return finish(rest, defaultPort)
+
+    val host = rest.substringBefore(':')
+    val portText = rest.substringAfter(':', "")
+    val port = if (portText.isEmpty()) defaultPort else portText.toIntOrNull() ?: return null
+    return finish(host, port)
+}
+
+private fun finish(host: String, port: Int): AddressParts? {
+    if (host.isBlank()) return null
+    if (port !in 1..65535) return null
+    return AddressParts(host.trim(), port)
+}
+
+/**
+ * Tidies a pasted token.
+ *
+ * Pasting from a terminal brings along quotes and newlines often enough to be
+ * worth handling here rather than letting it fail as a wrong token, which is
+ * the least informative way for this to go wrong.
+ */
+fun cleanToken(text: String): String = text.trim().trim('"', '\'').trim()
