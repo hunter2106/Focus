@@ -180,6 +180,7 @@ def _make_handler(owner: SessionServer):
                     path=self.path,
                     token=self._token(),
                     body=self._body(),
+                    client=self.client_address[0] if self.client_address else "",
                 )
             )
             body = (json.dumps(payload) + "\n").encode()
