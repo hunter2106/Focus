@@ -157,3 +157,82 @@ class HowOftenItLooks(unittest.TestCase):
 
     def test_the_two_rates_are_genuinely_different(self):
         self.assertGreater(TICK_HIDDEN_MS, TICK_VISIBLE_MS)
+
+
+class TheHoverControls(unittest.TestCase):
+    """
+    Tests for what the timer offers under the pointer.
+
+    The buttons never come and go, only their enabled state. A row that
+    gained and lost buttons would resize the window under the pointer, and a
+    control that vanishes as you reach for it is worse than a greyed one.
+    """
+
+    def _controls(self, elapsed_ms=None, hovered=True):
+        from focus.core.display import controls_for
+
+        if elapsed_ms is None:
+            return controls_for(None, START.wall_ms, START.boot_ms, hovered)
+        session = Session(FocusSettings(), START)
+        return controls_for(
+            session, START.wall_ms + elapsed_ms, START.boot_ms + elapsed_ms, hovered
+        )
+
+    def test_they_appear_on_hover_and_not_otherwise(self):
+        self.assertTrue(self._controls(hovered=True).shown)
+        self.assertFalse(self._controls(hovered=False).shown)
+
+    def test_with_no_session_you_can_start_but_not_stop(self):
+        controls = self._controls()
+        self.assertTrue(controls.can_start)
+        self.assertFalse(controls.can_stop)
+
+    def test_while_a_session_runs_you_can_stop_but_not_start(self):
+        controls = self._controls(elapsed_ms=60_000)
+        self.assertFalse(controls.can_start)
+        self.assertTrue(controls.can_stop)
+
+    def test_during_a_break_it_is_still_a_running_session(self):
+        # A break is part of the session, so starting another would replace
+        # the one you are in the middle of.
+        controls = self._controls(elapsed_ms=26 * MINUTE_MS)
+        self.assertFalse(controls.can_start)
+        self.assertTrue(controls.can_stop)
+
+    def test_a_finished_session_lets_you_start_again(self):
+        total = FocusSettings().build_plan().total_ms
+        controls = self._controls(elapsed_ms=total + 1_000)
+        self.assertTrue(controls.can_start)
+        self.assertFalse(controls.can_stop)
+
+    def test_both_say_they_will_ask_for_a_password(self):
+        # Because they will, and a button that silently needs one is a button
+        # that looks broken when the dialog is behind another window.
+        idle = self._controls()
+        self.assertIn("password", idle.start_tooltip)
+        running = self._controls(elapsed_ms=60_000)
+        self.assertIn("password", running.stop_tooltip)
+
+    def test_a_disabled_button_says_why(self):
+        self.assertIn("already running", self._controls(elapsed_ms=60_000).start_tooltip)
+        self.assertIn("Nothing to stop", self._controls().stop_tooltip)
+
+    def test_the_buttons_offered_never_change(self):
+        # Only their enabled state does, which is what keeps the window from
+        # resizing under the pointer.
+        from dataclasses import fields
+
+        names = {f.name for f in fields(self._controls())}
+        self.assertEqual(
+            names, {"shown", "can_start", "can_stop", "start_tooltip", "stop_tooltip"}
+        )
+
+    def test_there_is_no_pause(self):
+        # A pause reachable without a password is a way to end a focus phase
+        # without one, which is the single thing this project exists to
+        # prevent. If pause ever arrives it should arrive deliberately, with
+        # this test changed on purpose.
+        from dataclasses import fields
+
+        names = {f.name for f in fields(self._controls())}
+        self.assertNotIn("can_pause", names)

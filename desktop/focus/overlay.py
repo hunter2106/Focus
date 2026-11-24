@@ -24,6 +24,7 @@ import argparse
 import json
 import os
 import pathlib
+import subprocess
 import sys
 
 # Set before gi touches a display, or GDK picks Wayland and the window cannot
@@ -39,10 +40,12 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import GLib, Gdk, Gtk  # noqa: E402
 
+from . import entry  # noqa: E402
 from .core.display import (  # noqa: E402
     ACCENT_BREAK,
     ACCENT_FOCUS,
     OverlayState,
+    controls_for,
     overlay_state,
     tick_interval,
 )
@@ -71,8 +74,24 @@ STYLE = b"""
   font-weight: bold;
   color: #fafafa;
 }
+/* "Ready" is a word rather than a countdown, and at 26px monospace it is
+   wider than the window. Shrinking only that case keeps the digits large,
+   which is what the thing is for. */
+.focus-idle { font-size: 15px; font-family: inherit; letter-spacing: 0.04em; }
 .focus-label { font-size: 11px; color: rgba(250, 250, 250, 0.72); }
 .focus-detail { font-size: 10px; color: rgba(250, 250, 250, 0.45); }
+.focus-control {
+  background: rgba(255, 255, 255, 0.08);
+  border: none;
+  border-radius: 8px;
+  color: #fafafa;
+  font-size: 13px;
+  padding: 2px 6px;
+  min-height: 22px;
+  min-width: 30px;
+}
+.focus-control:hover { background: rgba(255, 255, 255, 0.18); }
+.focus-control:disabled { color: rgba(250, 250, 250, 0.25); }
 .accent-focus { background-color: #f97316; }
 .accent-break { background-color: #22c55e; }
 .accent-idle  { background-color: rgba(255, 255, 255, 0.2); }
@@ -104,6 +123,7 @@ class Overlay(Gtk.Window):
         self._interval = 0
         self._drag: Drag | None = None
         self._placed = False
+        self._hovered = False
 
         self.set_title("Focus timer")
         self.set_keep_above(True)
@@ -169,6 +189,27 @@ class Overlay(Gtk.Window):
 
         for widget in (self.label, self.clock, self.detail, self.bar):
             box.pack_start(widget, False, False, 0)
+
+        # The controls row is always allocated, and only its opacity and
+        # sensitivity change. Showing and hiding it would resize the window
+        # under the pointer, which moves the thing you are reaching for and
+        # can re-fire the enter and leave events that caused it.
+        self.controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.controls.set_halign(Gtk.Align.CENTER)
+        self.controls.set_margin_top(4)
+        self.start_button = self._control("\u25b6", self._on_start)
+        self.stop_button = self._control("\u25a0", self._on_stop)
+        self.settings_button = self._control("\u2699", self._on_settings)
+        for button in (self.start_button, self.stop_button, self.settings_button):
+            self.controls.pack_start(button, False, False, 0)
+        box.pack_start(self.controls, False, False, 0)
+        # Both, and from the start. Setting only the opacity leaves an
+        # invisible row that still takes clicks, which is the exact trap this
+        # was meant to avoid: a press lands on a button nobody can see
+        # instead of starting a drag.
+        self.controls.set_opacity(0.0)
+        self.controls.set_sensitive(False)
+
         self.add(box)
 
         # Moved by this window rather than by the compositor. The usual way,
@@ -187,7 +228,11 @@ class Overlay(Gtk.Window):
             | Gdk.EventMask.BUTTON_RELEASE_MASK
             | Gdk.EventMask.BUTTON1_MOTION_MASK
             | Gdk.EventMask.KEY_PRESS_MASK
+            | Gdk.EventMask.ENTER_NOTIFY_MASK
+            | Gdk.EventMask.LEAVE_NOTIFY_MASK
         )
+        self.connect("enter-notify-event", self._on_enter)
+        self.connect("leave-notify-event", self._on_leave)
         self.connect("button-press-event", self._on_press)
         self.connect("motion-notify-event", self._on_motion)
         self.connect("button-release-event", self._on_release)
@@ -265,6 +310,73 @@ class Overlay(Gtk.Window):
         _save_position(*self.get_position())
         return True
 
+    def _control(self, label: str, handler) -> Gtk.Button:
+        button = Gtk.Button(label=label)
+        button.get_style_context().add_class("focus-control")
+        button.set_relief(Gtk.ReliefStyle.NONE)
+        button.connect("clicked", handler)
+        return button
+
+    def _on_enter(self, _widget, _event):
+        self._set_hovered(True)
+        return False
+
+    def _on_leave(self, _widget, event):
+        # Moving the pointer onto a child widget fires a leave on the window
+        # with detail INFERIOR. Treating that as leaving would make the row
+        # fade out the moment you reached a button, which is the one time it
+        # must not.
+        if event.detail == Gdk.NotifyType.INFERIOR:
+            return False
+        self._set_hovered(False)
+        return False
+
+    def _set_hovered(self, hovered: bool) -> None:
+        if hovered == self._hovered:
+            return
+        self._hovered = hovered
+        self.controls.set_opacity(1.0 if hovered else 0.0)
+        # Insensitive while invisible, so an unseen button cannot be clicked
+        # and a click there starts a drag instead, as it would anywhere else
+        # on the window.
+        self.controls.set_sensitive(hovered)
+
+    def _run_privileged(self, arguments: list[str]) -> None:
+        """
+        Starting and stopping both need root, and both go through pkexec.
+
+        Popen rather than run, so the timer keeps counting while the password
+        dialog is up. Nothing here reads the result: the next tick is 250ms
+        away and will show whatever actually happened, which is a more honest
+        report than anything this could print.
+        """
+        try:
+            subprocess.Popen(
+                ["pkexec"] + entry.focusctl() + arguments,
+                start_new_session=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            pass
+
+    def _on_start(self, _button) -> None:
+        self._run_privileged(["start"])
+
+    def _on_stop(self, _button) -> None:
+        self._run_privileged(["stop"])
+
+    def _on_settings(self, _button) -> None:
+        try:
+            subprocess.Popen(
+                entry.command("focus", "gui"),
+                start_new_session=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            pass
+
     def _on_key(self, _widget, event):
         # Kept for the case where something does give this window the
         # keyboard, though set_accept_focus(False) means normally nothing will.
@@ -279,18 +391,30 @@ class Overlay(Gtk.Window):
         return True
 
     def apply(self, state: OverlayState) -> None:
-        """Render a state. Called on a timer, and by tests directly."""
-        if not state.visible:
-            if self._shown:
-                _save_position(*self.get_position())
-                self.hide()
-                self._shown = False
-            return
+        """
+        Render a state. Called on a timer, and by tests directly.
 
-        self.label.set_text(state.label)
-        self.clock.set_text(state.clock)
-        self.detail.set_text(state.detail)
-        self.bar.set_fraction(state.progress)
+        The window stays on screen with no session running, showing Ready,
+        which is a change from hiding itself. It had to be: the play button
+        lives here, and a button on a hidden window cannot be pressed. Right
+        click still closes it.
+        """
+        if state.visible:
+            self.label.set_text(state.label)
+            self.clock.set_text(state.clock)
+            self.detail.set_text(state.detail)
+            self.bar.set_fraction(state.progress)
+        else:
+            self.label.set_text("Focus")
+            self.clock.set_text("Ready")
+            self.detail.set_text(state.detail)
+            self.bar.set_fraction(0.0)
+
+        idle = self.clock.get_style_context()
+        if state.visible:
+            idle.remove_class("focus-idle")
+        else:
+            idle.add_class("focus-idle")
         self.set_tooltip_text(state.tooltip + "   (drag to move, right click to close)")
 
         wanted = {ACCENT_FOCUS: "accent-focus", ACCENT_BREAK: "accent-break"}.get(
@@ -312,6 +436,21 @@ class Overlay(Gtk.Window):
                 self._place()
                 self._placed = True
 
+    def apply_controls(self) -> None:
+        """Enable what can be done right now, and say why not when it cannot."""
+        stored = self.store.load()
+        controls = controls_for(
+            session=stored.session if stored else None,
+            now_wall_ms=now_wall_ms(),
+            now_boot_ms=now_boot_ms(),
+            hovered=self._hovered,
+        )
+        self.start_button.set_sensitive(controls.can_start)
+        self.stop_button.set_sensitive(controls.can_stop)
+        self.start_button.set_tooltip_text(controls.start_tooltip)
+        self.stop_button.set_tooltip_text(controls.stop_tooltip)
+        self.settings_button.set_tooltip_text("Open the Focus window")
+
     def tick(self) -> bool:
         """
         One update. Returns False when it has rescheduled itself at a new
@@ -320,6 +459,7 @@ class Overlay(Gtk.Window):
         """
         state = self.current_state()
         self.apply(state)
+        self.apply_controls()
         wanted = tick_interval(state.visible)
         if wanted != self._interval:
             self.schedule(wanted)
