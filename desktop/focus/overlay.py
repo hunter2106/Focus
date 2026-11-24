@@ -47,6 +47,7 @@ from .core.display import (  # noqa: E402
     tick_interval,
 )
 from .core.geometry import Drag, Rect, clamp_to_monitors  # noqa: E402
+from .single import OVERLAY_INSTANCE, claim  # noqa: E402
 from .daemon import now_boot_ms, now_wall_ms  # noqa: E402
 from .store import SessionStore  # noqa: E402
 
@@ -362,6 +363,19 @@ def main(argv: list[str] | None = None) -> int:
         for field, value in vars(state).items():
             print(f"{field}: {value}")
         print(f"tooltip: {state.tooltip}")
+        return 0
+
+    # Claimed before any window is built. Every way of launching this, the
+    # main window's button, the drawer entry's right click action, the
+    # autostart file and the command line, ends up here, so one copy running
+    # is enforced in the one place they all pass through. Without it each
+    # launch drew another always on top window and polled four times a second
+    # alongside the last, which is a way to make a desktop unusable by
+    # clicking one button repeatedly.
+    if not claim(OVERLAY_INSTANCE):
+        print("The floating timer is already running.", file=sys.stderr)
+        # Not a failure: what was asked for, a timer on screen, is already
+        # true. Exiting non zero would make the desktop file report an error.
         return 0
 
     overlay = Overlay(store)

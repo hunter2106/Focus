@@ -28,6 +28,7 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
 from . import entry  # noqa: E402
+from .single import OVERLAY_INSTANCE, is_running  # noqa: E402
 from .core.display import summary  # noqa: E402
 from .core.plan import FocusSettings  # noqa: E402
 from .daemon import now_boot_ms, now_wall_ms  # noqa: E402
@@ -171,6 +172,15 @@ class Window(Gtk.Window):
         self._run_privileged(["stop"])
 
     def _on_overlay(self, _button) -> None:
+        # Asked before spawning, so clicking twice says something rather than
+        # looking like it did nothing. The timer refuses to start twice on its
+        # own as well; this is for telling you why, not for deciding.
+        if is_running(OVERLAY_INSTANCE):
+            self.message.set_text(
+                "The floating timer is already running. It stays hidden until "
+                "a focus phase starts.",
+            )
+            return
         try:
             subprocess.Popen(
                 entry.overlay(),
