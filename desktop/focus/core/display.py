@@ -55,10 +55,19 @@ class OverlayState:
 
     @property
     def tooltip(self) -> str:
+        """
+        The hover text, deliberately without the countdown.
+
+        The clock is already on screen an inch away, and putting it here as
+        well meant the text changed every second. A tooltip whose text is
+        reset while it is showing never times out, so it sat on screen
+        permanently and looked like a notification that would not go away.
+        Without the clock this changes only when the phase does.
+        """
         if not self.visible:
             return "No focus session is running"
         held = ", ".join(self.blocking) if self.blocking else "nothing"
-        return f"{self.label}, {self.clock} left. Holding: {held}"
+        return f"{self.label}. Holding: {held}"
 
 
 def overlay_state(

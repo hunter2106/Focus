@@ -215,3 +215,29 @@ class HoverControls(unittest.TestCase):
         state = overlay_state(Session(FocusSettings(), start), 1_060_000, 61_000)
         self.window.apply(state)
         self.assertEqual(self.window.clock.get_text(), "24:00")
+
+    def test_the_tooltip_is_not_reset_on_every_tick(self):
+        # Setting it while it is showing restarts it, so doing that four
+        # times a second kept it on screen permanently.
+        from focus.core.display import overlay_state
+
+        state = overlay_state(None, 1, 1)
+        self.window.apply(state)
+        calls = []
+        self.window.set_tooltip_text = lambda text: calls.append(text)
+        for _ in range(10):
+            self.window.apply(state)
+        self.assertEqual(calls, [], "an unchanged tooltip should not be set again")
+
+    def test_a_changed_tooltip_is_set_once(self):
+        from focus.core.display import overlay_state
+        from focus.core.plan import FocusSettings, Session, SessionStart
+
+        self.window.apply(overlay_state(None, 1, 1))
+        calls = []
+        self.window.set_tooltip_text = lambda text: calls.append(text)
+        start = SessionStart(wall_ms=1_000_000, boot_ms=1_000)
+        session = Session(FocusSettings(), start)
+        for offset in (60_000, 61_000, 62_000):
+            self.window.apply(overlay_state(session, 1_000_000 + offset, 1_000 + offset))
+        self.assertEqual(len(calls), 1, "the clock changing should not reset it")

@@ -64,6 +64,19 @@ class DuringFocus(unittest.TestCase):
         self.assertEqual(at(0).blocking, BLOCKING)
         self.assertIn("discord, vlc", at(0).tooltip)
 
+    def test_the_tooltip_leaves_the_countdown_out(self):
+        # The clock is on screen an inch away, and repeating it here made the
+        # text change every second. A tooltip whose text is reset while it is
+        # showing never times out, so it sat there permanently and read as a
+        # notification that would not go away.
+        self.assertNotIn(at(0).clock, at(0).tooltip)
+        self.assertNotIn("left", at(0).tooltip)
+
+    def test_the_tooltip_changes_only_when_the_phase_does(self):
+        within_phase = {at(ms).tooltip for ms in (0, 1_000, 60_000, 20 * MINUTE_MS)}
+        self.assertEqual(len(within_phase), 1)
+        self.assertNotEqual(at(0).tooltip, at(26 * MINUTE_MS).tooltip)
+
 
 class DuringABreak(unittest.TestCase):
     def test_the_accent_changes_and_the_label_is_plain(self):
