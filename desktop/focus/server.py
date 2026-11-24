@@ -16,6 +16,7 @@ instead would be better and is not here.
 from __future__ import annotations
 
 import json
+import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable
@@ -27,9 +28,51 @@ from .store import SessionStore, TokenStore
 DEFAULT_PORT = 46337
 TOKEN_HEADER = "X-Focus-Token"
 
+# "::" rather than "0.0.0.0", so one socket serves both families. The daemon
+# advertises an IPv4 and an IPv6 address over mDNS, and a phone is as likely
+# to resolve the IPv6 one first. Binding 0.0.0.0 meant the address it chose
+# refused the connection, which is what this looked like in practice: the
+# phone found the PC and then could not reach it.
+DEFAULT_HOST = "::"
+
 # Enough for a session and an allowlist with room to spare, and small enough
 # that a body which is not one of those is rejected before being read.
 MAX_BODY = 64 * 1024
+
+
+def address_family_for(host: str) -> int:
+    """
+    The socket family a host string needs.
+
+    A colon means an IPv6 literal, including "::" for every address. Anything
+    else is treated as IPv4, so an explicitly requested 0.0.0.0 or a single
+    interface address still works as asked.
+    """
+    return socket.AF_INET6 if ":" in host else socket.AF_INET
+
+
+class DualStackServer(ThreadingHTTPServer):
+    """
+    An HTTP server that accepts IPv4 and IPv6 on one socket.
+
+    IPV6_V6ONLY is cleared so an IPv6 socket also serves IPv4, which arrives
+    mapped as ::ffff:a.b.c.d. Without that, "::" would refuse every IPv4
+    client and "0.0.0.0" every IPv6 one, and the daemon advertises both.
+    """
+
+    def __init__(self, address, handler, family: int):
+        self.address_family = family
+        super().__init__(address, handler)
+
+    def server_bind(self):
+        if self.address_family == socket.AF_INET6:
+            try:
+                self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+            except OSError:
+                # A kernel with IPv6 disabled, where IPv4 only is the only
+                # option anyway. Not worth refusing to start over.
+                pass
+        super().server_bind()
 
 
 class SessionServer:
@@ -46,7 +89,7 @@ class SessionServer:
         self,
         session_store: SessionStore,
         token_store: TokenStore,
-        host: str = "0.0.0.0",
+        host: str = DEFAULT_HOST,
         port: int = DEFAULT_PORT,
         log: Callable[[str], None] | None = None,
     ):
@@ -85,7 +128,8 @@ class SessionServer:
 
     def start(self) -> int:
         """Begin serving, and report the port actually bound."""
-        server = ThreadingHTTPServer((self.host, self.port), _make_handler(self))
+        family = address_family_for(self.host)
+        server = DualStackServer((self.host, self.port), _make_handler(self), family)
         server.daemon_threads = True
         self._server = server
         self.port = server.server_address[1]

@@ -339,3 +339,42 @@ private fun finish(host: String, port: Int): AddressParts? {
  * the least informative way for this to go wrong.
  */
 fun cleanToken(text: String): String = text.trim().trim('"', '\'').trim()
+
+/**
+ * One address a service answered with, reduced to what matters for choosing.
+ *
+ * Flags rather than an InetAddress, so picking between them is a function
+ * over values and the awkward cases can be written down. The awkward cases
+ * are real: avahi advertises on loopback as well, and 127.0.0.1 found over
+ * the network means this phone rather than the PC.
+ */
+data class AddressCandidate(
+    val literal: String,
+    val isIpv4: Boolean,
+    val isLoopback: Boolean = false,
+    val isLinkLocal: Boolean = false,
+    val isAnyLocal: Boolean = false,
+) {
+    val isUsable: Boolean get() = literal.isNotBlank() && !isLoopback && !isAnyLocal && !isLinkLocal
+}
+
+/**
+ * The address worth trying, out of everything a service offered.
+ *
+ * IPv4 is preferred over IPv6, which is not a statement about the protocols.
+ * It is that a home router hands out IPv4 that works and IPv6 that sometimes
+ * does, and this choice was made after watching the phone resolve the PC's
+ * IPv6 address first and then fail to connect, because the daemon was bound
+ * to 0.0.0.0 and refused it. The daemon serves both families now, so this is
+ * no longer load bearing for that case, and it is still the right order: a
+ * phone that picks the address more likely to answer asks fewer questions of
+ * whoever is holding it.
+ *
+ * Loopback, link local and wildcard addresses are dropped outright. A link
+ * local IPv6 address needs a scope id to be usable at all, and loopback found
+ * over the network is this device.
+ */
+fun preferredAddress(candidates: List<AddressCandidate>): String? {
+    val usable = candidates.filter { it.isUsable }
+    return usable.firstOrNull { it.isIpv4 }?.literal ?: usable.firstOrNull()?.literal
+}

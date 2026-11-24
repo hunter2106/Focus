@@ -178,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
     import argparse
 
     from .mdns import Advertiser
-    from .server import DEFAULT_PORT, SessionServer
+    from .server import DEFAULT_HOST, DEFAULT_PORT, SessionServer
 
     parser = argparse.ArgumentParser(prog="focus-daemon", description="Enforce a focus session")
     parser.add_argument("--holder", default=DEFAULT_HOLDER)
@@ -188,7 +188,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--once", action="store_true", help="run one iteration and exit")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT,
                         help="port for the session API, or 0 to pick a free one")
-    parser.add_argument("--host", default="0.0.0.0", help="address to serve the API on")
+    parser.add_argument("--host", default=DEFAULT_HOST,
+                        help="address to serve the API on; :: serves both families")
     parser.add_argument("--no-api", action="store_true",
                         help="enforce only, with no network API and no mDNS")
     args = parser.parse_args(argv)

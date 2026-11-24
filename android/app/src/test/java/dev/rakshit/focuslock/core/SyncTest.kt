@@ -539,3 +539,77 @@ class TokenCleaningTest {
         assertEquals(real, cleanToken(real))
     }
 }
+
+/**
+ * Tests for choosing which of a service's addresses to try.
+ *
+ * Written after the phone resolved the PC's IPv6 address first and then could
+ * not connect to it, which looked from the outside like discovery failing.
+ */
+class AddressPreferenceTest {
+
+    private val ipv4 = AddressCandidate("192.168.1.28", isIpv4 = true)
+    private val ipv6 = AddressCandidate("2401:4900:88ca:19fb::1", isIpv4 = false)
+    private val loopback4 = AddressCandidate("127.0.0.1", isIpv4 = true, isLoopback = true)
+    private val loopback6 = AddressCandidate("::1", isIpv4 = false, isLoopback = true)
+    private val linkLocal = AddressCandidate("fe80::1", isIpv4 = false, isLinkLocal = true)
+    private val wildcard = AddressCandidate("0.0.0.0", isIpv4 = true, isAnyLocal = true)
+
+    @Test
+    fun `ipv4 is preferred when both are offered`() {
+        assertEquals("192.168.1.28", preferredAddress(listOf(ipv6, ipv4)))
+        assertEquals("192.168.1.28", preferredAddress(listOf(ipv4, ipv6)))
+    }
+
+    @Test
+    fun `ipv6 is used when it is all there is`() {
+        assertEquals("2401:4900:88ca:19fb::1", preferredAddress(listOf(ipv6)))
+    }
+
+    @Test
+    fun `loopback is never chosen`() {
+        // avahi advertises on lo as well, and 127.0.0.1 found over the
+        // network means this phone, not the PC.
+        assertNull(preferredAddress(listOf(loopback4, loopback6)))
+        assertEquals("192.168.1.28", preferredAddress(listOf(loopback4, ipv4)))
+    }
+
+    @Test
+    fun `a link local ipv6 address is never chosen`() {
+        // It needs a scope id to be usable at all.
+        assertNull(preferredAddress(listOf(linkLocal)))
+        assertEquals("192.168.1.28", preferredAddress(listOf(linkLocal, ipv4)))
+    }
+
+    @Test
+    fun `a wildcard address is never chosen`() {
+        assertNull(preferredAddress(listOf(wildcard)))
+    }
+
+    @Test
+    fun `nothing usable reads as nothing`() {
+        assertNull(preferredAddress(emptyList()))
+        assertNull(preferredAddress(listOf(loopback4, linkLocal, wildcard)))
+        assertNull(preferredAddress(listOf(AddressCandidate("", isIpv4 = true))))
+    }
+
+    @Test
+    fun `the order given is kept within a family`() {
+        val first = AddressCandidate("192.168.1.28", isIpv4 = true)
+        val second = AddressCandidate("10.0.0.5", isIpv4 = true)
+        assertEquals("192.168.1.28", preferredAddress(listOf(first, second)))
+        assertEquals("10.0.0.5", preferredAddress(listOf(second, first)))
+    }
+
+    @Test
+    fun `the real set this phone resolved picks the one that answers`() {
+        // What the device actually reported: an IPv6 address, the routable
+        // IPv4 one, and loopback, in that order.
+        val real = listOf(
+            AddressCandidate("2401:4900:88ca:19fb:78ad:59c7:de51:fd84", isIpv4 = false),
+            AddressCandidate("192.168.1.28", isIpv4 = true),
+            AddressCandidate("127.0.0.1", isIpv4 = true, isLoopback = true),
+        )
+        assertEquals("192.168.1.28", preferredAddress(real))
+    }
+}
