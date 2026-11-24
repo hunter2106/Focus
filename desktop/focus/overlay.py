@@ -63,23 +63,58 @@ Gdk.set_program_class("Focus")
 POSITION_PATH = pathlib.Path.home() / ".config" / "focus" / "overlay.json"
 
 STYLE = b"""
+/*
+ * Dark, but coloured by what is happening, so it reads at a glance from
+ * across the room rather than needing to be looked at. The whole card takes
+ * the phase's hue: a tinted background, a coloured border and a soft glow of
+ * the same colour, with the digits brightest.
+ *
+ * Three palettes rather than one accent on a progress bar. A 3px bar is the
+ * least visible part of a small window, and tinting only that meant the thing
+ * looked identical whether it was holding your apps or not.
+ */
 .focus-overlay {
-  background-color: rgba(24, 24, 27, 0.88);
   border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.10);
+  border: 2px solid rgba(255, 255, 255, 0.10);
+  background-image: linear-gradient(to bottom, #232329, #16161a);
 }
+.card-focus {
+  border-color: rgba(249, 115, 22, 0.55);
+  background-image: linear-gradient(to bottom, #2e1d10, #17151a);
+  box-shadow: 0 0 16px 2px rgba(249, 115, 22, 0.22);
+}
+.card-break {
+  border-color: rgba(34, 197, 94, 0.55);
+  background-image: linear-gradient(to bottom, #11291b, #15181a);
+  box-shadow: 0 0 16px 2px rgba(34, 197, 94, 0.20);
+}
+.card-idle {
+  border-color: rgba(255, 255, 255, 0.14);
+  background-image: linear-gradient(to bottom, #232329, #16161a);
+}
+
 .focus-clock {
   font-family: monospace;
-  font-size: 26px;
+  font-size: 28px;
   font-weight: bold;
   color: #fafafa;
 }
-/* "Ready" is a word rather than a countdown, and at 26px monospace it is
-   wider than the window. Shrinking only that case keeps the digits large,
+.clock-focus { color: #fdba74; }
+.clock-break { color: #86efac; }
+.clock-idle  { color: rgba(250, 250, 250, 0.68); }
+
+/* "Ready" is a word rather than a countdown, and at this size in monospace it
+   is wider than the window. Shrinking only that case keeps the digits large,
    which is what the thing is for. */
 .focus-idle { font-size: 15px; font-family: inherit; letter-spacing: 0.04em; }
-.focus-label { font-size: 11px; color: rgba(250, 250, 250, 0.72); }
-.focus-detail { font-size: 10px; color: rgba(250, 250, 250, 0.45); }
+
+.focus-label { font-size: 11px; font-weight: bold; letter-spacing: 0.08em; }
+.label-focus { color: #fb923c; }
+.label-break { color: #4ade80; }
+.label-idle  { color: rgba(250, 250, 250, 0.45); }
+
+.focus-detail { font-size: 10px; color: rgba(250, 250, 250, 0.40); }
+
 .focus-control {
   background: rgba(255, 255, 255, 0.08);
   border: none;
@@ -92,9 +127,12 @@ STYLE = b"""
 }
 .focus-control:hover { background: rgba(255, 255, 255, 0.18); }
 .focus-control:disabled { color: rgba(250, 250, 250, 0.25); }
-.accent-focus { background-color: #f97316; }
-.accent-break { background-color: #22c55e; }
-.accent-idle  { background-color: rgba(255, 255, 255, 0.2); }
+
+progressbar trough { min-height: 4px; background-color: rgba(255, 255, 255, 0.08); }
+progressbar progress { min-height: 4px; border-radius: 2px; }
+.accent-focus progress { background-color: #f97316; }
+.accent-break progress { background-color: #22c55e; }
+.accent-idle progress  { background-color: rgba(255, 255, 255, 0.18); }
 """
 
 
@@ -177,6 +215,7 @@ class Overlay(Gtk.Window):
         box.set_margin_end(12)
         box.get_style_context().add_class("focus-overlay")
 
+        self.card = box
         self.label = Gtk.Label(label="Focus")
         self.label.get_style_context().add_class("focus-label")
         self.clock = Gtk.Label(label="0:00")
@@ -424,15 +463,22 @@ class Overlay(Gtk.Window):
             self.set_tooltip_text(tooltip)
             self._tooltip = tooltip
 
-        wanted = {ACCENT_FOCUS: "accent-focus", ACCENT_BREAK: "accent-break"}.get(
-            state.accent, "accent-idle"
-        )
-        if wanted != self._accent_class:
-            context = self.bar.get_style_context()
-            if self._accent_class:
-                context.remove_class(self._accent_class)
-            context.add_class(wanted)
-            self._accent_class = wanted
+        suffix = {ACCENT_FOCUS: "focus", ACCENT_BREAK: "break"}.get(state.accent, "idle")
+        if suffix != self._accent_class:
+            # Four widgets take the hue, not just the bar. Swapped rather than
+            # recomputed, because adding a class that is already there is free
+            # but removing one that is not logs a warning on every tick.
+            for widget, prefix in (
+                (self.card, "card"),
+                (self.clock, "clock"),
+                (self.label, "label"),
+                (self.bar, "accent"),
+            ):
+                context = widget.get_style_context()
+                if self._accent_class:
+                    context.remove_class(f"{prefix}-{self._accent_class}")
+                context.add_class(f"{prefix}-{suffix}")
+            self._accent_class = suffix
 
         if not self._shown:
             self.show_all()
