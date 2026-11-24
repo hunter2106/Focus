@@ -31,6 +31,12 @@ from . import entry  # noqa: E402
 from .single import OVERLAY_INSTANCE, is_running  # noqa: E402
 from .core.display import summary  # noqa: E402
 from .core.plan import FocusSettings  # noqa: E402
+from .core.target import (  # noqa: E402
+    CUSTOM_RANGE,
+    PRESET_MINUTES,
+    plan_for_target,
+    preset_label,
+)
 from .daemon import now_boot_ms, now_wall_ms  # noqa: E402
 from .store import SessionStore  # noqa: E402
 
@@ -51,7 +57,7 @@ class Window(Gtk.Window):
     def __init__(self, store: SessionStore):
         super().__init__(title="Focus")
         self.store = store
-        self.set_default_size(360, 300)
+        self.set_default_size(400, 400)
         self.set_resizable(False)
 
         provider = Gtk.CssProvider()
@@ -85,12 +91,48 @@ class Window(Gtk.Window):
         outer.pack_start(self.plan, False, False, 0)
         outer.pack_start(self.blocking, False, False, 0)
 
+        # How long to work for, as one click. The shape of the session, how
+        # many blocks and whether they need a long break in the middle, is
+        # worked out from the target rather than configured, because nobody
+        # thinks in blocks. They think "I have two hours".
+        self.target_minutes = 120
+        # Set while this code is toggling buttons itself, so the handler can
+        # tell a real click from the echo of its own work. Without it,
+        # deselecting the old button fired its handler, which refused to
+        # leave nothing selected and turned itself straight back on.
+        self._setting_target = False
+        targets = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        targets.pack_start(Gtk.Label(label="Work for"), False, False, 0)
+        self.target_buttons: dict[int | None, Gtk.ToggleButton] = {}
+        for minutes in PRESET_MINUTES:
+            button = Gtk.ToggleButton(label=preset_label(minutes))
+            button.connect("toggled", self._on_target, minutes)
+            self.target_buttons[minutes] = button
+            targets.pack_start(button, False, False, 0)
+        custom = Gtk.ToggleButton(label="Custom")
+        custom.connect("toggled", self._on_target, None)
+        self.target_buttons[None] = custom
+        targets.pack_start(custom, False, False, 0)
+        outer.pack_start(targets, False, False, 0)
+
+        self.custom_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.custom_minutes = Gtk.SpinButton.new_with_range(*CUSTOM_RANGE, 15)
+        self.custom_minutes.set_value(180)
+        self.custom_minutes.connect("value-changed", lambda _s: self._refresh_plan())
+        self.custom_row.pack_start(self.custom_minutes, False, False, 0)
+        self.custom_row.pack_start(Gtk.Label(label="minutes"), False, False, 0)
+        outer.pack_start(self.custom_row, False, False, 0)
+        self.custom_row.set_no_show_all(True)
+
+        self.plan_label = Gtk.Label(xalign=0, wrap=True)
+        self.plan_label.get_style_context().add_class("focus-dim")
+        outer.pack_start(self.plan_label, False, False, 0)
+
         controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        controls.pack_start(Gtk.Label(label="Focus"), False, False, 0)
-        self.minutes = Gtk.SpinButton.new_with_range(
-            FocusSettings.__dataclass_fields__["focus_minutes"].default, 180, 5
-        )
+        controls.pack_start(Gtk.Label(label="Blocks of"), False, False, 0)
+        self.minutes = Gtk.SpinButton.new_with_range(5, 180, 5)
         self.minutes.set_value(25)
+        self.minutes.connect("value-changed", lambda _s: self._refresh_plan())
         controls.pack_start(self.minutes, False, False, 0)
         controls.pack_start(Gtk.Label(label="min"), False, False, 0)
 
@@ -109,7 +151,48 @@ class Window(Gtk.Window):
 
         self.add(outer)
         self.connect("destroy", Gtk.main_quit)
+        self.target_buttons[120].set_active(True)
+        self._refresh_plan()
         self.tick()
+
+    # The target
+
+    def _on_target(self, button: Gtk.ToggleButton, minutes: int | None) -> None:
+        if self._setting_target:
+            return
+
+        if not button.get_active():
+            # A real click on the one already chosen. Leaving nothing selected
+            # would leave no target to start, so it stays on.
+            self._setting_target = True
+            button.set_active(True)
+            self._setting_target = False
+            return
+
+        self._setting_target = True
+        for key, other in self.target_buttons.items():
+            if key != minutes:
+                other.set_active(False)
+        self._setting_target = False
+
+        self.custom_row.set_visible(minutes is None)
+        self.target_minutes = minutes if minutes is not None else int(
+            self.custom_minutes.get_value()
+        )
+        self._refresh_plan()
+
+    def _chosen_target(self) -> int:
+        if self.target_buttons[None].get_active():
+            return int(self.custom_minutes.get_value())
+        return self.target_minutes
+
+    def _refresh_plan(self) -> None:
+        """Say what the chosen target actually works out to, before starting it."""
+        base = FocusSettings(focus_minutes=int(self.minutes.get_value()))
+        plan = plan_for_target(self._chosen_target(), base)
+        off = plan.difference_ms // 60_000
+        tail = "" if off == 0 else f", {abs(off)} min {'over' if off > 0 else 'short'}"
+        self.plan_label.set_text(f"{plan.describe()}{tail}")
 
     # Reading
 
@@ -136,6 +219,9 @@ class Window(Gtk.Window):
         self.start_button.set_sensitive(not running)
         self.stop_button.set_sensitive(running)
         self.minutes.set_sensitive(not running)
+        for button in self.target_buttons.values():
+            button.set_sensitive(not running)
+        self.custom_minutes.set_sensitive(not running)
         return True
 
     # Changing
@@ -166,7 +252,11 @@ class Window(Gtk.Window):
         self.tick()
 
     def _on_start(self, _button) -> None:
-        self._run_privileged(["start", "--focus", str(int(self.minutes.get_value()))])
+        self._run_privileged([
+            "start",
+            "--focus", str(int(self.minutes.get_value())),
+            "--target", str(self._chosen_target()),
+        ])
 
     def _on_stop(self, _button) -> None:
         self._run_privileged(["stop"])

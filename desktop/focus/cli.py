@@ -21,6 +21,7 @@ from .core.format import format_clock, format_span
 from .core.holding import DEFAULT_HOLDER, is_system_holder
 from .core.plan import FocusSettings, Session, SessionStart
 from .core.state import StoredState
+from .core.target import plan_for_target, preset_label
 from .daemon import now_boot_ms, now_wall_ms
 from .store import SessionStore, TokenStore
 
@@ -79,13 +80,25 @@ def _need_root(action: str) -> bool:
 
 
 def _settings_from(args) -> FocusSettings:
-    return FocusSettings(
+    """
+    The plan to run, from the flags.
+
+    --target says how long you want to work for and lets the shape be worked
+    out: how many blocks, and whether they need splitting into sets with a
+    long break between. The durations always come from the flags, because the
+    length of a focus block is the thing being asked for and stretching it to
+    make the total land on the hour would be solving a different problem.
+    """
+    base = FocusSettings(
         focus_minutes=args.focus,
         short_break_minutes=args.short_break,
         long_break_minutes=args.long_break,
         focus_blocks_per_set=args.blocks,
         sets=args.sets,
     ).sanitized()
+    if getattr(args, "target", None):
+        return plan_for_target(args.target, base).settings
+    return base
 
 
 def _read_allowlist(args) -> Allowlist:
@@ -134,6 +147,10 @@ def cmd_start(args) -> int:
     store.save(state)
     plan = settings.build_plan()
     print(f"started: {allowlist.task or 'no task named'}")
+    if getattr(args, "target", None):
+        chosen = plan_for_target(args.target, settings)
+        print(f"  target        {preset_label(args.target)}, "
+              f"off by {chosen.difference_ms // 60000:+d} min")
     print(f"  plan          {len(plan.phases)} phases, {format_span(plan.total_ms)}")
     print(f"  focus         {settings.focus_minutes} min x "
           f"{settings.focus_blocks_per_set} blocks x {settings.sets} sets")
@@ -431,6 +448,10 @@ def main(argv: list[str] | None = None) -> int:
             command.add_argument("--long-break", type=int, default=15)
             command.add_argument("--blocks", type=int, default=4, help="focus blocks per set")
             command.add_argument("--sets", type=int, default=1)
+            command.add_argument(
+                "--target", type=int, metavar="MINUTES",
+                help="how long to work for; the blocks and sets are chosen to fit",
+            )
 
     args = parser.parse_args(argv)
     try:
