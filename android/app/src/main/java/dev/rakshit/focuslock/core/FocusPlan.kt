@@ -159,3 +159,25 @@ fun elapsedMs(start: SessionStart, nowWallMs: Long, nowRealtimeMs: Long): Long {
     val raw = if (rebooted) nowWallMs - start.wallMs else nowRealtimeMs - start.realtimeMs
     return raw.coerceAtLeast(0L)
 }
+
+/**
+ * Rebuilds a [SessionStart] for this device from a session that began on
+ * another one.
+ *
+ * Only the wall clock can cross between devices, because [SessionStart.realtimeMs]
+ * counts from this phone's own boot and means nothing elsewhere. The local
+ * value is reconstructed by subtracting the session's age, so a session
+ * adopted ten minutes in is ten minutes in here too, and is tamper resistant
+ * locally from then on.
+ *
+ * [wallMs] is kept exactly as it arrived rather than recomputed, which is what
+ * lets the two devices compare sessions for equality instead of guessing at a
+ * tolerance for clock skew.
+ *
+ * This mirrors `adopt()` in desktop/focus/core/plan.py. Change one and change
+ * the other in the same commit.
+ */
+fun adopt(startWallMs: Long, nowWallMs: Long, nowRealtimeMs: Long): SessionStart {
+    val age = (nowWallMs - startWallMs).coerceAtLeast(0L)
+    return SessionStart(wallMs = startWallMs, realtimeMs = nowRealtimeMs - age)
+}

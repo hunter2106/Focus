@@ -10,6 +10,7 @@ lifecycle = "2.11.1"
 datastore = "1.3.0"
 coroutines = "1.11.0"
 junit = "4.13.2"
+orgJson = "20260814"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -28,6 +29,12 @@ compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling
 compose-material3 = { group = "androidx.compose.material3", name = "material3" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+
+# Android provides org.json at runtime, so this is a test only dependency and
+# never reaches the apk. Without it the stubs in android.jar throw
+# "not mocked" the moment a unit test parses anything, which would push the
+# payload parsing out of the JVM tests and onto a device.
+org-json = { group = "org.json", name = "json", version.ref = "orgJson" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

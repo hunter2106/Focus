@@ -1,0 +1,282 @@
+package dev.rakshit.focuslock.core
+
+import org.json.JSONObject
+
+/**
+ * Deciding what to do about the PC's session, as pure functions.
+ *
+ * The phone and the PC enforce one session. Neither is in charge of it, but
+ * only the PC can be reached over the network, so the phone is the side that
+ * asks: it reads the PC's session, and either adopts it or offers its own.
+ *
+ * Nothing here opens a socket. Parsing a payload and deciding what it means
+ * are both functions over values, which is what lets the awkward cases be
+ * tested rather than discovered: a PC that is mid break, a session that has
+ * finished but not been cleared, and both devices running different sessions
+ * at once.
+ */
+
+/** The protocol this build speaks. Matches PROTOCOL in desktop/focus/core/api.py. */
+const val SYNC_PROTOCOL = 1
+
+/** What the PC said when asked about its session. */
+data class RemoteSession(
+    val settings: FocusSettings,
+    val startWallMs: Long,
+    val task: String,
+    val blocking: List<String>,
+    val phaseKind: PhaseKind?,
+    val phaseIndex: Int,
+    val totalPhases: Int,
+    val remainingMs: Long,
+) {
+    /**
+     * Whether a session is actually running there.
+     *
+     * A finished session the daemon has not cleared yet reports no phase, so
+     * it reads as not running, which is right: there is nothing to adopt.
+     */
+    val isRunning: Boolean get() = phaseKind != null
+}
+
+/** A session on this phone, reduced to the two facts it actually is. */
+data class LocalSession(val start: SessionStart, val settings: FocusSettings)
+
+enum class SyncAction {
+    /** Nothing to do: neither side has a session, or the PC could not be read. */
+    NOTHING,
+
+    /** The PC has a session and this phone does not. Take it. */
+    ADOPT,
+
+    /** This phone has one and the PC does not. Offer it. */
+    PUSH,
+
+    /** Both have the same session. */
+    IN_SYNC,
+
+    /** Both have one, and they are not the same session. */
+    CONFLICT,
+}
+
+/**
+ * Whether two sessions are the one session.
+ *
+ * Compared exactly, with no tolerance for clock skew, and that is deliberate.
+ * The start time travels between the devices as a number and is stored
+ * verbatim by [adopt], so two devices sharing a session hold identical
+ * values however far apart their clocks are. A tolerance would only serve to
+ * hide a genuine divergence as an approximate match.
+ *
+ * It follows that a push has to finish by adopting what the PC returns. The
+ * PC stamps a session with its own clock when it accepts one, so a phone that
+ * kept its own start time would be in [CONFLICT] with the session it had just
+ * created.
+ */
+fun isSameSession(local: LocalSession, remote: RemoteSession): Boolean =
+    local.start.wallMs == remote.startWallMs
+
+/**
+ * What to do, given both sides and the time.
+ *
+ * [remote] is null when the PC could not be reached, which is not a conflict
+ * and not a reason to change anything: a phone with no wifi still enforces
+ * its own session.
+ */
+fun syncAction(
+    local: LocalSession?,
+    remote: RemoteSession?,
+    nowWallMs: Long,
+    nowRealtimeMs: Long,
+): SyncAction {
+    val localRunning = local != null && local.settings.buildPlan()
+        .snapshotAt(elapsedMs(local.start, nowWallMs, nowRealtimeMs)) != null
+    val remoteRunning = remote != null && remote.isRunning
+
+    return when {
+        !localRunning && !remoteRunning -> SyncAction.NOTHING
+        !localRunning && remoteRunning -> SyncAction.ADOPT
+        localRunning && !remoteRunning ->
+            // Only worth offering if the PC answered at all. With no answer
+            // there is nobody to offer it to.
+            if (remote == null) SyncAction.NOTHING else SyncAction.PUSH
+        isSameSession(local!!, remote!!) -> SyncAction.IN_SYNC
+        else -> SyncAction.CONFLICT
+    }
+}
+
+/**
+ * Reads a /session payload, or returns null if it cannot be understood in full.
+ *
+ * Two answers only, the whole thing or nothing, for the same reason the
+ * desktop's decode() has two: a half understood session would block the wrong
+ * apps at the wrong time and look like the feature working.
+ */
+fun parseSessionPayload(json: String): RemoteSession? {
+    val root = try {
+        JSONObject(json)
+    } catch (error: Exception) {
+        return null
+    }
+
+    if (root.wholeNumberOrNull("protocol") != SYNC_PROTOCOL.toLong()) return null
+    val session = root.optJSONObject("session") ?: return null
+
+    val startWallMs = session.wholeNumberOrNull("start_wall_ms") ?: return null
+    if (startWallMs < 0L) return null
+
+    val settingsJson = session.optJSONObject("settings") ?: return null
+    val defaults = FocusSettings()
+    val settings = FocusSettings(
+        focusMinutes = settingsJson.optInt("focus_minutes", defaults.focusMinutes),
+        shortBreakMinutes = settingsJson.optInt("short_break_minutes", defaults.shortBreakMinutes),
+        longBreakMinutes = settingsJson.optInt("long_break_minutes", defaults.longBreakMinutes),
+        focusBlocksPerSet = settingsJson.optInt("focus_blocks_per_set", defaults.focusBlocksPerSet),
+        sets = settingsJson.optInt("sets", defaults.sets),
+    ).sanitized()
+
+    val allowlist = root.optJSONObject("allowlist")
+    val blocking = buildList {
+        val freeze = allowlist?.optJSONArray("freeze")
+        if (freeze != null) {
+            for (index in 0 until freeze.length()) {
+                freeze.optString(index, "").takeIf { it.isNotBlank() }?.let { add(it) }
+            }
+        }
+    }
+
+    val phase = root.optJSONObject("phase")
+    return RemoteSession(
+        settings = settings,
+        startWallMs = startWallMs,
+        task = allowlist?.optString("task", "").orEmpty(),
+        blocking = blocking,
+        phaseKind = phase?.optString("kind")?.let(::phaseKindOf),
+        phaseIndex = phase?.optInt("index", 0) ?: 0,
+        totalPhases = phase?.optInt("total", 0) ?: 0,
+        remainingMs = phase?.optLong("remaining_ms", 0L) ?: 0L,
+    )
+}
+
+/**
+ * A field that is genuinely a whole number, or null.
+ *
+ * Not optInt or optLong, which both coerce: the string "1" becomes 1, and so
+ * does 1.5. This parser promises either the whole payload or nothing, and a
+ * field quietly accepted at the wrong type is how half of one gets through.
+ * The desktop sends JSON integers, so anything else is a payload this build
+ * should not be acting on.
+ */
+private fun JSONObject.wholeNumberOrNull(key: String): Long? = when (val value = opt(key)) {
+    is Int -> value.toLong()
+    is Long -> value
+    else -> null
+}
+
+/**
+ * The wire name of a phase, as a [PhaseKind].
+ *
+ * An unknown name is null rather than a guess. A newer PC inventing a phase
+ * this build does not have should read as "nothing I can act on", not as
+ * focus, which would hold apps for a reason this phone cannot explain.
+ */
+fun phaseKindOf(wire: String?): PhaseKind? = when (wire) {
+    "focus" -> PhaseKind.FOCUS
+    "short_break" -> PhaseKind.SHORT_BREAK
+    "long_break" -> PhaseKind.LONG_BREAK
+    else -> null
+}
+
+/** The wire name for a phase, so a push says the same words the PC uses. */
+val PhaseKind.wireName: String
+    get() = when (this) {
+        PhaseKind.FOCUS -> "focus"
+        PhaseKind.SHORT_BREAK -> "short_break"
+        PhaseKind.LONG_BREAK -> "long_break"
+    }
+
+/**
+ * What came back from the PC.
+ *
+ * A sealed type rather than a nullable session, because "there is no session
+ * running on the PC" and "I could not ask" are different facts that lead to
+ * different behaviour, and a null would make them the same. That is the
+ * mistake the block screen made on the phone once already.
+ */
+sealed interface ApiResult {
+    /** The PC answered. [session] is null when it has no session running. */
+    data class Ok(val session: RemoteSession?) : ApiResult
+
+    /** The token was wrong or missing. Pairing needs redoing. */
+    data object Unauthorised : ApiResult
+
+    /** The PC already has a session, so it would not take this one. */
+    data class Conflict(val session: RemoteSession?) : ApiResult
+
+    /** Anything else: no route to the host, a timeout, a reply in a shape this build cannot read. */
+    data class Failed(val reason: String) : ApiResult
+}
+
+/**
+ * Reads an HTTP status and body into a result, as a pure function.
+ *
+ * Worth separating from the socket work because the mapping is where the
+ * meaning is. A 200 whose body cannot be parsed is a failure rather than an
+ * empty session, since treating it as empty would have the phone quietly
+ * adopt nothing and report success.
+ */
+fun readSessionResponse(status: Int, body: String): ApiResult = when (status) {
+    200 -> {
+        val parsed = parseSessionPayload(body)
+        when {
+            parsed != null -> ApiResult.Ok(parsed)
+            // A deliberate "nothing here" says so in the payload, and that is
+            // the one case where failing to parse a session is not an error.
+            looksLikeNoSession(body) -> ApiResult.Ok(null)
+            else -> ApiResult.Failed("the reply could not be read")
+        }
+    }
+    401, 403 -> ApiResult.Unauthorised
+    409 -> ApiResult.Conflict(parseSessionPayload(body))
+    405 -> ApiResult.Failed("the PC refused that; ending a session needs root on it")
+    in 500..599 -> ApiResult.Failed("the PC reported an error ($status)")
+    else -> ApiResult.Failed("unexpected reply from the PC ($status)")
+}
+
+/**
+ * Whether a 200 body is the PC saying it has no session, as opposed to
+ * something this build cannot read.
+ *
+ * Checked positively, by finding the protocol and an explicitly null session,
+ * rather than by failing to parse. Anything else that happens not to parse is
+ * a failure, not an empty answer.
+ */
+fun looksLikeNoSession(body: String): Boolean {
+    val root = try {
+        JSONObject(body)
+    } catch (error: Exception) {
+        return false
+    }
+    val protocol = root.opt("protocol")
+    if (protocol !is Int && protocol !is Long) return false
+    if ((protocol as Number).toInt() != SYNC_PROTOCOL) return false
+    return root.has("session") && root.isNull("session")
+}
+
+/** The body to send when offering this phone's session to the PC. */
+fun startRequestBody(settings: FocusSettings, task: String, blocking: Collection<String>): String {
+    val s = settings.sanitized()
+    val settingsJson = JSONObject()
+        .put("focus_minutes", s.focusMinutes)
+        .put("short_break_minutes", s.shortBreakMinutes)
+        .put("long_break_minutes", s.longBreakMinutes)
+        .put("focus_blocks_per_set", s.focusBlocksPerSet)
+        .put("sets", s.sets)
+    val allowlistJson = JSONObject()
+        .put("task", task)
+        .put("freeze", org.json.JSONArray(blocking.toList()))
+    return JSONObject()
+        .put("settings", settingsJson)
+        .put("allowlist", allowlistJson)
+        .toString()
+}

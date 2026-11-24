@@ -1,0 +1,430 @@
+package dev.rakshit.focuslock.core
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Tests for deciding what to do about the PC's session.
+ *
+ * The awkward cases are the point: a PC mid break, a session that has
+ * finished but not been cleared, both devices running different sessions, and
+ * a PC that cannot be reached at all. Each of those is a value here rather
+ * than something to find out on a train.
+ */
+class SyncTest {
+
+    private val start = SessionStart(wallMs = 1_700_000_000_000L, realtimeMs = 500_000L)
+    private val local = LocalSession(start, FocusSettings())
+
+    private fun remote(
+        startWallMs: Long = start.wallMs,
+        kind: PhaseKind? = PhaseKind.FOCUS,
+        settings: FocusSettings = FocusSettings(),
+    ) = RemoteSession(
+        settings = settings,
+        startWallMs = startWallMs,
+        task = "DSA",
+        blocking = listOf("discord"),
+        phaseKind = kind,
+        phaseIndex = 1,
+        totalPhases = 7,
+        remainingMs = 24 * MINUTE_MS,
+    )
+
+    private fun action(
+        localSession: LocalSession?,
+        remoteSession: RemoteSession?,
+        elapsed: Long = 60_000L,
+    ) = syncAction(
+        local = localSession,
+        remote = remoteSession,
+        nowWallMs = start.wallMs + elapsed,
+        nowRealtimeMs = start.realtimeMs + elapsed,
+    )
+
+    @Test
+    fun `nothing anywhere means nothing to do`() {
+        assertEquals(SyncAction.NOTHING, action(null, null))
+        assertEquals(SyncAction.NOTHING, action(null, remote(kind = null)))
+    }
+
+    @Test
+    fun `a pc that cannot be reached is not a conflict`() {
+        // A phone with no wifi still enforces its own session. Treating an
+        // unreachable PC as a disagreement would have it changing state
+        // because the network dropped.
+        assertEquals(SyncAction.NOTHING, action(local, null))
+    }
+
+    @Test
+    fun `a session on the pc and none here is adopted`() {
+        assertEquals(SyncAction.ADOPT, action(null, remote()))
+    }
+
+    @Test
+    fun `a break on the pc is still a session worth adopting`() {
+        assertEquals(SyncAction.ADOPT, action(null, remote(kind = PhaseKind.SHORT_BREAK)))
+        assertEquals(SyncAction.ADOPT, action(null, remote(kind = PhaseKind.LONG_BREAK)))
+    }
+
+    @Test
+    fun `a session here and none there is offered`() {
+        assertEquals(SyncAction.PUSH, action(local, remote(kind = null)))
+    }
+
+    @Test
+    fun `the same session on both sides is in sync`() {
+        assertEquals(SyncAction.IN_SYNC, action(local, remote()))
+    }
+
+    @Test
+    fun `different sessions on both sides is a conflict`() {
+        assertEquals(SyncAction.CONFLICT, action(local, remote(startWallMs = start.wallMs - 99_000L)))
+    }
+
+    @Test
+    fun `a finished session here is not a session`() {
+        // It should be replaced by the PC's rather than fought over.
+        val over = FocusSettings().buildPlan().totalMs + 1_000L
+        assertEquals(SyncAction.ADOPT, action(local, remote(), elapsed = over))
+    }
+
+    @Test
+    fun `a finished session on the pc is not a session either`() {
+        // The daemon clears it on its next tick, but until then it reports no
+        // phase, and there is nothing to adopt.
+        assertEquals(SyncAction.PUSH, action(local, remote(kind = null)))
+    }
+
+    @Test
+    fun `sessions are the same only if they started at the same instant`() {
+        assertTrue(isSameSession(local, remote()))
+        assertFalse(isSameSession(local, remote(startWallMs = start.wallMs + 1)))
+    }
+
+    @Test
+    fun `an identical plan started at a different time is a different session`() {
+        // Compared by start time rather than by shape, because two sessions
+        // with the same settings are still two sessions.
+        assertFalse(isSameSession(local, remote(startWallMs = start.wallMs + 60_000L)))
+    }
+}
+
+/**
+ * Tests for reading the PC's reply.
+ *
+ * Fed the real shapes the desktop produces, including the ones that are
+ * valid and empty, because the parser has to tell "no session" from "I could
+ * not read that" and they arrive looking similar.
+ */
+class SyncParsingTest {
+
+    private val full = """
+        {
+          "protocol": 1,
+          "session": {
+            "settings": {
+              "focus_minutes": 50, "short_break_minutes": 7, "long_break_minutes": 20,
+              "focus_blocks_per_set": 3, "sets": 2
+            },
+            "start_wall_ms": 1700000000000
+          },
+          "allowlist": {
+            "task": "DSA: segment trees",
+            "sites": {"domains": ["leetcode.com"], "urls": []},
+            "freeze": ["discord", "telegram-desktop"]
+          },
+          "phase": {"kind": "focus", "index": 2, "total": 11, "remaining_ms": 1234567, "is_focus": true}
+        }
+    """.trimIndent()
+
+    @Test
+    fun `a full payload reads back completely`() {
+        val parsed = parseSessionPayload(full)
+        assertNotNull(parsed)
+        parsed!!
+        assertEquals(1_700_000_000_000L, parsed.startWallMs)
+        assertEquals(50, parsed.settings.focusMinutes)
+        assertEquals(2, parsed.settings.sets)
+        assertEquals("DSA: segment trees", parsed.task)
+        assertEquals(listOf("discord", "telegram-desktop"), parsed.blocking)
+        assertEquals(PhaseKind.FOCUS, parsed.phaseKind)
+        assertEquals(2, parsed.phaseIndex)
+        assertEquals(11, parsed.totalPhases)
+        assertEquals(1_234_567L, parsed.remainingMs)
+        assertTrue(parsed.isRunning)
+    }
+
+    @Test
+    fun `no session on the pc reads as nothing to parse`() {
+        assertNull(parseSessionPayload("""{"protocol": 1, "session": null, "phase": null}"""))
+    }
+
+    @Test
+    fun `a session with no phase has finished and is not running`() {
+        val payload = """
+            {"protocol": 1,
+             "session": {"settings": {}, "start_wall_ms": 1700000000000},
+             "phase": null}
+        """.trimIndent()
+        val parsed = parseSessionPayload(payload)
+        assertNotNull(parsed)
+        assertFalse(parsed!!.isRunning)
+        assertNull(parsed.phaseKind)
+    }
+
+    @Test
+    fun `a protocol this build does not speak is refused`() {
+        for (protocol in listOf("0", "2", "99")) {
+            val payload = """{"protocol": $protocol, "session": {"settings": {}, "start_wall_ms": 1}}"""
+            assertNull("protocol $protocol should be refused", parseSessionPayload(payload))
+        }
+    }
+
+    @Test
+    fun `a protocol of the wrong type is refused rather than coerced`() {
+        // org.json's optInt would read the string "1" as the number 1. This
+        // parser promises the whole payload or nothing, so a field of the
+        // wrong type is nothing.
+        for (protocol in listOf("\"1\"", "true", "null", "[1]", "1.5")) {
+            val payload = """{"protocol": $protocol, "session": {"settings": {}, "start_wall_ms": 1}}"""
+            assertNull("protocol $protocol should be refused", parseSessionPayload(payload))
+        }
+    }
+
+    @Test
+    fun `a start time of the wrong type is refused rather than coerced`() {
+        for (start in listOf("\"1700000000000\"", "true", "null", "{}")) {
+            val payload = """{"protocol": 1, "session": {"settings": {}, "start_wall_ms": $start}}"""
+            assertNull("start $start should be refused", parseSessionPayload(payload))
+        }
+    }
+
+    @Test
+    fun `a missing protocol is refused`() {
+        assertNull(parseSessionPayload("""{"session": {"settings": {}, "start_wall_ms": 1}}"""))
+    }
+
+    @Test
+    fun `nonsense is refused rather than throwing`() {
+        for (text in listOf("", "   ", "not json", "[]", "null", "123", "\"a string\"")) {
+            assertNull("should refuse: $text", parseSessionPayload(text))
+        }
+    }
+
+    @Test
+    fun `a session with no start time is refused`() {
+        assertNull(parseSessionPayload("""{"protocol": 1, "session": {"settings": {}}}"""))
+        assertNull(
+            parseSessionPayload("""{"protocol": 1, "session": {"settings": {}, "start_wall_ms": -5}}"""),
+        )
+    }
+
+    @Test
+    fun `a session with no settings is refused`() {
+        assertNull(parseSessionPayload("""{"protocol": 1, "session": {"start_wall_ms": 1}}"""))
+    }
+
+    @Test
+    fun `missing settings fields fall back to the defaults`() {
+        val payload = """
+            {"protocol": 1, "session": {"settings": {}, "start_wall_ms": 1}, "phase": null}
+        """.trimIndent()
+        assertEquals(FocusSettings(), parseSessionPayload(payload)!!.settings)
+    }
+
+    @Test
+    fun `settings out of range are clamped rather than refused`() {
+        val payload = """
+            {"protocol": 1,
+             "session": {"settings": {"focus_minutes": 9999}, "start_wall_ms": 1},
+             "phase": null}
+        """.trimIndent()
+        assertEquals(180, parseSessionPayload(payload)!!.settings.focusMinutes)
+    }
+
+    @Test
+    fun `an absent allowlist is not a failure`() {
+        val payload = """
+            {"protocol": 1, "session": {"settings": {}, "start_wall_ms": 1}, "phase": null}
+        """.trimIndent()
+        val parsed = parseSessionPayload(payload)!!
+        assertEquals("", parsed.task)
+        assertEquals(emptyList<String>(), parsed.blocking)
+    }
+
+    @Test
+    fun `blank entries in the freeze list are dropped`() {
+        val payload = """
+            {"protocol": 1, "session": {"settings": {}, "start_wall_ms": 1},
+             "allowlist": {"freeze": ["discord", "", "  ", "vlc"]}, "phase": null}
+        """.trimIndent()
+        assertEquals(listOf("discord", "vlc"), parseSessionPayload(payload)!!.blocking)
+    }
+
+    @Test
+    fun `a phase name this build does not know reads as no phase`() {
+        // A newer PC inventing a phase must not be taken for focus, which
+        // would hold apps for a reason this phone cannot explain.
+        val payload = """
+            {"protocol": 1, "session": {"settings": {}, "start_wall_ms": 1},
+             "phase": {"kind": "meditation", "index": 1, "total": 2, "remaining_ms": 5}}
+        """.trimIndent()
+        val parsed = parseSessionPayload(payload)!!
+        assertNull(parsed.phaseKind)
+        assertFalse(parsed.isRunning)
+    }
+
+    @Test
+    fun `every phase name the desktop sends is understood`() {
+        assertEquals(PhaseKind.FOCUS, phaseKindOf("focus"))
+        assertEquals(PhaseKind.SHORT_BREAK, phaseKindOf("short_break"))
+        assertEquals(PhaseKind.LONG_BREAK, phaseKindOf("long_break"))
+        assertNull(phaseKindOf(null))
+        assertNull(phaseKindOf(""))
+    }
+
+    @Test
+    fun `the wire names round trip`() {
+        // So a push says the same words the PC uses.
+        for (kind in PhaseKind.entries) {
+            assertEquals(kind, phaseKindOf(kind.wireName))
+        }
+    }
+}
+
+/**
+ * Tests for reading an HTTP reply into a result.
+ *
+ * The distinction that matters: "the PC has no session" and "I could not read
+ * the reply" are different facts. A 200 whose body is unreadable must not be
+ * mistaken for an empty session, or the phone adopts nothing and reports
+ * success.
+ */
+class SyncResponseTest {
+
+    private val emptyBody = """{"protocol": 1, "session": null, "phase": null}"""
+    private val fullBody = """
+        {"protocol": 1,
+         "session": {"settings": {}, "start_wall_ms": 1700000000000},
+         "allowlist": {"task": "DSA", "freeze": ["discord"]},
+         "phase": {"kind": "focus", "index": 1, "total": 7, "remaining_ms": 60000}}
+    """.trimIndent()
+
+    @Test
+    fun `a session comes back as a session`() {
+        val result = readSessionResponse(200, fullBody)
+        assertTrue(result is ApiResult.Ok)
+        val session = (result as ApiResult.Ok).session
+        assertNotNull(session)
+        assertEquals("DSA", session!!.task)
+        assertTrue(session.isRunning)
+    }
+
+    @Test
+    fun `no session on the pc comes back as no session rather than a failure`() {
+        val result = readSessionResponse(200, emptyBody)
+        assertTrue(result is ApiResult.Ok)
+        assertNull((result as ApiResult.Ok).session)
+    }
+
+    @Test
+    fun `an unreadable two hundred is a failure and not an empty session`() {
+        for (body in listOf("", "not json", "[]", """{"protocol": 9, "session": null}""",
+                            """{"session": null}""")) {
+            val result = readSessionResponse(200, body)
+            assertTrue("should fail on: $body", result is ApiResult.Failed)
+        }
+    }
+
+    @Test
+    fun `a bad token is reported as needing pairing again`() {
+        assertEquals(ApiResult.Unauthorised, readSessionResponse(401, ""))
+        assertEquals(ApiResult.Unauthorised, readSessionResponse(403, ""))
+    }
+
+    @Test
+    fun `a conflict carries the session that won`() {
+        val result = readSessionResponse(409, fullBody)
+        assertTrue(result is ApiResult.Conflict)
+        assertEquals("DSA", (result as ApiResult.Conflict).session!!.task)
+    }
+
+    @Test
+    fun `a conflict with an unreadable body is still a conflict`() {
+        val result = readSessionResponse(409, "nonsense")
+        assertTrue(result is ApiResult.Conflict)
+        assertNull((result as ApiResult.Conflict).session)
+    }
+
+    @Test
+    fun `a method the pc does not allow explains itself`() {
+        val result = readSessionResponse(405, "")
+        assertTrue(result is ApiResult.Failed)
+        assertTrue((result as ApiResult.Failed).reason.contains("needs root"))
+    }
+
+    @Test
+    fun `server errors and anything unexpected are failures`() {
+        assertTrue(readSessionResponse(500, "") is ApiResult.Failed)
+        assertTrue(readSessionResponse(503, "") is ApiResult.Failed)
+        assertTrue(readSessionResponse(418, "") is ApiResult.Failed)
+        assertTrue(readSessionResponse(302, "") is ApiResult.Failed)
+    }
+
+    @Test
+    fun `an empty session is recognised positively rather than by failing to parse`() {
+        assertTrue(looksLikeNoSession(emptyBody))
+        assertFalse(looksLikeNoSession("not json"))
+        assertFalse(looksLikeNoSession("""{"session": null}"""))
+        assertFalse(looksLikeNoSession("""{"protocol": 2, "session": null}"""))
+        assertFalse(looksLikeNoSession("""{"protocol": 1}"""))
+        assertFalse(looksLikeNoSession(fullBody))
+    }
+}
+
+/**
+ * Tests for the body the phone sends when offering its session.
+ *
+ * Checked by parsing it back with the same parser the PC's payload goes
+ * through, so the two directions cannot drift into different spellings.
+ */
+class StartRequestTest {
+
+    @Test
+    fun `it carries the settings the pc expects`() {
+        val body = startRequestBody(
+            FocusSettings(focusMinutes = 50, sets = 2), "writing", listOf("slack", "discord"),
+        )
+        val json = JSONObject(body)
+        val settings = json.getJSONObject("settings")
+        assertEquals(50, settings.getInt("focus_minutes"))
+        assertEquals(2, settings.getInt("sets"))
+        assertEquals(5, settings.getInt("short_break_minutes"))
+    }
+
+    @Test
+    fun `it carries the task and the blocklist`() {
+        val json = JSONObject(startRequestBody(FocusSettings(), "writing", listOf("slack")))
+        val allowlist = json.getJSONObject("allowlist")
+        assertEquals("writing", allowlist.getString("task"))
+        assertEquals("slack", allowlist.getJSONArray("freeze").getString(0))
+    }
+
+    @Test
+    fun `settings out of range are clamped before being sent`() {
+        val json = JSONObject(startRequestBody(FocusSettings(focusMinutes = 9999), "", emptyList()))
+        assertEquals(180, json.getJSONObject("settings").getInt("focus_minutes"))
+    }
+
+    @Test
+    fun `an empty blocklist is sent as an empty list rather than omitted`() {
+        val json = JSONObject(startRequestBody(FocusSettings(), "", emptyList()))
+        assertEquals(0, json.getJSONObject("allowlist").getJSONArray("freeze").length())
+    }
+}

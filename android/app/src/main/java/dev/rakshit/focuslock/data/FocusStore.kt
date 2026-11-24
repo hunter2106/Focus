@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.rakshit.focuslock.core.FocusSettings
@@ -35,6 +36,18 @@ sealed interface SessionState {
     data class Loaded(val session: ActiveSession?) : SessionState
 }
 
+/**
+ * Where the PC is and how to prove we are allowed to ask it.
+ *
+ * The address is remembered alongside the token so the phone can reach the PC
+ * without discovery every time, and discovery is only needed when that
+ * address stops answering. Addresses move, tokens do not.
+ */
+data class Pairing(val token: String = "", val host: String = "", val port: Int = 0) {
+    val isPaired: Boolean get() = token.isNotBlank()
+    val hasAddress: Boolean get() = host.isNotBlank() && port > 0
+}
+
 class FocusStore(context: Context) {
 
     private val dataStore = context.applicationContext.focusDataStore
@@ -54,6 +67,10 @@ class FocusStore(context: Context) {
         val sessionLongBreak = intPreferencesKey("session_long_break_minutes")
         val sessionBlocks = intPreferencesKey("session_blocks")
         val sessionSets = intPreferencesKey("session_sets")
+
+        val pairToken = stringPreferencesKey("pair_token")
+        val pairHost = stringPreferencesKey("pair_host")
+        val pairPort = intPreferencesKey("pair_port")
     }
 
     val settings: Flow<FocusSettings> = dataStore.data.map { it.readSettings() }
@@ -64,12 +81,16 @@ class FocusStore(context: Context) {
     val activeSession: Flow<ActiveSession?> = dataStore.data.map { it.readSession() }
 
     /** [activeSession], but a reader can tell "not read yet" from "no session". */
+    val pairing: Flow<Pairing> = dataStore.data.map { it.readPairing() }
+
     val sessionState: Flow<SessionState> =
         dataStore.data.map { SessionState.Loaded(it.readSession()) }
 
     suspend fun settingsNow(): FocusSettings = dataStore.data.first().readSettings()
 
     suspend fun activeSessionNow(): ActiveSession? = dataStore.data.first().readSession()
+
+    suspend fun pairingNow(): Pairing = dataStore.data.first().readPairing()
 
     suspend fun updateSettings(transform: (FocusSettings) -> FocusSettings) {
         dataStore.edit { prefs ->
@@ -100,6 +121,53 @@ class FocusStore(context: Context) {
         }
     }
 
+    /**
+     * Records a session that began on the PC, with the PC's settings rather
+     * than this phone's.
+     *
+     * Separate from [startSession] on purpose. That one freezes whatever is
+     * configured here, which is right for a session this phone started and
+     * wrong for one it is adopting: the plan has to be the plan the other
+     * device is already running, or the two will disagree about when a break
+     * starts while both insisting they are in sync.
+     */
+    suspend fun adoptSession(start: SessionStart, settings: FocusSettings) {
+        val frozen = settings.sanitized()
+        dataStore.edit { prefs ->
+            prefs[Keys.startWall] = start.wallMs
+            prefs[Keys.startRealtime] = start.realtimeMs
+            prefs[Keys.sessionFocus] = frozen.focusMinutes
+            prefs[Keys.sessionShortBreak] = frozen.shortBreakMinutes
+            prefs[Keys.sessionLongBreak] = frozen.longBreakMinutes
+            prefs[Keys.sessionBlocks] = frozen.focusBlocksPerSet
+            prefs[Keys.sessionSets] = frozen.sets
+        }
+    }
+
+    suspend fun setPairing(pairing: Pairing) {
+        dataStore.edit { prefs ->
+            prefs[Keys.pairToken] = pairing.token.trim()
+            prefs[Keys.pairHost] = pairing.host.trim()
+            prefs[Keys.pairPort] = pairing.port
+        }
+    }
+
+    /** Remembers where the PC answered, without touching the token. */
+    suspend fun setPairedAddress(host: String, port: Int) {
+        dataStore.edit { prefs ->
+            prefs[Keys.pairHost] = host.trim()
+            prefs[Keys.pairPort] = port
+        }
+    }
+
+    suspend fun clearPairing() {
+        dataStore.edit { prefs ->
+            prefs.remove(Keys.pairToken)
+            prefs.remove(Keys.pairHost)
+            prefs.remove(Keys.pairPort)
+        }
+    }
+
     suspend fun clearSession() {
         dataStore.edit { prefs ->
             prefs.remove(Keys.startWall)
@@ -117,6 +185,12 @@ class FocusStore(context: Context) {
             sets = this[Keys.sets] ?: defaults.sets,
         ).sanitized()
     }
+
+    private fun Preferences.readPairing(): Pairing = Pairing(
+        token = this[Keys.pairToken].orEmpty(),
+        host = this[Keys.pairHost].orEmpty(),
+        port = this[Keys.pairPort] ?: 0,
+    )
 
     private fun Preferences.readSession(): ActiveSession? {
         val wall = this[Keys.startWall] ?: return null

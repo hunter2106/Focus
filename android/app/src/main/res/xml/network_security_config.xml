@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Permits plain HTTP, which this app needs and which is a real limitation
+  rather than an oversight.
+
+  The session API runs on the PC on the same wifi, over plain HTTP with a
+  token in a header. Android blocks cleartext by default at this target sdk,
+  and a network security config cannot be narrowed to private address ranges:
+  it matches domains, and the PC's address is whatever DHCP gave it today.
+  Listing a fixed address would break the moment the router handed out a
+  different one.
+
+  What is actually at risk: someone able to watch traffic on your wifi could
+  capture the token and start a focus session on your behalf. They could not
+  end one, because the API has no way to end a session, which needs root on
+  the PC. Signing each request, or serving the API over TLS with a
+  certificate exchanged during pairing, would both be better and neither is
+  done yet.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
