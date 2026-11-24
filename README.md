@@ -191,6 +191,38 @@ token travels in a header, so anyone watching your wifi could capture it and
 start sessions. They could not end one, because the API has no way to. Signing
 each request would be better and is not done.
 
+#### The phone's half
+
+A PC tab pairs with the machine and agrees on one session. The phone is the
+side that asks, because only the PC can be reached over the network: it reads
+the PC's session and either adopts it or offers its own.
+
+Nothing polls, and adopting or offering is always a button. A session
+appearing on your phone unannounced is the kind of surprise that gets an app
+uninstalled.
+
+`core/Sync.kt` holds every decision as a pure function, so the awkward cases
+are tested rather than discovered on a train: a PC mid break, a session that
+has finished but not been cleared, both devices running different sessions,
+and a PC that cannot be reached. The last of those is not a conflict and not a
+reason to change anything, since a phone with no wifi still enforces its own
+session.
+
+Two things about Android 17 were established on the device rather than
+assumed. `ACCESS_LOCAL_NETWORK` exists in API 37 and `dumpsys` reports
+`prot=dangerous`, so it needs a runtime grant; without it the phone enforces
+its own sessions exactly as before and simply cannot see the PC's. And both
+`NsdManager` resolve paths exist, so discovery uses
+`registerServiceInfoCallback` where available and the deprecated
+`resolveService` below API 34.
+
+A push ends by adopting what the PC returns, which is not politeness. The PC
+stamps a session with its own clock when it accepts one, so a phone keeping
+its own start time would be in conflict with the session it had just created.
+That is also why sessions are compared for equality with no tolerance: the
+start time travels as a number and is stored verbatim, so two devices sharing
+a session hold identical values however far apart their clocks are.
+
 ### Installing it
 
 The package is copied to `/opt/focus` rather than run from this checkout, and
@@ -322,7 +354,7 @@ clone builds without touching any shell profile:
 
 ```
 cd android
-./gw :app:testDebugUnitTest     # 39 unit tests
+./gw :app:testDebugUnitTest     # 99 unit tests
 ./gw :app:assembleDebug         # app/build/outputs/apk/debug/app-debug.apk
 ./gw :app:lintDebug
 ```
@@ -349,7 +381,7 @@ Two things worth remembering about this combination:
 ### The phone
 
 `core/` is pure Kotlin with no Android imports, so it is tested on the JVM with
-no device and no emulator. 39 tests cover the plan shape, phase boundaries,
+no device and no emulator. 99 tests cover the plan shape, phase boundaries,
 clock tampering, settings clamping, the lockout case, time formatting, what the
 block screen should do before anything has loaded, and how the timer screen
 sizes itself.

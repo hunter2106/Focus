@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
 private enum class Tab(val labelRes: Int, val iconRes: Int) {
     TIMER(R.string.tab_timer, R.drawable.ic_timer),
     APPS(R.string.tab_apps, R.drawable.ic_apps),
+    PC(R.string.tab_pc, R.drawable.ic_pc),
     SETUP(R.string.tab_setup, R.drawable.ic_setup),
 }
 
@@ -79,6 +80,7 @@ private fun FocusApp() {
             when (tab) {
                 Tab.TIMER -> TimerScreen()
                 Tab.APPS -> BlockedAppsScreen()
+                Tab.PC -> PcScreen()
                 Tab.SETUP -> SetupScreen()
             }
         }
