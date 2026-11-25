@@ -223,6 +223,57 @@ scored as not working. That is a real limit of measuring attention through a
 keyboard rather than something to be tuned away, and ten seconds is the
 forgiving end of the range it is meant to sit in.
 
+### The day's tasks, and how its hours divide
+
+A day is a list of tasks in priority order and one number: how long you mean
+to work in total. Every per task figure is derived from those two things.
+
+Six hours over three tasks is three, two and one. The general rule is a
+straight descent, so with `n` tasks the first gets `n` shares, the second
+`n - 1`, down to one share for the last, out of `n(n + 1) / 2`:
+
+| tasks | six hours split as |
+| --- | --- |
+| 1 | 6 |
+| 2 | 4, 2 |
+| 3 | 3, 2, 1 |
+| 4 | 2.4, 1.8, 1.2, 0.6 |
+
+A straight descent rather than anything cleverer because it is the only split
+that can be explained in a sentence to the person it is rationing, and a split
+nobody can predict is a split nobody will trust.
+
+**Nothing stores "task two gets two hours."** Storing it would let the total
+and the parts disagree with nothing able to notice, since both would be
+internally consistent. The allocations are a method, not a field, so changing
+the total or reordering the list moves every figure with it. There is only one
+number written down, and that is what makes a day whose bars contradict its
+own total impossible to represent rather than merely unlikely.
+
+The parts add up exactly, by largest remainder rather than rounding. Rounding
+would give the same answer today: that was checked over all 5586 legal
+combinations rather than assumed, and the two agree everywhere. Largest
+remainder is kept because it is exact by construction, so it survives a change
+to the units or to the task limit, which the coincidence would not.
+
+Every task's sites are allowed for the whole day, not just the one you are
+meant to be on. Letting the app decide when you switch would make it wrong at
+some point, and the first time it was wrong you would turn the whole thing
+off. The allocations apply the pressure; the allowlist only keeps the
+distractions out.
+
+Time is attributed to the first task in priority order whose sites match the
+page in front of you, which is also how overlaps are settled: a task holding
+one Claude conversation keeps its own credit even when a lower priority task
+claims all of `claude.ai`. A page that is nobody's task earns nothing, and the
+browser's own pages, `about:blank` included, earn nothing either. They have to
+stay open or the browser breaks, and they are not three hours of study.
+
+**Not wired up yet.** This is the model and its arithmetic, with tests. The
+stored session still carries a single task, so nothing reads a `Day` yet: the
+per task bars, the tab reporting that would attribute time to a task, and the
+phone's half are the commits after this one.
+
 ### In the app drawer
 
 One entry, `Focus`, with the floating timer on its right click menu rather
@@ -561,7 +612,7 @@ sizes itself.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 623 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 679 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked
