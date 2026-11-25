@@ -293,11 +293,47 @@ did that badly you would lose your allowlist.
 `focusctl tasks` prints the split, and starting a session builds its allowlist
 from the union of every task.
 
-**What is not built yet.** How much of each task you have actually done is not
-recorded: the tracker counts one figure per session, not one per task. That
-needs the browser to say which tab is in front of you, which needs the
-extension's `tabs` permission, and it is the next commit. The per task bars on
-the timer and in the window come after it, and the phone's half after that.
+#### Where the per task time comes from
+
+Nothing on this desktop can tell you which tab is in front of you except the
+browser. That was checked rather than assumed, and both cheaper paths are
+closed on purpose:
+
+| asked | answer |
+| --- | --- |
+| `org.gnome.Mutter.IdleMonitor` | works, but only says *whether* you are there |
+| `org.gnome.Shell.Introspect.GetWindows` | `AccessDenied`, not allowed to ordinary apps |
+| XScreenSaver idle | sees XWayland clients only, so reads zero in native apps |
+
+So the browser publishes it. The extension reports the active tab to the
+daemon, the daemon writes it to `/run/focus/active.json`, and the floating
+timer reads that file alongside your task list. On tmpfs, because what is on
+screen now has no meaning after a reboot and should not survive one.
+
+A published tab is believed for fifteen seconds. Past that it reads as
+unknown rather than as still being on that page, so a browser that was closed
+stops attribution instead of quietly crediting the last thing it saw for the
+rest of the afternoon.
+
+There are four ways to end up not knowing which task a second belongs to: no
+tasks configured, nothing published, a reading too old to believe, and a page
+on nobody's list. All four give the same answer, and it is not a guess. The
+time still counts as worked, because you were at the desk, and it is recorded
+as **worked, task unknown**. Guessing a task there is the one failure that
+would make every bar untrustworthy.
+
+Per task figures can never add up to more than the time worked, and that is
+structural rather than checked: the only way to add task time is the same call
+that adds to the total, so no sequence of operations can write down a record
+where the parts exceed the whole. A stored row that claims otherwise is
+dropped to unattributed rather than scaled, because there is no honest way to
+tell which of the two numbers is the wrong one.
+
+**What is not built yet.** The publisher. The daemon has no endpoint for the
+extension to report to, and the extension has neither the `tabs` permission
+nor the code to report, so in practice every second is recorded as worked with
+no task. The arithmetic, the staleness rule and the storage are done and
+tested. After that, the bars.
 
 ### In the app drawer
 
@@ -637,7 +673,7 @@ sizes itself.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 704 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 733 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked

@@ -55,7 +55,13 @@ from .core.geometry import Drag, Rect, clamp_to_monitors  # noqa: E402
 from .single import OVERLAY_INSTANCE, claim  # noqa: E402
 from .daemon import now_boot_ms, now_wall_ms  # noqa: E402
 from .store import SessionStore  # noqa: E402
-from .tracking import ActivityStore, Tracker, read_only_live  # noqa: E402
+from .tracking import (  # noqa: E402
+    ActiveStore,
+    ActivityStore,
+    DayCache,
+    Tracker,
+    read_only_live,
+)
 
 # Sets WM_CLASS, which is what everything else on the desktop uses to name a
 # window. Without it the class is taken from the script and reads overlay.py.
@@ -176,6 +182,11 @@ class Overlay(Gtk.Window):
         # before any window exists, and because it is already ticking anyway.
         # The main window and focusctl read the file it keeps.
         self.tracker = tracker if tracker is not None else Tracker()
+        # Both are read only. The timer is the single writer of your hours,
+        # and these are the two inputs that say which task a second belongs
+        # to: the list you configured, and the page the browser published.
+        self.days = DayCache()
+        self.active = ActiveStore()
         self._badge_state = ""
         self._shown = False
         self._accent_class = ""
@@ -563,6 +574,8 @@ class Overlay(Gtk.Window):
         live = self.tracker.sample(
             session, wall_ms, boot_ms,
             task=stored.allowlist.task if stored else "",
+            day=self.days.get(),
+            active=self.active.load(),
         )
         self.apply(state)
         self.apply_badge(studied_badge(live))

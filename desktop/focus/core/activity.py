@@ -135,20 +135,72 @@ class Record:
     worked_ms: int = 0
     watched_ms: int = 0
 
-    def plus(self, worked_ms: int, watched_ms: int) -> "Record":
-        return replace(
+    #: Worked milliseconds split by which of the day's tasks was in front of
+    #: you, as sorted pairs rather than a mapping so the value stays hashable
+    #: and encodes the same way every time.
+    #:
+    #: A tuple of pairs rather than a dict is not fussiness. A dict here would
+    #: make the record unhashable, and would let two records that mean the
+    #: same thing encode to different bytes depending on insertion order,
+    #: which is the sort of difference that shows up as a spurious diff months
+    #: later and takes an afternoon to explain.
+    by_task: tuple[tuple[str, int], ...] = ()
+
+    @property
+    def task_times(self) -> dict[str, int]:
+        """The per task figures as a mapping, for the progress bars to read."""
+        return {name: ms for name, ms in self.by_task}
+
+    @property
+    def attributed_ms(self) -> int:
+        return sum(ms for _, ms in self.by_task)
+
+    @property
+    def unattributed_ms(self) -> int:
+        """
+        Worked time that belonged to no task.
+
+        Never negative, and that is structural rather than clamped: the only
+        way to add task time is the same call that adds worked time, so task
+        time cannot outgrow the total it is part of. See plus().
+        """
+        return max(0, self.worked_ms - self.attributed_ms)
+
+    def plus(self, worked_ms: int, watched_ms: int, task: str = "") -> "Record":
+        """
+        Add a span, optionally crediting it to one of the day's tasks.
+
+        The task share is added in the same call as the total on purpose. Two
+        separate methods would allow a record whose per task figures add up to
+        more than the time worked, and nothing downstream could detect it
+        because each number would be plausible on its own. With one call there
+        is no sequence of operations that can write that record down.
+        """
+        worked = max(0, worked_ms)
+        updated = replace(
             self,
-            worked_ms=self.worked_ms + max(0, worked_ms),
+            worked_ms=self.worked_ms + worked,
             watched_ms=self.watched_ms + max(0, watched_ms),
         )
+        if not task or worked <= 0:
+            return updated
+
+        times = dict(self.by_task)
+        times[task] = times.get(task, 0) + worked
+        return replace(updated, by_task=tuple(sorted(times.items())))
 
     def to_dict(self) -> dict:
-        return {
+        encoded = {
             "start_wall_ms": int(self.start_wall_ms),
             "task": self.task,
             "worked_ms": int(self.worked_ms),
             "watched_ms": int(self.watched_ms),
         }
+        # Left out entirely when empty, so a file written before tasks existed
+        # and one written now with nothing attributed are the same bytes.
+        if self.by_task:
+            encoded["by_task"] = {name: int(ms) for name, ms in self.by_task}
+        return encoded
 
     @staticmethod
     def from_dict(raw: Mapping) -> "Record":
@@ -157,7 +209,40 @@ class Record:
             task=str(raw.get("task", "")),
             worked_ms=max(0, int(raw.get("worked_ms", 0))),
             watched_ms=max(0, int(raw.get("watched_ms", 0))),
+            by_task=_decode_by_task(raw.get("by_task"), max(0, int(raw.get("worked_ms", 0)))),
         )
+
+
+def _decode_by_task(raw: Any, worked_ms: int) -> tuple[tuple[str, int], ...]:
+    """
+    Per task figures from a stored row, dropping anything that cannot be true.
+
+    A row claiming more task time than time worked is refused rather than
+    scaled, because there is no honest way to guess which of the two numbers
+    is the wrong one. It is kept as unattributed time instead, which reads as
+    "worked, task unknown" rather than as a confident lie.
+
+    No version bump guards this. The key is absent in every file written
+    before it existed and optional in every file written since, so an old
+    reader ignores it and a new reader defaults it, which is what a version
+    bump would have bought at the cost of refusing to read your history.
+    """
+    if not isinstance(raw, Mapping):
+        return ()
+    found: dict[str, int] = {}
+    for name, value in raw.items():
+        text = str(name).strip()
+        if not text:
+            continue
+        try:
+            ms = int(value)
+        except (TypeError, ValueError):
+            continue
+        if ms > 0:
+            found[text] = ms
+    if sum(found.values()) > worked_ms:
+        return ()
+    return tuple(sorted(found.items()))
 
 
 VERSION = 1
@@ -205,6 +290,25 @@ def record_for(records: Iterable[Record], start_wall_ms: int) -> Record | None:
         if record.start_wall_ms == start_wall_ms:
             return record
     return None
+
+
+def worked_by_task_since(
+    records: Iterable[Record], since_wall_ms: int
+) -> dict[str, int]:
+    """
+    Today's worked milliseconds per task name, across every session in it.
+
+    Summed over sessions rather than read off one, because the day is worked
+    in several sittings and a bar that reset at each one would measure the
+    sitting rather than the day.
+    """
+    totals: dict[str, int] = {}
+    for record in records:
+        if record.start_wall_ms < since_wall_ms:
+            continue
+        for name, ms in record.by_task:
+            totals[name] = totals.get(name, 0) + ms
+    return totals
 
 
 def worked_since(records: Iterable[Record], since_wall_ms: int) -> int:
@@ -284,6 +388,15 @@ class Live:
     studied: "Studied | None"
     worked_today_ms: int
     note: str = ""
+
+    #: Today's worked time per task name, across every session of the day.
+    #: Sorted pairs for the same reason Record.by_task is: one encoding, and
+    #: a value that can be compared.
+    today_by_task: tuple[tuple[str, int], ...] = ()
+
+    @property
+    def task_times(self) -> dict[str, int]:
+        return {name: ms for name, ms in self.today_by_task}
 
 
 def studied_for(
