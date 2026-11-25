@@ -44,7 +44,7 @@ from .core.activity import (
     worked_since,
 )
 from .core.plan import Session, elapsed_ms
-from .core.tasks import Day, day_from_config
+from .core.tasks import Chosen, Day, chosen_task, day_from_config
 from .idle import IdleUnavailable
 from .store import write_atomically
 
@@ -154,6 +154,39 @@ def load_day(path: pathlib.Path | str | None = None) -> Day:
         return Day()
 
 
+def choice_path() -> pathlib.Path:
+    """Where the task you picked is remembered, beside your hours."""
+    return state_dir() / "current.json"
+
+
+class ChoiceStore:
+    """
+    The task you said you are on.
+
+    Writable by anything running as you, which is the point: the command line
+    sets it and the timer reads it. It is a single small value rather than a
+    counter, so two writers cannot corrupt a total the way they could with the
+    hours, and the last write simply wins.
+    """
+
+    def __init__(self, path: pathlib.Path | str | None = None):
+        self.path = pathlib.Path(path) if path is not None else choice_path()
+
+    def load(self) -> Chosen | None:
+        try:
+            return Chosen.from_dict(json.loads(self.path.read_text()))
+        except (FileNotFoundError, json.JSONDecodeError, OSError, UnicodeDecodeError):
+            return None
+
+    def save(self, chosen: Chosen) -> None:
+        write_atomically(
+            self.path, json.dumps(chosen.to_dict(), indent=2, sort_keys=True) + "\n", 0o600
+        )
+
+    def clear(self) -> None:
+        self.path.unlink(missing_ok=True)
+
+
 class DayCache:
     """
     The day's tasks, re-read only when the file actually changes.
@@ -250,6 +283,7 @@ class Tracker:
         task: str = "",
         day: Day | None = None,
         active: ActiveTab | None = None,
+        chosen: Chosen | None = None,
     ) -> Live:
         """
         One reading. Call it about once a second from whatever is already
@@ -300,13 +334,14 @@ class Tracker:
             record = replace(record, task=task)
             self._dirty = True
 
+        credited_to = self._credited_to(day, active, chosen, now_wall_ms)
         if current is not None and self._previous is not None and snapshot.kind.is_focus:
             # A span is attributed to the phase it ends in. At one sample a
             # second that misplaces at most a second either side of a phase
             # change, which is smaller than the thing being measured.
             worked, watched = credit_ms(self._previous, current, self.threshold_ms)
             if watched:
-                record = record.plus(worked, watched, task=self._credited_to(day, active, now_wall_ms))
+                record = record.plus(worked, watched, task=credited_to)
                 self._dirty = True
 
         self.records[key] = record
@@ -325,26 +360,42 @@ class Tracker:
             worked_today_ms=today[0],
             note=self._note,
             today_by_task=today[1],
+            chosen=credited_to,
         )
 
     def _credited_to(
-        self, day: Day | None, active: ActiveTab | None, now_wall_ms: int
+        self,
+        day: Day | None,
+        active: ActiveTab | None,
+        chosen: Chosen | None,
+        now_wall_ms: int,
     ) -> str:
         """
         Which of the day's tasks this span counts towards, or nothing.
 
-        Four ways to get nothing, and they are all the same answer: no day
-        configured, no tab published, a tab too old to believe, or a page that
-        is on nobody's list. The time is still counted as worked, because you
-        were at the desk; it is simply not claimed by a task. Guessing a task
-        here would be the one failure that makes every bar untrustworthy.
+        A published browser tab wins while it is fresh, because it is direct
+        evidence of the page in front of you. Your own choice is the base,
+        used for everything a browser cannot see, which on Wayland is every
+        other application including the Claude desktop app.
+
+        A fresh tab that matches no task returns nothing rather than falling
+        back to the choice. The browser only publishes while it has focus, so
+        a fresh tab means you are looking at the browser, and if that page is
+        on nobody's list then whatever you chose earlier is not what you are
+        doing now.
+
+        The time is still counted as worked in every one of these cases,
+        because you were at the desk. It is simply not claimed by a task.
+        Guessing here would be the one failure that makes every bar
+        untrustworthy.
         """
-        if day is None or active is None or not day.tasks:
+        if day is None or not day.tasks:
             return ""
-        if not active.fresh(now_wall_ms):
-            return ""
-        found = day.task_for(active.url)
-        return found.name if found is not None else ""
+        if active is not None and active.fresh(now_wall_ms):
+            found = day.task_for(active.url)
+            return found.name if found is not None else ""
+        picked = chosen_task(day, chosen, day_start_wall_ms(now_wall_ms))
+        return picked.name if picked is not None else ""
 
     def _flush(self, now_wall_ms: int, force: bool = False) -> None:
         if not self._dirty:
@@ -387,6 +438,8 @@ def read_only_live(
     session: Session | None,
     now_wall_ms: int,
     now_boot_ms: int,
+    day: Day | None = None,
+    chosen: Chosen | None = None,
 ) -> Live:
     """
     The same answer as a Tracker, for a process that must not write.
@@ -397,10 +450,12 @@ def read_only_live(
     """
     records = store.load()
     worked_today, by_task = today_so_far(records, now_wall_ms)
+    picked = chosen_task(day, chosen, day_start_wall_ms(now_wall_ms)) if day else None
+    current = picked.name if picked is not None else ""
     if session is None:
         return Live(
             tracking=False, working=False, studied=None,
-            worked_today_ms=worked_today, today_by_task=by_task,
+            worked_today_ms=worked_today, today_by_task=by_task, chosen=current,
         )
     record = record_for(records, int(session.start.wall_ms))
     return Live(
@@ -413,4 +468,5 @@ def read_only_live(
         ),
         worked_today_ms=worked_today,
         today_by_task=by_task,
+        chosen=current,
     )

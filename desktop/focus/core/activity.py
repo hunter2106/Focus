@@ -394,6 +394,11 @@ class Live:
     #: a value that can be compared.
     today_by_task: tuple[tuple[str, int], ...] = ()
 
+    #: The task time is being credited to right now, or empty. Carried here
+    #: so the bars can show where the next second is going rather than making
+    #: the window work it out again and risk disagreeing with the tracker.
+    chosen: str = ""
+
     @property
     def task_times(self) -> dict[str, int]:
         return {name: ms for name, ms in self.today_by_task}

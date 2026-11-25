@@ -209,6 +209,48 @@ class Day:
                 return task
         return None
 
+    def task_named(self, name: str) -> Task | None:
+        """The task with this name, or None. Names are the key everywhere."""
+        wanted = (name or "").strip()
+        if not wanted:
+            return None
+        for task in self.tasks:
+            if task.name == wanted:
+                return task
+        return None
+
+    def task_at(self, position: int) -> Task | None:
+        """
+        The task at a one based priority position, or None.
+
+        One based because the bars are numbered that way on screen and in
+        focusctl tasks, and a person typing "on 2" means the second bar. Zero
+        is refused rather than treated as the first, since a zero can only be
+        a mistake and silently accepting it would credit the wrong task.
+        """
+        try:
+            index = int(position)
+        except (TypeError, ValueError):
+            return None
+        if index < 1 or index > len(self.tasks):
+            return None
+        return self.tasks[index - 1]
+
+    def resolve(self, reference: str) -> Task | None:
+        """
+        A task from either a position or a name, as typed.
+
+        A reference that is all digits is a position; anything else is a name.
+        A task actually named "2" would be unreachable by name, which is worth
+        the ambiguity being resolved one way rather than left to a flag.
+        """
+        text = (reference or "").strip()
+        if not text:
+            return None
+        if text.isdigit():
+            return self.task_at(int(text))
+        return self.task_named(text)
+
     def allowlist(self, freeze: tuple[str, ...] = (), label: str = "") -> Allowlist:
         """
         Everything the browser may open today, as one value.
@@ -315,6 +357,59 @@ def day_from_config(raw: Any) -> Day:
         ),
         daily_minutes=minutes,
     ).sanitized()
+
+
+@dataclass(frozen=True)
+class Chosen:
+    """
+    The task you said you are on, and when you said it.
+
+    A manual choice rather than a detected one, because nothing on this
+    desktop can see inside a native Wayland application: not the window
+    title, not the active window, not a screenshot. That was tested rather
+    than assumed. So for anything that is not a browser tab, the only honest
+    source is you saying so.
+
+    The timestamp is kept so the choice can be expired at the day boundary. A
+    choice is a standing one and should survive a session ending, a break and
+    a walk to the kitchen, but yesterday's choice is not evidence about today
+    and silently crediting today's first hour to it would be the kind of quiet
+    wrong number that makes a tracker worth ignoring.
+    """
+
+    name: str
+    set_wall_ms: int
+
+    def to_dict(self) -> dict:
+        return {"name": self.name, "set_wall_ms": int(self.set_wall_ms)}
+
+    @staticmethod
+    def from_dict(raw: Any) -> "Chosen | None":
+        """Never raises. Anything unreadable is no choice at all."""
+        if not isinstance(raw, Mapping):
+            return None
+        name = str(raw.get("name") or "").strip()
+        if not name:
+            return None
+        try:
+            return Chosen(name=name, set_wall_ms=int(raw.get("set_wall_ms")))
+        except (TypeError, ValueError):
+            return None
+
+
+def chosen_task(
+    day: Day, chosen: Chosen | None, day_start_wall_ms: int
+) -> Task | None:
+    """
+    The task a manual choice points at, if it still counts.
+
+    Three ways it does not: no choice, a choice naming a task that is no
+    longer in the day, and a choice made before today began. All three mean
+    the same thing to a caller, which is that nothing has been chosen.
+    """
+    if chosen is None or chosen.set_wall_ms < day_start_wall_ms:
+        return None
+    return day.task_named(chosen.name)
 
 
 @dataclass(frozen=True)

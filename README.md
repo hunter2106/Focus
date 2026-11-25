@@ -356,11 +356,47 @@ could not tell them apart would make the honest state look like the broken
 one, which is the single most useful thing these bars can do while the
 publisher does not exist.
 
-**What is not built yet.** The publisher. The daemon has no endpoint for the
-extension to report to, and the extension has neither the `tabs` permission
-nor the code to report, so in practice the task bars stay at `not reported`
-and only the day bar moves. The arithmetic, the staleness rule, the storage
-and the bars are done and tested. The phone's half comes after the publisher.
+#### Saying which task you are on
+
+```bash
+focusctl on          # which tasks there are, and which one is current
+focusctl on 2        # by position, as numbered on screen
+focusctl on guide    # or by name
+focusctl on none     # stop claiming time for anything
+```
+
+This is the primary mechanism, not a fallback, and the reason is the table
+above plus one more row: the Claude desktop app runs with
+`--ozone-platform=wayland`, so it is a native Wayland client. X11 reports
+`_NET_ACTIVE_WINDOW` as `0x0` under Wayland and the only X11 client on the
+machine is this project's own timer. **Nothing can see inside another
+application**, so for anything that is not a browser tab, you saying so is the
+only honest source.
+
+A published browser tab wins while it is fresh, because it is direct evidence
+of the page in front of you and the browser only publishes while it has focus.
+Your choice is the base under that, covering every other application. A fresh
+tab that matches no task credits nothing, not even to your choice: you are
+demonstrably looking at the browser, and if that page is on no list then what
+you selected earlier is not what you are doing now.
+
+A choice survives a session ending, a break and a walk to the kitchen, but not
+the day boundary. Yesterday's choice is not evidence about today, and silently
+crediting this morning to it is the kind of quiet wrong number that makes a
+tracker worth ignoring. A choice naming a task you have since removed is
+ignored for the same reason.
+
+The current task's bar is drawn blue and says `now`, which beats both `done`
+and the suggestion. What is actually happening is more use than what was
+planned, and it is how you catch having left the selector on the wrong task.
+The choice is kept in `~/.local/state/focus/current.json`, mode 0600, beside
+your hours.
+
+**What is not built yet.** The browser half of attribution: the daemon has no
+endpoint for the extension to report to, and the extension has neither the
+`tabs` permission nor the code to report. Everything works without it through
+the selector above; what it adds is not having to touch the selector while you
+are in Chrome. After that, the phone.
 
 ### In the app drawer
 
@@ -700,11 +736,12 @@ sizes itself.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 749 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 779 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked
 python3 -m focus.cli tasks                   # the day's tasks and the hours each gets
+python3 -m focus.cli on 2                    # say which task you are on
 ```
 
 Almost all of it is pure and runs as values. The one exception is

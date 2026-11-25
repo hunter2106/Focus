@@ -464,6 +464,48 @@ class TheReadOnlyViewSeesTheSameFigures(AttributionCase):
         self.assertIn("1 h of 3 h", board.tasks[0].detail)
         self.assertNotIn("Nothing is reporting", board.note)
 
+    def test_read_only_live_resolves_the_chosen_task(self):
+        """
+        The main window marks the current task from this, so a view that did
+        not resolve it would leave the blue bar permanently absent while the
+        timer knew perfectly well which task was selected.
+        """
+        from focus.core.tasks import Chosen
+        from focus.tracking import read_only_live
+
+        now = self._written_day()
+        live = read_only_live(
+            self.store, self.session(), now + 60_000, now + 60_000,
+            day=self.day, chosen=Chosen(name="guide", set_wall_ms=now),
+        )
+        self.assertEqual(live.chosen, "guide")
+
+    def test_the_window_marks_the_current_task(self):
+        from focus.core.display import BAR_CURRENT, bars_for
+        from focus.core.tasks import Chosen
+        from focus.tracking import read_only_live
+
+        now = self._written_day()
+        live = read_only_live(
+            self.store, self.session(), now + 60_000, now + 60_000,
+            day=self.day, chosen=Chosen(name="guide", set_wall_ms=now),
+        )
+        board = bars_for(self.day, live)
+        marked = [r.label for r in board.tasks if r.state == BAR_CURRENT]
+        self.assertEqual(marked, ["guide"])
+
+    def test_a_stale_choice_is_not_marked_either(self):
+        from focus.core.tasks import Chosen
+        from focus.tracking import read_only_live
+
+        now = self._written_day()
+        live = read_only_live(
+            self.store, self.session(), now + 60_000, now + 60_000,
+            day=self.day,
+            chosen=Chosen(name="guide", set_wall_ms=now - 48 * 3_600_000),
+        )
+        self.assertEqual(live.chosen, "")
+
     def test_the_tracker_and_the_read_only_view_agree(self):
         from focus.tracking import read_only_live
 
@@ -473,3 +515,166 @@ class TheReadOnlyViewSeesTheSameFigures(AttributionCase):
         quiet = read_only_live(self.store, session, START + 31 * SECOND, START + 31 * SECOND)
         self.assertEqual(quiet.task_times, live.task_times)
         self.assertEqual(quiet.worked_today_ms, live.worked_today_ms)
+
+
+class SayingWhichTaskYouAreOn(AttributionCase):
+    """
+    The manual selector, which is the primary mechanism rather than a
+    fallback.
+
+    Nothing on this desktop can see inside a native Wayland application: the
+    window title, the active window and a screenshot were all tried and all
+    refused. The Claude desktop app is one of those applications, so for
+    anything that is not a browser tab the only honest source is you saying
+    so, and a guess would be worse than a gap.
+    """
+
+    def setUp(self):
+        super().setUp()
+        from focus.tracking import ChoiceStore
+
+        self.choices = ChoiceStore(self.root / "current.json")
+
+    def _chosen(self, name, when=START):
+        from focus.core.tasks import Chosen
+
+        return Chosen(name=name, set_wall_ms=when)
+
+    def _walk_with(self, chosen, tabs=lambda s: None, seconds=30):
+        tracker = self.tracker()
+        session = self.session()
+        live = None
+        for second in range(seconds + 1):
+            now = START + second * SECOND
+            self.keyboard.idle_ms = 0
+            url = tabs(second)
+            live = tracker.sample(
+                session, now, now, task="study", day=self.day,
+                active=ActiveTab(url=url, seen_wall_ms=now) if url else None,
+                chosen=chosen,
+            )
+        return live
+
+    def test_a_chosen_task_earns_the_time(self):
+        live = self._walk_with(self._chosen("prep"))
+        times, record = self.by_task(live)
+        self.assertEqual(times, {"prep": 30 * SECOND})
+        self.assertEqual(record.unattributed_ms, 0)
+        self.assertEqual(live.chosen, "prep")
+
+    def test_it_works_with_no_browser_at_all(self):
+        """
+        The whole point. No tab published, ever, and the time still lands on
+        the right task, which is what makes the Claude desktop app usable.
+        """
+        live = self._walk_with(self._chosen("guide"), tabs=lambda s: None)
+        times, _ = self.by_task(live)
+        self.assertEqual(times, {"guide": 30 * SECOND})
+
+    def test_a_fresh_tab_beats_the_choice(self):
+        """
+        Direct evidence of the page in front of you wins. The browser only
+        publishes while it has focus, so a fresh tab means you are looking at
+        it rather than at whatever you selected earlier.
+        """
+        live = self._walk_with(self._chosen("prep"), tabs=lambda s: GUIDE)
+        times, _ = self.by_task(live)
+        self.assertEqual(times, {"guide": 30 * SECOND})
+
+    def test_a_stale_tab_falls_back_to_the_choice(self):
+        tracker = self.tracker()
+        session = self.session()
+        live = None
+        for second in range(31):
+            now = START + second * SECOND
+            self.keyboard.idle_ms = 0
+            live = tracker.sample(
+                session, now, now, task="study", day=self.day,
+                active=ActiveTab(url=GUIDE, seen_wall_ms=now - ACTIVE_STALE_MS - SECOND),
+                chosen=self._chosen("prep"),
+            )
+        times, _ = self.by_task(live)
+        self.assertEqual(times, {"prep": 30 * SECOND})
+
+    def test_a_fresh_tab_on_nobodys_task_credits_nothing(self):
+        """
+        Not even the choice. You are demonstrably looking at the browser, and
+        the page is on no list, so what you selected earlier is not what you
+        are doing now.
+        """
+        live = self._walk_with(self._chosen("prep"), tabs=lambda s: ELSEWHERE)
+        times, record = self.by_task(live)
+        self.assertEqual(times, {})
+        self.assertEqual(record.worked_ms, 30 * SECOND)
+
+    def test_yesterdays_choice_is_not_evidence_about_today(self):
+        live = self._walk_with(self._chosen("prep", when=START - 48 * 3_600_000))
+        times, record = self.by_task(live)
+        self.assertEqual(times, {})
+        self.assertEqual(record.worked_ms, 30 * SECOND)
+
+    def test_a_choice_naming_a_task_no_longer_in_the_day_is_ignored(self):
+        live = self._walk_with(self._chosen("deleted task"))
+        times, _ = self.by_task(live)
+        self.assertEqual(times, {})
+
+    def test_switching_the_choice_splits_the_time(self):
+        tracker = self.tracker()
+        session = self.session()
+        live = None
+        for second in range(61):
+            now = START + second * SECOND
+            self.keyboard.idle_ms = 0
+            live = tracker.sample(
+                session, now, now, task="study", day=self.day,
+                chosen=self._chosen("prep" if second <= 20 else "guide"),
+            )
+        times, record = self.by_task(live)
+        self.assertEqual(times["prep"], 20 * SECOND)
+        self.assertEqual(times["guide"], 40 * SECOND)
+        self.assertEqual(sum(times.values()), record.worked_ms)
+
+
+class RememberingTheChoice(unittest.TestCase):
+    def setUp(self):
+        from focus.tracking import ChoiceStore
+
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.path = pathlib.Path(self.directory.name) / "current.json"
+        self.store = ChoiceStore(self.path)
+
+    def test_a_round_trip(self):
+        from focus.core.tasks import Chosen
+
+        self.store.save(Chosen(name="prep", set_wall_ms=START))
+        self.assertEqual(self.store.load(), Chosen(name="prep", set_wall_ms=START))
+
+    def test_nothing_chosen_yet(self):
+        self.assertIsNone(self.store.load())
+
+    def test_clearing_it(self):
+        from focus.core.tasks import Chosen
+
+        self.store.save(Chosen(name="prep", set_wall_ms=START))
+        self.store.clear()
+        self.assertIsNone(self.store.load())
+
+    def test_clearing_what_is_not_there_is_not_an_error(self):
+        self.store.clear()
+        self.assertIsNone(self.store.load())
+
+    def test_everything_unreadable_is_no_choice(self):
+        for raw in ("{not json", "[]", "null", '"prep"',
+                    json.dumps({"name": ""}),
+                    json.dumps({"name": "prep"}),
+                    json.dumps({"name": "prep", "set_wall_ms": "now"}),
+                    json.dumps({"set_wall_ms": START})):
+            self.path.write_text(raw)
+            self.assertIsNone(self.store.load(), raw)
+
+    def test_it_is_written_for_your_eyes_only(self):
+        from focus.core.tasks import Chosen
+
+        self.store.save(Chosen(name="prep", set_wall_ms=START))
+        self.assertEqual(oct(self.path.stat().st_mode & 0o777), "0o600")

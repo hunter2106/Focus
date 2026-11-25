@@ -150,6 +150,7 @@ def studied_badge(live: Live) -> Badge:
 # files with the rest of the CSS.
 BAR_DAY = "day"
 BAR_DONE = "done"
+BAR_CURRENT = "current"
 BAR_NEXT = "next"
 BAR_OPEN = "open"
 BAR_UNKNOWN = "unknown"
@@ -224,10 +225,22 @@ def bars_for(day: Day, live: Live) -> BarBoard:
 
     bars = []
     for row in rows:
-        if attributed <= 0 and worked_today > 0:
-            # Worked, but nothing said on what. Drawn as unknown rather than
+        if row.name == live.chosen:
+            # Where the next second is going. It beats both "done" and the
+            # suggestion, because what is actually happening is more use than
+            # what was planned, and seeing it is how you catch having left the
+            # choice on the wrong task.
+            state = BAR_CURRENT
+            detail = f"{format_worked(row.worked_ms)} of {format_worked(row.allocated_ms)}, now"
+        elif not live.chosen and attributed <= 0 and worked_today > 0:
+            # Worked, and nothing says on what. Drawn as unknown rather than
             # as nothing done, because the first is a setup problem and the
             # second would be an accusation.
+            #
+            # Only when nothing is selected. A task picked a minute ago has
+            # earned nothing yet and that is an honest zero, not an unknown:
+            # drawing it washed out told you the app had not noticed your
+            # choice, which was the opposite of true.
             state = BAR_UNKNOWN
             detail = f"of {format_worked(row.allocated_ms)}, not reported"
         elif row.done:
@@ -241,10 +254,14 @@ def bars_for(day: Day, live: Live) -> BarBoard:
         )
 
     note = ""
-    if attributed <= 0 and worked_today > 0:
+    if not live.chosen and attributed <= 0 and worked_today > 0:
         note = (
-            "Nothing is reporting which tab you are on, so the task bars stay "
-            "empty. The day bar above is real."
+            "No task is selected, so the time is counted but not claimed. "
+            "Pick one with focusctl on 1."
+        )
+    elif attributed <= 0 and worked_today > 0:
+        note = (
+            "Nothing claimed any time yet. The day bar above is real."
         )
     elif worked_today > attributed and attributed > 0:
         note = f"{format_worked(worked_today - attributed)} worked on nothing recognised."

@@ -378,12 +378,13 @@ class TheProgressBars(unittest.TestCase):
             daily_minutes=360,
         )
 
-    def _live(self, worked_today_ms, by_task=()):
+    def _live(self, worked_today_ms, by_task=(), chosen=""):
         from focus.core.activity import Live
 
         return Live(
             tracking=True, working=True, studied=None,
             worked_today_ms=worked_today_ms, today_by_task=tuple(sorted(by_task)),
+            chosen=chosen,
         )
 
     def test_a_fresh_day_shows_real_bars_at_zero(self):
@@ -403,14 +404,68 @@ class TheProgressBars(unittest.TestCase):
         self.assertIn("45 min", board.day.detail)
         self.assertTrue(all(r.state == BAR_UNKNOWN for r in board.tasks))
 
-    def test_empty_task_bars_say_why_rather_than_showing_a_bare_zero(self):
+    def test_empty_task_bars_say_why_and_what_to_do(self):
+        """
+        With nothing selected the note has to be actionable, because this is
+        the state a new user is in and a bare zero would read as a bug.
+        """
         from focus.core.display import bars_for
 
         board = bars_for(self.day, self._live(45 * 60_000))
-        self.assertIn("Nothing is reporting", board.note)
-        self.assertIn("day bar above is real", board.note)
+        self.assertIn("No task is selected", board.note)
+        self.assertIn("focusctl on 1", board.note)
         for row in board.tasks:
             self.assertIn("not reported", row.detail)
+
+    def test_a_chosen_task_that_has_earned_nothing_yet_reads_differently(self):
+        """
+        Selected but still at zero is a different state from nothing selected,
+        and telling someone who has just chosen a task to choose a task would
+        read as the app not having noticed.
+        """
+        from focus.core.display import BAR_CURRENT, bars_for
+
+        board = bars_for(self.day, self._live(45 * 60_000, chosen="guide"))
+        self.assertNotIn("No task is selected", board.note)
+        self.assertIn("Nothing claimed any time yet", board.note)
+        self.assertEqual(
+            [r.state for r in board.tasks if r.label == "guide"], [BAR_CURRENT]
+        )
+        # And the others are honest zeros rather than unknowns. The selector
+        # is working, so nothing here is unreported: drawing them washed out
+        # would say the app had not noticed the choice.
+        from focus.core.display import BAR_UNKNOWN
+
+        others = [r.state for r in board.tasks if r.label != "guide"]
+        self.assertNotIn(BAR_UNKNOWN, others)
+        for row in board.tasks:
+            self.assertNotIn("not reported", row.detail)
+
+    def test_the_current_task_is_marked_and_says_now(self):
+        from focus.core.display import BAR_CURRENT, bars_for
+
+        board = bars_for(self.day, self._live(
+            110 * 60_000, (("prep", 60 * 60_000), ("guide", 40 * 60_000)), chosen="guide"))
+        marked = [r for r in board.tasks if r.state == BAR_CURRENT]
+        self.assertEqual([r.label for r in marked], ["guide"])
+        self.assertIn("now", marked[0].detail)
+
+    def test_the_current_task_beats_both_done_and_the_suggestion(self):
+        """
+        What is actually happening is more use than what was planned. Seeing
+        it is how you catch having left the selector on the wrong task.
+        """
+        from focus.core.display import BAR_CURRENT, bars_for
+
+        board = bars_for(self.day, self._live(
+            200 * 60_000, (("prep", 180 * 60_000),), chosen="prep"))
+        self.assertEqual(board.tasks[0].state, BAR_CURRENT)
+
+    def test_only_one_task_is_ever_current(self):
+        from focus.core.display import BAR_CURRENT, bars_for
+
+        board = bars_for(self.day, self._live(60_000, chosen="prep"))
+        self.assertEqual(len([r for r in board.tasks if r.state == BAR_CURRENT]), 1)
 
     def test_with_attribution_the_bars_fill(self):
         from focus.core.display import BAR_OPEN, bars_for

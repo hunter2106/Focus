@@ -60,6 +60,7 @@ from .store import SessionStore  # noqa: E402
 from .tracking import (  # noqa: E402
     ActiveStore,
     ActivityStore,
+    ChoiceStore,
     DayCache,
     Tracker,
     read_only_live,
@@ -202,6 +203,7 @@ class Overlay(Gtk.Window):
         # to: the list you configured, and the page the browser published.
         self.days = DayCache()
         self.active = ActiveStore()
+        self.choices = ChoiceStore()
         self._badge_state = ""
         self._shown = False
         self._accent_class = ""
@@ -612,6 +614,7 @@ class Overlay(Gtk.Window):
             task=stored.allowlist.task if stored else "",
             day=self.days.get(),
             active=self.active.load(),
+            chosen=self.choices.load(),
         )
         self.apply(state)
         board = bars_for(self.days.get(), live)
