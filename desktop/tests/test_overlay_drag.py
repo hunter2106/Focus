@@ -447,10 +447,17 @@ class OnlyOneProcessCountsTheTime(unittest.TestCase):
     def test_the_floating_timer_is_the_one_that_counts(self):
         self.assertIn("Tracker(", self._source("overlay.py"))
 
-    def test_the_main_window_only_reads(self):
-        source = self._source("gui.py")
-        self.assertIn("read_only_live", source)
-        self.assertNotIn("Tracker(", source)
+    def test_there_is_no_second_window_to_count_twice(self):
+        """
+        The strongest form of the single writer rule: the separate main window
+        used to read the hours and had to be checked for not writing them.
+        It is gone, so there is nothing left that could.
+        """
+        import pathlib
+
+        self.assertFalse(
+            (pathlib.Path(__file__).resolve().parent.parent / "focus" / "gui.py").exists()
+        )
 
     def test_focusctl_only_reads(self):
         source = self._source("cli.py")

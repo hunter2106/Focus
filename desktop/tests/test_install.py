@@ -286,10 +286,17 @@ class TheDesktopIntegration(unittest.TestCase):
         self.assertEqual(self.icon.stem, "focus")
         self.assertTrue(self.icon.is_file())
 
-    def test_the_right_click_action_opens_the_floating_timer(self):
+    def test_the_entry_opens_the_timer_itself(self):
+        """
+        There used to be a right click action for the floating timer, because
+        the entry opened a separate main window. The entry is the timer now,
+        so an action that opened it again would be the same window twice and
+        the second one would refuse to start.
+        """
         parser = self._parse(self.entry)
-        self.assertEqual(parser["Desktop Entry"]["Actions"], "timer;")
-        self.assertEqual(parser["Desktop Action timer"]["Exec"], "/opt/focus/bin/focus-overlay")
+        self.assertEqual(parser["Desktop Entry"]["Exec"], "/opt/focus/bin/focus")
+        self.assertNotIn("Actions", parser["Desktop Entry"])
+        self.assertNotIn("Desktop Action timer", parser)
 
     def test_the_window_class_is_declared_so_the_icon_sticks_to_the_window(self):
         parser = self._parse(self.entry)

@@ -113,7 +113,11 @@ WRAPPER
 }
 write_wrapper focus-daemon daemon
 write_wrapper focusctl cli
-write_wrapper focus gui
+# Both names run the one window. `focus` is what the drawer entry and a
+# person at a prompt reach for; `focus-overlay` is kept because the
+# autostart entry and muscle memory both use it, and an alias costs a
+# four line shell script.
+write_wrapper focus overlay
 write_wrapper focus-overlay overlay
 
 # shellcheck disable=SC2086
@@ -148,7 +152,7 @@ echo "installed:"
 echo "  daemon    $PREFIX/bin/focus-daemon"
 echo "  command   focusctl  (symlink in $LINK_DIR)"
 echo "  window    focus     (symlink in $LINK_DIR)"
-echo "  timer     focus-overlay  (symlink in $LINK_DIR)"
+echo "  same, alias focus-overlay  (symlink in $LINK_DIR)"
 echo "  unit      $UNIT_DIR/focus-daemon.service  (installed, not enabled)"
 echo "  config    $CONFIG"
 echo "  drawer    $APPS_DIR/focus.desktop"
@@ -161,7 +165,7 @@ if [ -n "$DESTDIR" ]; then
     exit 0
 fi
 echo
-echo "Focus is now in the app drawer. Right click its icon for the floating timer."
+echo "Focus is now in the app drawer. It opens the floating timer, which is the app."
 echo
 echo "If the daemon is not running yet:"
 echo "  sudo systemctl enable --now focus-daemon"

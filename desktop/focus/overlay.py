@@ -14,8 +14,8 @@ That also pins the toolkit. GTK4 removed window stacking entirely, so
 set_keep_above does not exist there, and this is GTK3.
 
 The window decides nothing. What to show is core/display.py, which is pure and
-tested, so the overlay and the main window cannot disagree about the time
-remaining because neither of them works it out.
+tested, so the window and focusctl cannot disagree about the time remaining
+because neither of them works it out.
 """
 
 from __future__ import annotations
@@ -265,7 +265,7 @@ class Overlay(Gtk.Window):
         # that may: two of them would credit the same second twice. It is this
         # one because it is single instanced by the lock claimed in main()
         # before any window exists, and because it is already ticking anyway.
-        # The main window and focusctl read the file it keeps.
+        # focusctl reads the file it keeps, and only reads it.
         self.tracker = tracker if tracker is not None else Tracker()
         # Both are read only. The timer is the single writer of your hours,
         # and these are the two inputs that say which task a second belongs
@@ -919,9 +919,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     # Claimed before any window is built. Every way of launching this, the
-    # main window's button, the drawer entry's right click action, the
-    # autostart file and the command line, ends up here, so one copy running
-    # is enforced in the one place they all pass through. Without it each
+    # drawer entry, the autostart file and the command line, ends up here, so
+    # one copy running is enforced in the one place they all pass through. Without it each
     # launch drew another always on top window and polled four times a second
     # alongside the last, which is a way to make a desktop unusable by
     # clicking one button repeatedly.

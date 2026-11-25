@@ -12,8 +12,8 @@ accessibility-based blockers.
 
 - `android/` is the phone app. Gradle commands run from there, not from the
   repository root.
-- `desktop/` is the PC half: a root owned daemon, a `focusctl` command, two
-  windows and an activity tracker. Python 3.10, no dependencies at all.
+- `desktop/` is the PC half: a root owned daemon, a `focusctl` command, one
+  window and an activity tracker. Python 3.10, no dependencies at all.
 - `extension/` is the browser half, a Chrome extension that enforces the site
   allowlist. Manifest V3, no dependencies, no build step.
 
@@ -106,16 +106,22 @@ Starting a session while one is already running is refused, rather than
 queued. Otherwise it would be a way to end a session early without sudo:
 replace it with a plan whose first phase is a break.
 
-### The windows
+### The window
 
-Two, and they are built differently on purpose.
+One. There were two, and the second one is gone: a separate main window
+showing the same countdown could disagree with the timer about it, and it was
+always the one you had not opened. `focus` and `focus-overlay` are now two
+names for the same program, because the autostart entry and a year of muscle
+memory both use the second one and an alias costs four lines of shell.
 
-`focus` is the main window: what is running, how long is left, and the two
-buttons that change it. An ordinary Wayland window, since nothing about it
-needs to be pinned anywhere.
+Shrunk it carries the countdown, play, stop, the cog, the phase bar, the day
+bar and one bar per task. The cog expands that same window to show how long
+you want to work for, the block length, and a preview of the plan you would
+get. Nothing fades in on hover any more: the play button is the only way to
+start a session, and a control you find by waving the pointer at it is not a
+control.
 
-`focus-overlay` is the floating timer, and it forces itself onto XWayland.
-Wayland deliberately gives applications no control over stacking, and the
+It forces itself onto XWayland. Wayland deliberately gives applications no control over stacking, and the
 protocol that would allow it, `wlr-layer-shell`, is a wlroots extension that
 Mutter does not implement. An X11 client under XWayland can still set
 `_NET_WM_STATE_ABOVE`, and Mutter honours it. That was checked on this machine
@@ -129,16 +135,16 @@ click to close it, and it remembers where you left it.
 That choice also pins the toolkit to GTK3: GTK4 removed window stacking
 entirely, so `set_keep_above` does not exist there.
 
-Neither window needs any privileges to show the timer. Both read
-`/etc/focus/session.json`, which is world readable, and work out the phase
-with the same pure code the daemon uses, so none of the three can disagree
-about how long is left. Starting and stopping go through `pkexec`, which keeps
-the password barrier the design depends on while moving it off the terminal.
+It needs no privileges to show the timer. It reads
+`/etc/focus/session.json`, which is world readable, and works out the phase
+with the same pure code the daemon uses, so the two cannot disagree about how
+long is left. Starting and stopping go through `pkexec`, which keeps the
+password barrier the design depends on while moving it off the terminal.
 
 ### Saying how long you have
 
-The main window asks how long you want to work for, as one click: 1 hr, 2 hrs,
-4 hrs, or a custom number of minutes. The shape of the session is worked out
+Behind the cog, the window asks how long you want to work for, as one click:
+1 hr, 2 hrs, 4 hrs, or a custom number of minutes. The shape of the session is worked out
 from that, because nobody thinks in blocks and sets. They think "I have two
 hours".
 
@@ -158,8 +164,8 @@ command line.
 
 A session says you worked for 55 minutes. That is a promise the plan makes,
 not a fact about you: the timer runs just as happily while you are in the
-kitchen. So the floating timer also tracks whether you were there, and the
-main window reports it.
+kitchen. So the floating timer also tracks whether you were there, and reports it on
+the same window.
 
 The rule is one sentence. You are working at an instant when your last key
 press or mouse movement was less than ten seconds ago. Everything else follows
@@ -202,10 +208,11 @@ Exactly one process may add the time up, or the same second would be counted
 twice, and nothing in the arithmetic could notice: both counters would be right
 about the spans they saw. That process is the floating timer, which is
 autostarted at login, already reads the session once a second, and is already
-single instanced by a lock it claims before it draws anything. The main window
-and `focusctl studied` only read the file it keeps. A test asserts that
-structurally, by reading the source of all four programs, so giving the main
-window a tracker of its own fails the build.
+single instanced by a lock it claims before it draws anything. `focusctl
+studied` only reads the file it keeps. A test asserts that structurally, by
+reading the source of each program, so giving anything else a tracker of its
+own fails the build. The separate main window that used to need watching for
+this is gone, which is the strongest form of the rule.
 
 The timer shows a filled dot while you are being counted and a hollow one once
 you are not, which makes the one thing that is easy to get wrong about this,
@@ -414,17 +421,24 @@ are in Chrome. After that, the phone.
 
 ### In the app drawer
 
-One entry, `Focus`, with the floating timer on its right click menu rather
-than as a second entry. The icon is a drawn timer ring, `focus.svg` in the
-hicolor theme, which renders from 16 pixels up.
+One entry, `Focus`, and it opens the timer, because the timer is the app. The
+icon is a drawn timer ring, `focus.svg` in the hicolor theme, which renders
+from 16 pixels up.
+
+A rough edge worth naming: the timer is also autostarted at login, so clicking
+the drawer entry while it is already running does nothing visible. The second
+launch sees the lock and exits quietly, which is right, but the honest fix is
+for it to raise the window that is already there, and that needs the lock to
+carry a message rather than just exist. Not built.
 
 It is coloured by what is happening: amber while focus runs, green during a break, neutral when idle. The whole card takes the hue, a tinted gradient, a coloured border and a soft glow of the same colour, with the digits brightest, so it reads from across the room rather than needing to be looked at. Tinting only the progress bar, which is what it did before, left a 3px line as the only difference between holding your apps and not.
 
-Hovering it reveals start, stop and settings. The row is always allocated
-and only its opacity and sensitivity change, because showing and hiding it
-would resize the window under the pointer, moving the thing you are reaching
-for. It is insensitive while invisible, so a click there starts a drag rather
-than pressing a button nobody can see.
+Play, stop and the cog sit under the clock, always visible and always usable.
+They used to fade in on hover, with their sensitivity tied to the pointer,
+which suited a window that was only a readout; it does not suit the only way
+to start a session, and tying sensitivity to the pointer meant they went dead
+the moment the mouse left the window. The row is still always allocated, so
+nothing resizes under your hand as you reach for it.
 
 Start and stop both go through `pkexec`, so both cost a password. That is the
 point rather than an inconvenience.
@@ -750,7 +764,7 @@ sizes itself.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 801 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 771 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked
