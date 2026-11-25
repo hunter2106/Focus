@@ -269,10 +269,35 @@ claims all of `claude.ai`. A page that is nobody's task earns nothing, and the
 browser's own pages, `about:blank` included, earn nothing either. They have to
 stay open or the browser breaks, and they are not three hours of study.
 
-**Not wired up yet.** This is the model and its arithmetic, with tests. The
-stored session still carries a single task, so nothing reads a `Day` yet: the
-per task bars, the tab reporting that would attribute time to a task, and the
-phone's half are the commits after this one.
+The file that holds this is the one you already keep, `~/.config/focus/
+allowlist.json`. It reads in either shape: the single task it has today, which
+is taken as a day of one task, or a `tasks` list, highest priority first.
+Both are accepted by the same reader rather than by a migration, because a
+migration would have to rewrite a file you edit by hand, and the first time it
+did that badly you would lose your allowlist.
+
+```json
+{
+  "daily_minutes": 360,
+  "tasks": [
+    {"name": "Fullstack interview prep",
+     "sites": {"urls": ["https://claude.ai/chat/<id>"], "domains": ["leetcode.com"]}},
+    {"name": "Javascript fullstack beginners guide",
+     "sites": {"urls": ["https://claude.ai/chat/<id>"], "domains": ["developer.mozilla.org"]}},
+    {"name": "Reference", "sites": {"domains": ["stackoverflow.com", "github.com"]}}
+  ],
+  "freeze": ["discord", "telegram-desktop", "slack", "vlc"]
+}
+```
+
+`focusctl tasks` prints the split, and starting a session builds its allowlist
+from the union of every task.
+
+**What is not built yet.** How much of each task you have actually done is not
+recorded: the tracker counts one figure per session, not one per task. That
+needs the browser to say which tab is in front of you, which needs the
+extension's `tabs` permission, and it is the next commit. The per task bars on
+the timer and in the window come after it, and the phone's half after that.
 
 ### In the app drawer
 
@@ -612,10 +637,11 @@ sizes itself.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 679 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 704 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked
+python3 -m focus.cli tasks                   # the day's tasks and the hours each gets
 ```
 
 Almost all of it is pure and runs as values. The one exception is

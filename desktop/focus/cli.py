@@ -23,6 +23,7 @@ from .core.holding import DEFAULT_HOLDER, is_system_holder
 from .core.plan import FocusSettings, Session, SessionStart
 from .core.state import StoredState
 from .core.target import plan_for_target, preset_label
+from .core.tasks import Day, day_from_config, weights_for
 from .daemon import now_boot_ms, now_wall_ms
 from .store import SessionStore, TokenStore
 
@@ -123,22 +124,50 @@ def _settings_from(args) -> FocusSettings:
     return base
 
 
-def _read_allowlist(args) -> Allowlist:
-    path = pathlib.Path(args.allowlist) if args.allowlist else user_allowlist_path()
+def _config_path(args) -> pathlib.Path:
+    return pathlib.Path(args.allowlist) if args.allowlist else user_allowlist_path()
+
+
+def _read_config(args) -> tuple[dict, pathlib.Path]:
+    """
+    The user's file as a plain mapping, and where it was looked for.
+
+    Read once and handed to both readers below. Reading it twice would let the
+    tasks and the freeze list come from different versions of the file if it
+    were edited in between, which is a small window and an absurd bug to
+    leave open for nothing.
+    """
+    path = _config_path(args)
     if not path.is_file():
-        print(f"No allowlist at {path}, so nothing will be unblocked.", file=sys.stderr)
-        return Allowlist(freeze=DEFAULT_BLOCKED)
+        return {}, path
     try:
-        allowlist = Allowlist.from_json(path.read_text())
+        raw = json.loads(path.read_text())
     except (json.JSONDecodeError, OSError) as error:
         print(f"Could not read {path}: {error}", file=sys.stderr)
-        return Allowlist(freeze=DEFAULT_BLOCKED)
-    if not allowlist.freeze:
-        allowlist = Allowlist(
-            task=allowlist.task, domains=allowlist.domains, urls=allowlist.urls,
-            freeze=DEFAULT_BLOCKED,
-        )
-    return allowlist
+        return {}, path
+    return (raw if isinstance(raw, dict) else {}), path
+
+
+def _read_day(args) -> Day:
+    raw, _ = _read_config(args)
+    return day_from_config(raw)
+
+
+def _read_allowlist(args) -> Allowlist:
+    """
+    What a session will allow, built from the day's tasks.
+
+    The union of every task rather than whichever one you are meant to be on.
+    The reason is in tasks.py: an allowlist that followed the schedule would
+    decide when you switch, would be wrong about it once, and would then be
+    turned off entirely.
+    """
+    raw, path = _read_config(args)
+    day = day_from_config(raw)
+    freeze = Allowlist.from_dict(raw).freeze or DEFAULT_BLOCKED
+    if not day.tasks:
+        print(f"No tasks in {path}, so nothing will be unblocked.", file=sys.stderr)
+    return day.allowlist(freeze=freeze)
 
 
 def cmd_start(args) -> int:
@@ -178,6 +207,43 @@ def cmd_start(args) -> int:
           f"{settings.focus_blocks_per_set} blocks x {settings.sets} sets")
     print(f"  blocking      {', '.join(allowlist.freeze) or 'nothing'}")
     print(f"  allowed sites {len(allowlist.domains)} domains, {len(allowlist.urls)} pages")
+    return 0
+
+
+def cmd_tasks(args) -> int:
+    """Show the day's tasks and the hours each one is meant to get."""
+    day = _read_day(args)
+    path = _config_path(args)
+    if not day.tasks:
+        print(f"no tasks     {path}")
+        print()
+        print("Add a tasks list to that file, highest priority first. The day's")
+        print("hours divide by priority on their own: with three tasks and six")
+        print("hours it is three, two and one.")
+        return 0
+
+    count = len(day.tasks)
+    print(f"file         {path}")
+    print(f"day          {format_span(day.total_ms)} over "
+          f"{count} task{'' if count == 1 else 's'}")
+    if count > 1:
+        # Meaningless for one task, which gets the whole day whatever the
+        # weights say, so the line is not printed rather than printed as "1".
+        print(f"split        {' : '.join(str(w) for w in weights_for(count))}")
+    print()
+    for index, (task, allocated) in enumerate(zip(day.tasks, day.allocations()), start=1):
+        print(f"  {index}. {task.name}")
+        print(f"       meant for {format_span(allocated)}")
+        if task.domains:
+            print(f"       sites     {', '.join(task.domains)}")
+        if task.urls:
+            for url in task.urls:
+                print(f"       page      {url}")
+        if not task.domains and not task.urls:
+            print("       sites     none, so nothing will be unblocked for it")
+    print()
+    print("The hours above are what the day is divided into. How much of each")
+    print("you have actually done is not recorded yet.")
     return 0
 
 
@@ -499,6 +565,7 @@ def main(argv: list[str] | None = None) -> int:
         ("stop", cmd_stop, "end the running session early (root)"),
         ("status", cmd_status, "show the session, the holder and what is in it"),
         ("studied", cmd_studied, "show how much of the focus time you were actually at the desk"),
+        ("tasks", cmd_tasks, "show the day's tasks and the hours each one gets"),
         ("plan", cmd_plan, "show what would be held, and what is refused and why"),
         ("hold", cmd_hold, "move blocked apps into the frozen holder (root)"),
         ("release", cmd_release, "thaw the holder (root)"),

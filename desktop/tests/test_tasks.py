@@ -20,6 +20,7 @@ from focus.core.tasks import (
     allocations_ms,
     behind,
     clamp_daily_minutes,
+    day_from_config,
     day_progress,
     progress_for,
     weights_for,
@@ -414,6 +415,78 @@ class WhichTaskToBeOnNow(unittest.TestCase):
 
     def test_no_tasks_at_all(self):
         self.assertIsNone(behind(()))
+
+
+class ReadingTheUsersOwnFile(unittest.TestCase):
+    """
+    The config file is hand written and already exists, so both shapes read.
+
+    The one that matters is the old one. Rakshit's file has a single task in
+    it right now, and a release that quietly stopped understanding it would
+    unblock nothing while looking like it was working.
+    """
+
+    LEGACY = {
+        "task": "DSA: segment trees and range queries",
+        "sites": {"domains": ["leetcode.com", "claude.ai"], "urls": []},
+        "freeze": ["discord", "slack"],
+    }
+
+    def test_the_old_single_task_shape_still_reads(self):
+        day = day_from_config(self.LEGACY)
+        self.assertEqual([t.name for t in day.tasks], ["DSA: segment trees and range queries"])
+        self.assertEqual(day.tasks[0].domains, ("leetcode.com", "claude.ai"))
+
+    def test_one_task_is_given_the_whole_day(self):
+        day = day_from_config(self.LEGACY)
+        self.assertEqual(day.allocations(), (day.total_ms,))
+
+    def test_the_old_shape_defaults_the_hours(self):
+        self.assertEqual(day_from_config(self.LEGACY).daily_minutes, DEFAULT_DAILY_MINUTES)
+
+    def test_a_stated_total_is_honoured_in_either_shape(self):
+        legacy = dict(self.LEGACY, daily_minutes=420)
+        self.assertEqual(day_from_config(legacy).daily_minutes, 420)
+
+    def test_sites_without_a_name_are_still_a_task(self):
+        day = day_from_config({"sites": {"domains": ["leetcode.com"]}})
+        self.assertEqual([t.name for t in day.tasks], ["Focus"])
+
+    def test_the_new_shape_reads_as_a_list(self):
+        day = day_from_config(
+            {
+                "daily_minutes": 360,
+                "tasks": [
+                    {"name": "prep", "sites": {"urls": ["https://claude.ai/chat/a"]}},
+                    {"name": "guide", "sites": {"urls": ["https://claude.ai/chat/b"]}},
+                    {"name": "third", "sites": {"domains": ["leetcode.com"]}},
+                ],
+            }
+        )
+        self.assertEqual([t.name for t in day.tasks], ["prep", "guide", "third"])
+        self.assertEqual(day.allocations(), (hours(3), hours(2), hours(1)))
+
+    def test_a_tasks_list_wins_over_a_stray_old_field(self):
+        day = day_from_config(
+            {"task": "ignored", "tasks": [{"name": "real"}], "daily_minutes": 360}
+        )
+        self.assertEqual([t.name for t in day.tasks], ["real"])
+
+    def test_an_empty_file_is_an_empty_day(self):
+        for raw in ({}, {"freeze": ["discord"]}, {"sites": {}}):
+            self.assertEqual(day_from_config(raw).tasks, ())
+
+    def test_junk_never_raises(self):
+        for raw in (None, 0, "", [], "nonsense", {"tasks": 5}):
+            self.assertEqual(day_from_config(raw).tasks, ())
+
+    def test_the_freeze_list_is_not_a_task(self):
+        """
+        Apps to freeze are not sites to study, and must never become a task
+        with hours of its own.
+        """
+        day = day_from_config({"freeze": ["discord", "slack", "vlc"]})
+        self.assertEqual(day.tasks, ())
 
 
 if __name__ == "__main__":

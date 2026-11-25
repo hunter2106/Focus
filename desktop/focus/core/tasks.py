@@ -278,6 +278,45 @@ class Day:
         ).sanitized()
 
 
+def day_from_config(raw: Any) -> Day:
+    """
+    A day from the file the user keeps, in either shape it may be in.
+
+    The shape that exists today is one task: a name, its sites, and the list
+    of apps to freeze. That file was written by hand and is the user's own, so
+    it keeps working and is read as a day of exactly one task, which the split
+    then hands the whole total to.
+
+    A file that has grown a `tasks` list is read as the list. Both shapes are
+    accepted by the same function rather than by a migration step, because a
+    migration would have to rewrite a file the user edits, and the first time
+    it did that badly they would lose their allowlist.
+    """
+    if not isinstance(raw, Mapping):
+        return Day()
+
+    minutes = clamp_daily_minutes(raw.get("daily_minutes"))
+    if raw.get("tasks"):
+        return Day.from_dict({"tasks": raw.get("tasks"), "daily_minutes": minutes})
+
+    legacy = Allowlist.from_dict(raw)
+    if not (legacy.task or legacy.domains or legacy.urls):
+        return Day(daily_minutes=minutes)
+    return Day(
+        tasks=(
+            Task(
+                # A file with sites but no task name still has one task in it.
+                # Calling it "Focus" is better than dropping it, which would
+                # silently unblock nothing.
+                name=legacy.task or "Focus",
+                domains=legacy.domains,
+                urls=legacy.urls,
+            ),
+        ),
+        daily_minutes=minutes,
+    ).sanitized()
+
+
 @dataclass(frozen=True)
 class Progress:
     """One bar: what was meant, what happened."""
