@@ -39,7 +39,12 @@ from .core.target import (  # noqa: E402
 )
 from .daemon import now_boot_ms, now_wall_ms  # noqa: E402
 from .store import SessionStore  # noqa: E402
-from .tracking import ActivityStore, DayCache, read_only_live  # noqa: E402
+from .tracking import (  # noqa: E402
+    ActivityStore,
+    ChoiceStore,
+    DayCache,
+    read_only_live,
+)
 
 GLib.set_prgname("focus")
 GLib.set_application_name("Focus")
@@ -61,6 +66,7 @@ STYLE = b"""
    washed out bar for a figure nothing is reporting, which must not look like
    a real zero. */
 progressbar.bar-day progress     { background-color: #4ade80; }
+progressbar.bar-current progress { background-color: #38bdf8; }
 progressbar.bar-done progress    { background-color: #22c55e; }
 progressbar.bar-next progress    { background-color: #f59e0b; }
 progressbar.bar-open progress    { background-color: #64748b; }
@@ -69,7 +75,8 @@ progressbar.focus-thin trough, progressbar.focus-thin progress { min-height: 4px
 """
 
 
-BAR_CLASSES = ("bar-day", "bar-done", "bar-next", "bar-open", "bar-unknown")
+BAR_CLASSES = ("bar-day", "bar-current", "bar-done", "bar-next", "bar-open",
+               "bar-unknown")
 
 
 class BarStrip:
@@ -159,6 +166,7 @@ class Window(Gtk.Window):
         outer.pack_start(self.today, False, False, 0)
 
         self.days = DayCache()
+        self.choices = ChoiceStore()
         self.day_strip = BarStrip(label_class="focus-studied")
         self.task_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.task_strips: list[BarStrip] = []
@@ -311,11 +319,15 @@ class Window(Gtk.Window):
             task=stored.allowlist.task if stored else "",
             blocking=stored.allowlist.freeze if stored else (),
         )
-        live = read_only_live(self.activity, session, now_wall_ms(), now_boot_ms())
+        day = self.days.get()
+        live = read_only_live(
+            self.activity, session, now_wall_ms(), now_boot_ms(),
+            day=day, chosen=self.choices.load(),
+        )
         studied, today = studied_lines(live)
         self.studied.set_text(studied)
         self.today.set_text(today)
-        self.apply_bars(bars_for(self.days.get(), live))
+        self.apply_bars(bars_for(day, live))
 
         self.heading.set_text(lines.heading)
         self.phase.set_text(lines.phase)

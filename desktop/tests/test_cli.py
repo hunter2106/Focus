@@ -379,6 +379,83 @@ class ShowingTheDaysTasks(unittest.TestCase):
         self.assertIn("not recorded yet", out)
 
 
+class PickingWhichTaskYouAreOn(unittest.TestCase):
+    """focusctl on, which is how the Claude desktop app gets attributed."""
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        root = pathlib.Path(self.directory.name)
+        self.config = root / "allowlist.json"
+        self.choice = root / "current.json"
+        self.config.write_text(json.dumps({
+            "daily_minutes": 360,
+            "tasks": [{"name": "first"}, {"name": "second"}, {"name": "third"}],
+        }))
+
+    def _run(self, *extra):
+        out, err = io.StringIO(), io.StringIO()
+        argv = ["--allowlist", str(self.config), "--choice", str(self.choice), "on"]
+        with redirect_stdout(out), redirect_stderr(err):
+            code = cli.main(argv + list(extra))
+        return code, out.getvalue(), err.getvalue()
+
+    def test_showing_when_nothing_is_picked(self):
+        code, out, _ = self._run()
+        self.assertEqual(code, 0)
+        self.assertIn("Nothing selected", out)
+        self.assertIn("focusctl on 1", out)
+
+    def test_picking_by_number(self):
+        code, out, _ = self._run("2")
+        self.assertEqual(code, 0)
+        self.assertIn("on second", out)
+        self.assertIn("2 h", out, "it should say how long that task is meant to get")
+
+    def test_picking_by_name(self):
+        code, out, _ = self._run("third")
+        self.assertEqual(code, 0)
+        self.assertIn("on third", out)
+
+    def test_the_pick_is_remembered_and_marked(self):
+        self._run("2")
+        _, out, _ = self._run()
+        self.assertIn("-> 2. second", out)
+        self.assertNotIn("-> 1.", out)
+
+    def test_clearing_it(self):
+        self._run("2")
+        code, out, _ = self._run("none")
+        self.assertEqual(code, 0)
+        self.assertIn("cleared", out)
+        _, shown, _ = self._run()
+        self.assertIn("Nothing selected", shown)
+
+    def test_a_bad_number_fails_and_lists_the_real_ones(self):
+        code, _, err = self._run("9")
+        self.assertEqual(code, 1)
+        self.assertIn("No task", err)
+        self.assertIn("1. first", err)
+
+    def test_a_bad_name_fails_the_same_way(self):
+        code, _, err = self._run("nonsense")
+        self.assertEqual(code, 1)
+        self.assertIn("No task", err)
+
+    def test_zero_is_refused_rather_than_meaning_the_first(self):
+        """A zero can only be a mistake, and accepting it would silently
+        credit a task the person did not name."""
+        code, _, err = self._run("0")
+        self.assertEqual(code, 1)
+        self.assertIn("No task", err)
+
+    def test_with_no_tasks_there_is_nothing_to_be_on(self):
+        self.config.write_text(json.dumps({"freeze": ["discord"]}))
+        code, out, _ = self._run("1")
+        self.assertEqual(code, 0)
+        self.assertIn("Nothing to be on", out)
+
+
 class WhatASessionWillAllow(unittest.TestCase):
     """
     The allowlist a session is started with, built from every task.

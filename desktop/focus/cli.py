@@ -23,9 +23,10 @@ from .core.holding import DEFAULT_HOLDER, is_system_holder
 from .core.plan import FocusSettings, Session, SessionStart
 from .core.state import StoredState
 from .core.target import plan_for_target, preset_label
-from .core.tasks import Day, day_from_config, weights_for
+from .core.tasks import Chosen, Day, chosen_task, day_from_config, weights_for
 from .daemon import now_boot_ms, now_wall_ms
 from .store import SessionStore, TokenStore
+from .tracking import ChoiceStore, day_start_wall_ms
 
 # The apps actually installed on this machine, read off it rather than guessed:
 # all four are snaps. Thunderbird is deliberately not here, because email
@@ -75,6 +76,21 @@ def user_activity_path() -> pathlib.Path:
     from .tracking import activity_path
 
     return activity_path()
+
+
+def user_choice_path() -> pathlib.Path:
+    """
+    The task you picked, beside your hours and chosen the same way.
+
+    Under sudo this resolves through SUDO_USER like the hours do, so
+    `sudo focusctl start` and a later plain `focusctl on 2` agree about which
+    file they mean rather than one of them writing into root's home.
+    """
+    if os.environ.get("SUDO_USER"):
+        return invoking_home() / ".local" / "state" / "focus" / "current.json"
+    from .tracking import choice_path
+
+    return choice_path()
 
 
 def _blocked_from(args) -> tuple[str, ...]:
@@ -207,6 +223,53 @@ def cmd_start(args) -> int:
           f"{settings.focus_blocks_per_set} blocks x {settings.sets} sets")
     print(f"  blocking      {', '.join(allowlist.freeze) or 'nothing'}")
     print(f"  allowed sites {len(allowlist.domains)} domains, {len(allowlist.urls)} pages")
+    return 0
+
+
+def cmd_on(args) -> int:
+    """
+    Say which task you are on, or show which one is current.
+
+    Manual because nothing on a Wayland desktop can see inside another
+    application: not the window title, not the active window, not a
+    screenshot. Every one of those was tried and refused. For anything that is
+    not a browser tab, you saying so is the only honest source, and a guess
+    would be worse than a gap.
+    """
+    day = _read_day(args)
+    store = ChoiceStore(args.choice)
+
+    if not day.tasks:
+        print(f"no tasks     {_config_path(args)}")
+        print("Nothing to be on. Add a tasks list to that file first.")
+        return 0
+
+    reference = (getattr(args, "task", None) or "").strip()
+
+    if reference.lower() in ("none", "off", "clear"):
+        store.clear()
+        print("cleared. Time will be counted but claimed by no task.")
+        return 0
+
+    if reference:
+        found = day.resolve(reference)
+        if found is None:
+            print(f"No task {reference!r}. The day holds:", file=sys.stderr)
+            for index, task in enumerate(day.tasks, start=1):
+                print(f"  {index}. {task.name}", file=sys.stderr)
+            return 1
+        store.save(Chosen(name=found.name, set_wall_ms=now_wall_ms()))
+        print(f"on {found.name}")
+        print(f"  meant for  {format_span(day.allocation_for(found.name))} today")
+        return 0
+
+    current = chosen_task(day, store.load(), day_start_wall_ms(now_wall_ms()))
+    for index, task in enumerate(day.tasks, start=1):
+        mark = "->" if current is not None and task.name == current.name else "  "
+        print(f"{mark} {index}. {task.name}")
+    if current is None:
+        print()
+        print("Nothing selected. Pick one with: focusctl on 1")
     return 0
 
 
@@ -556,6 +619,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--token", default=str(TokenStore().path), help="api token path")
     parser.add_argument("--activity", default=None,
                         help="tracked hours json (default the user's own state directory)")
+    parser.add_argument("--choice", default=None,
+                        help="chosen task json (default the user's own state directory)")
     parser.add_argument("--allowlist", help=f"allowlist json to read the freeze list from (default {CONFIG_PATH})")
     parser.add_argument("--blocked", help="comma separated process names, overriding the allowlist")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -566,6 +631,7 @@ def main(argv: list[str] | None = None) -> int:
         ("status", cmd_status, "show the session, the holder and what is in it"),
         ("studied", cmd_studied, "show how much of the focus time you were actually at the desk"),
         ("tasks", cmd_tasks, "show the day's tasks and the hours each one gets"),
+        ("on", cmd_on, "say which task you are on, or show which one is current"),
         ("plan", cmd_plan, "show what would be held, and what is refused and why"),
         ("hold", cmd_hold, "move blocked apps into the frozen holder (root)"),
         ("release", cmd_release, "thaw the holder (root)"),
@@ -575,6 +641,11 @@ def main(argv: list[str] | None = None) -> int:
     ):
         command = sub.add_parser(name, help=help_text)
         command.set_defaults(func=handler)
+        if name == "on":
+            command.add_argument(
+                "task", nargs="?",
+                help="task number or name; 'none' to clear; omit to show which is current",
+            )
         if name == "selftest":
             command.add_argument(
                 "--selftest-holder", default=selftest.SELFTEST_HOLDER,
@@ -594,6 +665,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.activity is None:
         args.activity = str(user_activity_path())
+    if args.choice is None:
+        args.choice = str(user_choice_path())
     try:
         return args.func(args)
     except (cgroups.HolderUnavailable, cgroups.RefusedFreeze, cgroups.CgroupsUnavailable) as error:
