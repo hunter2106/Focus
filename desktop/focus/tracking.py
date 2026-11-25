@@ -280,19 +280,14 @@ class Tracker:
             # plan finishes, so there is no later chance to notice.
             self._flush(now_wall_ms, force=True)
             self._previous = current
+            today = today_so_far(self.records.values(), now_wall_ms)
             return Live(
                 tracking=current is not None,
                 working=current is not None and is_working(current.idle_ms, self.threshold_ms),
                 studied=None,
-                worked_today_ms=worked_since(
-                    self.records.values(), day_start_wall_ms(now_wall_ms)
-                ),
+                worked_today_ms=today[0],
                 note=self._note,
-                today_by_task=tuple(sorted(
-                    worked_by_task_since(
-                        self.records.values(), day_start_wall_ms(now_wall_ms)
-                    ).items()
-                )),
+                today_by_task=today[1],
             )
 
         key = int(session.start.wall_ms)
@@ -318,6 +313,7 @@ class Tracker:
         self._previous = current
         self._flush(now_wall_ms)
 
+        today = today_so_far(self.records.values(), now_wall_ms)
         return Live(
             tracking=current is not None,
             working=current is not None and is_working(current.idle_ms, self.threshold_ms),
@@ -326,15 +322,9 @@ class Tracker:
                 session.settings.build_plan(),
                 elapsed_ms(session.start, now_wall_ms, now_boot_ms),
             ),
-            worked_today_ms=worked_since(
-                self.records.values(), day_start_wall_ms(now_wall_ms)
-            ),
+            worked_today_ms=today[0],
             note=self._note,
-            today_by_task=tuple(sorted(
-                worked_by_task_since(
-                    self.records.values(), day_start_wall_ms(now_wall_ms)
-                ).items()
-            )),
+            today_by_task=today[1],
         )
 
     def _credited_to(
@@ -372,6 +362,26 @@ class Tracker:
         self._last_flush_ms = now_wall_ms
 
 
+def today_so_far(
+    records, now_wall_ms: int
+) -> tuple[int, tuple[tuple[str, int], ...]]:
+    """
+    Today's total worked time and its per task split, as one answer.
+
+    One function returning both rather than two returning one each, because
+    there were three places asking for this and one of them asked for only
+    the total. The per task figures came back empty there, so the main window
+    reported that nothing was tracking tasks while the file in front of it
+    held the numbers. Returning the pair together means a caller cannot get
+    half of it.
+    """
+    since = day_start_wall_ms(now_wall_ms)
+    return (
+        worked_since(records, since),
+        tuple(sorted(worked_by_task_since(records, since).items())),
+    )
+
+
 def read_only_live(
     store: ActivityStore,
     session: Session | None,
@@ -386,9 +396,12 @@ def read_only_live(
     keeps. Nothing here can double count because nothing here counts.
     """
     records = store.load()
-    worked_today = worked_since(records, day_start_wall_ms(now_wall_ms))
+    worked_today, by_task = today_so_far(records, now_wall_ms)
     if session is None:
-        return Live(tracking=False, working=False, studied=None, worked_today_ms=worked_today)
+        return Live(
+            tracking=False, working=False, studied=None,
+            worked_today_ms=worked_today, today_by_task=by_task,
+        )
     record = record_for(records, int(session.start.wall_ms))
     return Live(
         tracking=record is not None,
@@ -399,4 +412,5 @@ def read_only_live(
             elapsed_ms(session.start, now_wall_ms, now_boot_ms),
         ),
         worked_today_ms=worked_today,
+        today_by_task=by_task,
     )

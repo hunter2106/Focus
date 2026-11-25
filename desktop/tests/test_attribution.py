@@ -410,3 +410,66 @@ class WhatIsStored(AttributionCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheReadOnlyViewSeesTheSameFigures(AttributionCase):
+    """
+    The seam the demo caught. The main window never calls Tracker.sample; it
+    calls read_only_live, which was returning the day's total without its per
+    task split. Every bar therefore read "not reported" while the file in
+    front of it held the numbers, and no test noticed because the tests went
+    through the tracker.
+
+    Both answers now come from one function that returns the pair, so a caller
+    cannot fetch half of it.
+    """
+
+    def _written_day(self):
+        from focus.core.activity import Record
+
+        now = START
+        self.store.save([
+            Record(start_wall_ms=now, task="a", worked_ms=90 * 60_000,
+                   watched_ms=100 * 60_000,
+                   by_task=(("guide", 30 * 60_000), ("prep", 60 * 60_000))),
+        ])
+        return now
+
+    def test_read_only_live_reports_the_per_task_split(self):
+        from focus.tracking import read_only_live
+
+        now = self._written_day()
+        live = read_only_live(self.store, self.session(), now + 60_000, now + 60_000)
+        self.assertEqual(live.task_times, {"prep": 60 * 60_000, "guide": 30 * 60_000})
+
+    def test_it_reports_them_with_no_session_running_too(self):
+        from focus.tracking import read_only_live
+
+        now = self._written_day()
+        live = read_only_live(self.store, None, now + 60_000, now + 60_000)
+        self.assertEqual(live.task_times, {"prep": 60 * 60_000, "guide": 30 * 60_000})
+
+    def test_the_bars_fill_from_the_read_only_view(self):
+        """
+        The end to end check that was missing: file on disk, read only view,
+        bars. This is what the main window actually does.
+        """
+        from focus.core.display import BAR_UNKNOWN, bars_for
+        from focus.tracking import read_only_live
+
+        now = self._written_day()
+        live = read_only_live(self.store, self.session(), now + 60_000, now + 60_000)
+        board = bars_for(self.day, live)
+        self.assertNotIn(BAR_UNKNOWN, [r.state for r in board.tasks])
+        self.assertIn("1 h of 3 h", board.tasks[0].detail)
+        self.assertNotIn("Nothing is reporting", board.note)
+
+    def test_the_tracker_and_the_read_only_view_agree(self):
+        from focus.tracking import read_only_live
+
+        tracker = self.tracker()
+        session = self.session()
+        live = self.walk(tracker, session, 30, lambda s: PREP)
+        quiet = read_only_live(self.store, session, START + 31 * SECOND, START + 31 * SECOND)
+        self.assertEqual(quiet.task_times, live.task_times)
+        self.assertEqual(quiet.worked_today_ms, live.worked_today_ms)
