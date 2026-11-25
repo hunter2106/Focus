@@ -329,11 +329,38 @@ where the parts exceed the whole. A stored row that claims otherwise is
 dropped to unattributed rather than scaled, because there is no honest way to
 tell which of the two numbers is the wrong one.
 
+#### The bars
+
+The main window draws the day's bar and one per task, in priority order. The
+floating timer carries two bars: the thick one is how far through this block
+you are, and the thin one under it is the day's total, which is the only
+figure on the timer that does not reset when a session ends.
+
+The day bar and the task bars deliberately measure different things, and that
+is why they can disagree. The day bar counts every minute you worked, because
+the question it answers is whether you have done your six hours and time at
+the desk on something unrecognised was still time at the desk. The task bars
+count only minutes a task claimed. Six on the day bar against four across the
+tasks means two hours went somewhere nothing recognised, and the window says
+so in a line under them rather than leaving you to subtract.
+
+One task is marked as the one to be on: the one furthest behind **its own**
+share rather than the one with the most minutes left. Twenty minutes short of
+a one hour task is further behind than twenty minutes short of a three hour
+one, and the point is to finish the day evenly.
+
+An unreported figure is drawn washed out and reads `not reported`, never as a
+plain zero. Those are different claims: zero says you did none of it, and
+unreported says nothing told the tracker which tab you were on. A bar that
+could not tell them apart would make the honest state look like the broken
+one, which is the single most useful thing these bars can do while the
+publisher does not exist.
+
 **What is not built yet.** The publisher. The daemon has no endpoint for the
 extension to report to, and the extension has neither the `tabs` permission
-nor the code to report, so in practice every second is recorded as worked with
-no task. The arithmetic, the staleness rule and the storage are done and
-tested. After that, the bars.
+nor the code to report, so in practice the task bars stay at `not reported`
+and only the day bar moves. The arithmetic, the staleness rule, the storage
+and the bars are done and tested. The phone's half comes after the publisher.
 
 ### In the app drawer
 
@@ -673,7 +700,7 @@ sizes itself.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 733 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 749 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked

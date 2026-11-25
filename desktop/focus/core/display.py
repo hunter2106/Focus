@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .activity import Live, format_worked
+from .tasks import Day, behind, progress_for
 from .format import format_clock, format_span
 from .plan import PhaseKind, Session
 
@@ -143,6 +144,112 @@ def studied_badge(live: Live) -> Badge:
     dot = DOT_WORKING if live.working else DOT_RESTING
     return Badge(f"{dot} {format_worked(live.studied.worked_ms)}",
                  BADGE_WORKING if live.working else BADGE_RESTING)
+
+
+# What a bar is doing, as named states so the palette stays in the window
+# files with the rest of the CSS.
+BAR_DAY = "day"
+BAR_DONE = "done"
+BAR_NEXT = "next"
+BAR_OPEN = "open"
+BAR_UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True)
+class BarRow:
+    """One progress bar: a name, the figures under it, and how full it is."""
+
+    label: str
+    detail: str
+    fraction: float
+    state: str
+
+
+@dataclass(frozen=True)
+class BarBoard:
+    """
+    The day's bar and one per task, plus why the task bars may be empty.
+
+    The note is the point of this type. Task bars at zero have two completely
+    different causes, and a board that could not tell them apart would make
+    the honest one look like the broken one.
+    """
+
+    day: BarRow
+    tasks: tuple[BarRow, ...] = ()
+    note: str = ""
+
+    @property
+    def any_tasks(self) -> bool:
+        return bool(self.tasks)
+
+
+def bars_for(day: Day, live: Live) -> BarBoard:
+    """
+    Every bar to draw, from the configured day and the live figures.
+
+    The day bar counts all the time you worked, whether or not a task claimed
+    it, because the question it answers is "have I done my six hours" and time
+    at the desk on something unrecognised was still time at the desk. The task
+    bars count only time a task claimed, because that is their whole purpose.
+    That is a deliberate inconsistency and the reason the two can disagree:
+    six hours on the day bar with four across the task bars means two hours
+    went somewhere nothing recognised.
+    """
+    worked_today = max(0, live.worked_today_ms)
+    times = live.task_times
+
+    if not day.tasks:
+        return BarBoard(
+            day=BarRow(
+                label="Today",
+                detail=format_worked(worked_today),
+                fraction=0.0,
+                state=BAR_UNKNOWN,
+            ),
+            note="No tasks set, so there is nothing to divide the day into.",
+        )
+
+    total = day.total_ms
+    day_row = BarRow(
+        label="Today",
+        detail=f"{format_worked(worked_today)} of {format_worked(total)}",
+        fraction=min(1.0, worked_today / total) if total > 0 else 0.0,
+        state=BAR_DAY,
+    )
+
+    rows = progress_for(day, times)
+    next_up = behind(rows)
+    attributed = sum(max(0, ms) for ms in times.values())
+
+    bars = []
+    for row in rows:
+        if attributed <= 0 and worked_today > 0:
+            # Worked, but nothing said on what. Drawn as unknown rather than
+            # as nothing done, because the first is a setup problem and the
+            # second would be an accusation.
+            state = BAR_UNKNOWN
+            detail = f"of {format_worked(row.allocated_ms)}, not reported"
+        elif row.done:
+            state = BAR_DONE
+            detail = f"done, {format_worked(row.worked_ms)}"
+        else:
+            state = BAR_NEXT if next_up is not None and next_up.name == row.name else BAR_OPEN
+            detail = f"{format_worked(row.worked_ms)} of {format_worked(row.allocated_ms)}"
+        bars.append(
+            BarRow(label=row.name, detail=detail, fraction=row.fraction, state=state)
+        )
+
+    note = ""
+    if attributed <= 0 and worked_today > 0:
+        note = (
+            "Nothing is reporting which tab you are on, so the task bars stay "
+            "empty. The day bar above is real."
+        )
+    elif worked_today > attributed and attributed > 0:
+        note = f"{format_worked(worked_today - attributed)} worked on nothing recognised."
+
+    return BarBoard(day=day_row, tasks=tuple(bars), note=note)
 
 
 @dataclass(frozen=True)

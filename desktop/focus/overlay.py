@@ -44,8 +44,10 @@ from . import entry  # noqa: E402
 from .core.display import (  # noqa: E402
     ACCENT_BREAK,
     ACCENT_FOCUS,
+    BAR_UNKNOWN,
     Badge,
     OverlayState,
+    bars_for,
     controls_for,
     overlay_state,
     studied_badge,
@@ -134,6 +136,19 @@ STYLE = b"""
 .studied-working { color: #4ade80; }
 .studied-resting { color: rgba(250, 250, 250, 0.35); }
 .studied-off     { color: rgba(250, 250, 250, 0.28); }
+
+/*
+ * The day's total, under the phase bar and thinner than it.
+ *
+ * Two bars on a timer this small needs justifying. They measure different
+ * things and you want both at a glance: the thick one is how far through this
+ * block you are, the thin one is how much of the day's hours you have done.
+ * The thin one is the only figure here that does not reset when a session
+ * ends, which is the whole point of a daily target.
+ */
+.focus-day trough, .focus-day progress { min-height: 2px; }
+.focus-day progress { background-color: #4ade80; }
+.focus-day-unknown progress { background-color: rgba(250, 250, 250, 0.18); }
 
 .focus-control {
   background: rgba(255, 255, 255, 0.08);
@@ -261,7 +276,14 @@ class Overlay(Gtk.Window):
         self.bar.set_show_text(False)
         self.bar.set_size_request(-1, 3)
 
-        for widget in (self.label, self.clock, self.detail, self.studied, self.bar):
+        self.day_bar = Gtk.ProgressBar()
+        self.day_bar.set_show_text(False)
+        self.day_bar.set_size_request(-1, 2)
+        self.day_bar.get_style_context().add_class("focus-day")
+        self._day_state = ""
+
+        for widget in (self.label, self.clock, self.detail, self.studied,
+                       self.bar, self.day_bar):
             box.pack_start(widget, False, False, 0)
 
         # The controls row is always allocated, and only its opacity and
@@ -523,6 +545,20 @@ class Overlay(Gtk.Window):
                 self._place()
                 self._placed = True
 
+    def apply_day(self, row) -> None:
+        """
+        The day's bar. Washed out when nothing is reporting which task you are
+        on, so an unknown figure cannot be mistaken for a real zero.
+        """
+        self.day_bar.set_fraction(max(0.0, min(1.0, row.fraction)))
+        wanted = "focus-day-unknown" if row.state == BAR_UNKNOWN else ""
+        if wanted != self._day_state:
+            context = self.day_bar.get_style_context()
+            context.remove_class("focus-day-unknown")
+            if wanted:
+                context.add_class(wanted)
+            self._day_state = wanted
+
     def apply_badge(self, badge: Badge) -> None:
         """Show the tracked time, and whether it is counting at this moment."""
         self.studied.set_text(badge.text)
@@ -578,7 +614,9 @@ class Overlay(Gtk.Window):
             active=self.active.load(),
         )
         self.apply(state)
+        board = bars_for(self.days.get(), live)
         self.apply_badge(studied_badge(live))
+        self.apply_day(board.day)
         self.apply_controls(session, wall_ms, boot_ms)
         wanted = tick_interval(state.visible)
         if wanted != self._interval:

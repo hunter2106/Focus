@@ -357,3 +357,138 @@ class WhatTheMainWindowSaysAboutTracking(unittest.TestCase):
         from focus.core.display import studied_lines
 
         self.assertEqual(studied_lines(self._live())[0], "")
+
+
+class TheProgressBars(unittest.TestCase):
+    """
+    The day's bar and one per task.
+
+    The case that needed the most care is not a full bar or an empty one, it
+    is an empty one with two possible causes. Zero on a task bar means either
+    you did none of it or nothing told the tracker which tab you were on, and
+    a board that could not say which would make the honest state look like the
+    broken one.
+    """
+
+    def setUp(self):
+        from focus.core.tasks import Day, Task
+
+        self.day = Day(
+            tasks=(Task("prep"), Task("guide"), Task("reference")),
+            daily_minutes=360,
+        )
+
+    def _live(self, worked_today_ms, by_task=()):
+        from focus.core.activity import Live
+
+        return Live(
+            tracking=True, working=True, studied=None,
+            worked_today_ms=worked_today_ms, today_by_task=tuple(sorted(by_task)),
+        )
+
+    def test_a_fresh_day_shows_real_bars_at_zero(self):
+        from focus.core.display import BAR_NEXT, BAR_OPEN, bars_for
+
+        board = bars_for(self.day, self._live(0))
+        self.assertEqual(board.day.fraction, 0.0)
+        self.assertEqual([r.state for r in board.tasks], [BAR_NEXT, BAR_OPEN, BAR_OPEN])
+        self.assertEqual(board.note, "", "a day nobody has started needs no explanation")
+
+    def test_the_day_bar_is_real_before_anything_reports_tabs(self):
+        from focus.core.display import BAR_DAY, BAR_UNKNOWN, bars_for
+
+        board = bars_for(self.day, self._live(45 * 60_000))
+        self.assertEqual(board.day.state, BAR_DAY)
+        self.assertAlmostEqual(board.day.fraction, 0.125)
+        self.assertIn("45 min", board.day.detail)
+        self.assertTrue(all(r.state == BAR_UNKNOWN for r in board.tasks))
+
+    def test_empty_task_bars_say_why_rather_than_showing_a_bare_zero(self):
+        from focus.core.display import bars_for
+
+        board = bars_for(self.day, self._live(45 * 60_000))
+        self.assertIn("Nothing is reporting", board.note)
+        self.assertIn("day bar above is real", board.note)
+        for row in board.tasks:
+            self.assertIn("not reported", row.detail)
+
+    def test_with_attribution_the_bars_fill(self):
+        from focus.core.display import BAR_OPEN, bars_for
+
+        board = bars_for(self.day, self._live(
+            180 * 60_000, (("prep", 100 * 60_000), ("guide", 60 * 60_000))))
+        self.assertEqual(board.tasks[0].state, BAR_OPEN)
+        self.assertIn("1 h 40 min of 3 h", board.tasks[0].detail)
+        self.assertAlmostEqual(board.tasks[0].fraction, 100 / 180)
+
+    def test_a_finished_task_reads_as_done(self):
+        from focus.core.display import BAR_DONE, bars_for
+
+        board = bars_for(self.day, self._live(
+            180 * 60_000, (("prep", 180 * 60_000),)))
+        self.assertEqual(board.tasks[0].state, BAR_DONE)
+        self.assertIn("done", board.tasks[0].detail)
+        self.assertEqual(board.tasks[0].fraction, 1.0)
+
+    def test_the_task_to_be_on_is_marked(self):
+        from focus.core.display import BAR_NEXT, bars_for
+
+        # prep has the most time left in minutes, reference the least, but
+        # reference is furthest behind its own smaller share.
+        board = bars_for(self.day, self._live(
+            180 * 60_000, (("prep", 120 * 60_000), ("guide", 60 * 60_000))))
+        marked = [r.label for r in board.tasks if r.state == BAR_NEXT]
+        self.assertEqual(marked, ["reference"])
+
+    def test_only_one_task_is_ever_marked_next(self):
+        from focus.core.display import BAR_NEXT, bars_for
+
+        board = bars_for(self.day, self._live(60_000, (("prep", 60_000),)))
+        self.assertEqual(len([r for r in board.tasks if r.state == BAR_NEXT]), 1)
+
+    def test_the_day_bar_counts_time_no_task_claimed(self):
+        """
+        Deliberate, and the reason the two can disagree. Six hours at the desk
+        is six hours whether or not a task recognised the page, so the day bar
+        counts it and the task bars do not.
+        """
+        from focus.core.display import bars_for
+
+        board = bars_for(self.day, self._live(
+            360 * 60_000, (("prep", 60 * 60_000),)))
+        self.assertEqual(board.day.fraction, 1.0)
+        self.assertAlmostEqual(board.tasks[0].fraction, 60 / 180)
+        self.assertIn("worked on nothing recognised", board.note)
+
+    def test_the_day_bar_stops_at_full(self):
+        from focus.core.display import bars_for
+
+        board = bars_for(self.day, self._live(600 * 60_000, (("prep", 60_000),)))
+        self.assertEqual(board.day.fraction, 1.0)
+
+    def test_no_tasks_configured_says_so(self):
+        from focus.core.tasks import Day
+        from focus.core.display import BAR_UNKNOWN, bars_for
+
+        board = bars_for(Day(), self._live(45 * 60_000))
+        self.assertEqual(board.tasks, ())
+        self.assertFalse(board.any_tasks)
+        self.assertEqual(board.day.state, BAR_UNKNOWN)
+        self.assertIn("No tasks set", board.note)
+
+    def test_negative_time_cannot_draw_a_bar(self):
+        from focus.core.display import bars_for
+
+        board = bars_for(self.day, self._live(-5000))
+        self.assertEqual(board.day.fraction, 0.0)
+
+    def test_every_bar_fraction_stays_in_range(self):
+        from focus.core.display import bars_for
+
+        for worked in (0, 1, 60_000, 360 * 60_000, 10_000 * 60_000):
+            for claimed in (0, 60_000, 500 * 60_000):
+                board = bars_for(self.day, self._live(worked, (("prep", claimed),)))
+                rows = [board.day] + list(board.tasks)
+                for row in rows:
+                    self.assertGreaterEqual(row.fraction, 0.0)
+                    self.assertLessEqual(row.fraction, 1.0)
