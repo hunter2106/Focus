@@ -38,7 +38,8 @@ import gi  # noqa: E402
 # loaded in one process.
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import GLib, Gdk, Gtk  # noqa: E402
+gi.require_version("Pango", "1.0")
+from gi.repository import GLib, Gdk, Gtk, Pango  # noqa: E402
 
 from . import entry  # noqa: E402
 from .core.display import (  # noqa: E402
@@ -54,6 +55,13 @@ from .core.display import (  # noqa: E402
     tick_interval,
 )
 from .core.geometry import Drag, Rect, clamp_to_monitors  # noqa: E402
+from .core.plan import FocusSettings  # noqa: E402
+from .core.target import (  # noqa: E402
+    CUSTOM_RANGE,
+    PRESET_MINUTES,
+    plan_for_target,
+    preset_label,
+)
 from .single import OVERLAY_INSTANCE, claim  # noqa: E402
 from .daemon import now_boot_ms, now_wall_ms  # noqa: E402
 from .store import SessionStore  # noqa: E402
@@ -151,6 +159,26 @@ STYLE = b"""
 .focus-day progress { background-color: #4ade80; }
 .focus-day-unknown progress { background-color: rgba(250, 250, 250, 0.18); }
 
+/*
+ * One bar per task, under the day's. Named states rather than colours in the
+ * pure code, so this file owns the palette: blue for where the time is going
+ * right now, green for finished, amber for the one you ought to be on, grey
+ * for the rest, and washed out for a figure nothing is reporting, which must
+ * never look like a real zero.
+ */
+.focus-task-label { font-size: 9px; color: rgba(250, 250, 250, 0.75); }
+progressbar.focus-strip trough, progressbar.focus-strip progress { min-height: 3px; }
+progressbar.bar-current progress { background-color: #38bdf8; }
+progressbar.bar-done progress    { background-color: #22c55e; }
+progressbar.bar-next progress    { background-color: #f59e0b; }
+progressbar.bar-open progress    { background-color: rgba(250, 250, 250, 0.35); }
+progressbar.bar-unknown progress { background-color: rgba(250, 250, 250, 0.15); }
+
+.focus-note { font-size: 9px; color: rgba(250, 250, 250, 0.55); }
+.focus-settings-label { font-size: 10px; color: rgba(250, 250, 250, 0.8); }
+.focus-settings button { font-size: 10px; padding: 1px 6px; }
+.focus-sep { background: rgba(255, 255, 255, 0.12); min-height: 1px; }
+
 .focus-control {
   background: rgba(255, 255, 255, 0.08);
   border: none;
@@ -186,6 +214,47 @@ def _save_position(x: int, y: int) -> None:
         POSITION_PATH.write_text(json.dumps({"x": int(x), "y": int(y)}) + "\n")
     except OSError:
         pass
+
+
+BAR_CLASSES = ("bar-current", "bar-done", "bar-next", "bar-open", "bar-unknown")
+
+
+class BarStrip:
+    """
+    One task's label and bar, reused rather than rebuilt.
+
+    Rebuilding the widgets every tick would flicker and would drop the
+    pointer mid drag, so a strip is created when the task list changes and
+    only its text, fraction and state class move after that.
+    """
+
+    def __init__(self):
+        self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.label = Gtk.Label(xalign=0)
+        self.label.get_style_context().add_class("focus-task-label")
+        self.label.set_ellipsize(Pango.EllipsizeMode.END)
+        self.bar = Gtk.ProgressBar()
+        self.bar.set_show_text(False)
+        self.bar.get_style_context().add_class("focus-strip")
+        self.box.pack_start(self.label, False, False, 0)
+        self.box.pack_start(self.bar, False, False, 0)
+        self._state = ""
+
+    def apply(self, row) -> None:
+        self.label.set_text(f"{row.label}  {row.detail}" if row.detail else row.label)
+        self.bar.set_fraction(max(0.0, min(1.0, row.fraction)))
+        wanted = f"bar-{row.state}"
+        if wanted != self._state:
+            # Swapped, not added. A bar that had been every state would
+            # otherwise be wearing all of their colours at once.
+            context = self.bar.get_style_context()
+            for name in BAR_CLASSES:
+                context.remove_class(name)
+            context.add_class(wanted)
+            self._state = wanted
+
+    def show(self) -> None:
+        self.box.show_all()
 
 
 class Overlay(Gtk.Window):
@@ -301,12 +370,32 @@ class Overlay(Gtk.Window):
         for button in (self.start_button, self.stop_button, self.settings_button):
             self.controls.pack_start(button, False, False, 0)
         box.pack_start(self.controls, False, False, 0)
+
+        # One bar per task, under the day's, in the shrunk view. The point of
+        # putting them here rather than behind the settings toggle is that the
+        # thing you need at a glance is which task is starving, and a figure
+        # you have to open something to see is a figure you will not look at.
+        self.task_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.task_strips: list[BarStrip] = []
+        self._task_labels: tuple[str, ...] = ()
+        box.pack_start(self.task_box, False, False, 2)
+
+        self.note = Gtk.Label(label="", xalign=0, wrap=True)
+        self.note.get_style_context().add_class("focus-note")
+        self.note.set_no_show_all(True)
+        box.pack_start(self.note, False, False, 0)
+
+        box.pack_start(self._settings_panel(), False, False, 0)
         # Both, and from the start. Setting only the opacity leaves an
         # invisible row that still takes clicks, which is the exact trap this
         # was meant to avoid: a press lands on a button nobody can see
         # instead of starting a drag.
-        self.controls.set_opacity(0.0)
-        self.controls.set_sensitive(False)
+        # Visible and usable without hovering. They used to fade in on hover,
+        # which suited a timer that was only ever a readout. This window is
+        # now the whole app, so play, stop and the cog are the shrunk view
+        # rather than something you have to discover.
+        self.controls.set_opacity(1.0)
+        self.controls.set_sensitive(True)
 
         self.add(box)
 
@@ -408,6 +497,120 @@ class Overlay(Gtk.Window):
         _save_position(*self.get_position())
         return True
 
+    def _settings_panel(self) -> Gtk.Box:
+        """
+        The same controls the separate window had, folded into this one.
+
+        Hidden until the cog is pressed, and built once rather than on each
+        toggle, so opening it cannot fail and cannot lose what you typed in
+        it. There is no second window to keep in step any more, which is the
+        point: two windows showing the same countdown could disagree about it,
+        and one of them was always the one you had not opened.
+        """
+        self.settings = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.settings.get_style_context().add_class("focus-settings")
+        self.settings.set_no_show_all(True)
+
+        separator = Gtk.Box()
+        separator.get_style_context().add_class("focus-sep")
+        separator.set_margin_top(4)
+        self.settings.pack_start(separator, False, False, 0)
+
+        # How long to work for, as one click. The shape of the session, how
+        # many blocks and whether they need a long break in the middle, is
+        # derived from the target rather than configured, because nobody
+        # thinks in blocks. They think "I have two hours".
+        self.target_minutes = 120
+        # Set while this code is toggling buttons itself, so the handler can
+        # tell a real click from the echo of its own work. Without it,
+        # deselecting the old button fired its handler, which refused to leave
+        # nothing selected and turned itself straight back on.
+        self._setting_target = False
+
+        targets = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        label = Gtk.Label(label="Work for")
+        label.get_style_context().add_class("focus-settings-label")
+        targets.pack_start(label, False, False, 0)
+        self.target_buttons: dict[int | None, Gtk.ToggleButton] = {}
+        for minutes in PRESET_MINUTES:
+            button = Gtk.ToggleButton(label=preset_label(minutes))
+            button.set_relief(Gtk.ReliefStyle.NONE)
+            button.connect("toggled", self._on_target, minutes)
+            self.target_buttons[minutes] = button
+            targets.pack_start(button, False, False, 0)
+        custom = Gtk.ToggleButton(label="Custom")
+        custom.set_relief(Gtk.ReliefStyle.NONE)
+        custom.connect("toggled", self._on_target, None)
+        self.target_buttons[None] = custom
+        targets.pack_start(custom, False, False, 0)
+        self.settings.pack_start(targets, False, False, 0)
+
+        self.custom_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.custom_minutes = Gtk.SpinButton.new_with_range(*CUSTOM_RANGE, 15)
+        self.custom_minutes.set_value(180)
+        self.custom_minutes.connect("value-changed", lambda _s: self._refresh_plan())
+        minutes_label = Gtk.Label(label="minutes")
+        minutes_label.get_style_context().add_class("focus-settings-label")
+        self.custom_row.pack_start(self.custom_minutes, False, False, 0)
+        self.custom_row.pack_start(minutes_label, False, False, 0)
+        self.custom_row.set_no_show_all(True)
+        self.settings.pack_start(self.custom_row, False, False, 0)
+
+        blocks = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        blocks_label = Gtk.Label(label="Blocks of")
+        blocks_label.get_style_context().add_class("focus-settings-label")
+        blocks.pack_start(blocks_label, False, False, 0)
+        self.block_minutes = Gtk.SpinButton.new_with_range(5, 180, 5)
+        self.block_minutes.set_value(25)
+        self.block_minutes.connect("value-changed", lambda _s: self._refresh_plan())
+        blocks.pack_start(self.block_minutes, False, False, 0)
+        min_label = Gtk.Label(label="min")
+        min_label.get_style_context().add_class("focus-settings-label")
+        blocks.pack_start(min_label, False, False, 0)
+        self.settings.pack_start(blocks, False, False, 0)
+
+        self.plan_label = Gtk.Label(label="", xalign=0, wrap=True)
+        self.plan_label.get_style_context().add_class("focus-settings-label")
+        self.settings.pack_start(self.plan_label, False, False, 0)
+
+        self.message = Gtk.Label(label="", xalign=0, wrap=True)
+        self.message.get_style_context().add_class("focus-note")
+        self.settings.pack_start(self.message, False, False, 0)
+
+        self.target_buttons[120].set_active(True)
+        return self.settings
+
+    def _on_target(self, button, minutes) -> None:
+        if self._setting_target:
+            return
+        if not button.get_active():
+            # Refusing to leave nothing selected: a target has to be
+            # something, so clicking the live one again does nothing rather
+            # than clearing it.
+            self._setting_target = True
+            button.set_active(True)
+            self._setting_target = False
+            return
+        self._setting_target = True
+        for key, other in self.target_buttons.items():
+            if other is not button:
+                other.set_active(False)
+        self._setting_target = False
+        self.target_minutes = minutes
+        self.custom_row.set_visible(minutes is None)
+        self._refresh_plan()
+
+    def _chosen_target(self) -> int:
+        if self.target_minutes is None:
+            return int(self.custom_minutes.get_value())
+        return int(self.target_minutes)
+
+    def _refresh_plan(self) -> None:
+        """What the chosen target would actually give you, before you press play."""
+        base = FocusSettings(focus_minutes=int(self.block_minutes.get_value()))
+        chosen = plan_for_target(self._chosen_target(), base)
+        self.plan_label.set_text(chosen.describe())
+
     def _control(self, label: str, handler) -> Gtk.Button:
         button = Gtk.Button(label=label)
         button.get_style_context().add_class("focus-control")
@@ -432,12 +635,15 @@ class Overlay(Gtk.Window):
     def _set_hovered(self, hovered: bool) -> None:
         if hovered == self._hovered:
             return
+        # Only remembered now. The row used to be made insensitive while it
+        # was invisible, so an unseen button could not be clicked; it is never
+        # invisible any more, so tying its sensitivity to the pointer would
+        # just mean the buttons stop working whenever you move the mouse away
+        # from the window to click them from elsewhere.
+        #
+        # The flag itself still matters: the drag code reads it, and so does
+        # the test that moving onto a button is not leaving the window.
         self._hovered = hovered
-        self.controls.set_opacity(1.0 if hovered else 0.0)
-        # Insensitive while invisible, so an unseen button cannot be clicked
-        # and a click there starts a drag instead, as it would anywhere else
-        # on the window.
-        self.controls.set_sensitive(hovered)
 
     def _run_privileged(self, arguments: list[str]) -> None:
         """
@@ -459,21 +665,32 @@ class Overlay(Gtk.Window):
             pass
 
     def _on_start(self, _button) -> None:
-        self._run_privileged(["start"])
+        self._run_privileged([
+            "start",
+            "--target", str(self._chosen_target()),
+            "--focus", str(int(self.block_minutes.get_value())),
+        ])
 
     def _on_stop(self, _button) -> None:
         self._run_privileged(["stop"])
 
     def _on_settings(self, _button) -> None:
-        try:
-            subprocess.Popen(
-                entry.command("focus", "gui"),
-                start_new_session=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-        except OSError:
-            pass
+        """
+        Expand or shrink, rather than open a second window.
+
+        The window is resized back down to its natural height on shrinking,
+        because GTK keeps whatever size it was given and the timer would
+        otherwise stay as tall as the settings panel with nothing in the
+        space.
+        """
+        wanted = not self.settings.get_visible()
+        self.settings.set_visible(wanted)
+        if wanted:
+            self.settings.show_all()
+            self.custom_row.set_visible(self.target_minutes is None)
+            self._refresh_plan()
+        else:
+            self.resize(1, 1)
 
     def _on_key(self, _widget, event):
         # Kept for the case where something does give this window the
@@ -546,6 +763,30 @@ class Overlay(Gtk.Window):
                 # actually need rather than the requested default.
                 self._place()
                 self._placed = True
+
+    def apply_tasks(self, board) -> None:
+        """
+        One strip per task, rebuilt only when the names change.
+
+        The labels are compared rather than the whole board because the
+        figures move four times a second and the task list almost never does.
+        """
+        labels = tuple(row.label for row in board.tasks)
+        if labels != self._task_labels:
+            for strip in self.task_strips:
+                self.task_box.remove(strip.box)
+            self.task_strips = [BarStrip() for _ in labels]
+            for strip in self.task_strips:
+                self.task_box.pack_start(strip.box, False, False, 0)
+            self._task_labels = labels
+            if self.task_strips:
+                self.task_box.show_all()
+
+        for strip, row in zip(self.task_strips, board.tasks):
+            strip.apply(row)
+
+        self.note.set_text(board.note)
+        self.note.set_visible(bool(board.note))
 
     def apply_day(self, row) -> None:
         """
@@ -620,6 +861,7 @@ class Overlay(Gtk.Window):
         board = bars_for(self.days.get(), live)
         self.apply_badge(studied_badge(live))
         self.apply_day(board.day)
+        self.apply_tasks(board)
         self.apply_controls(session, wall_ms, boot_ms)
         wanted = tick_interval(state.visible)
         if wanted != self._interval:
