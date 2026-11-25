@@ -45,7 +45,9 @@ class DuringFocus(unittest.TestCase):
         self.assertTrue(state.visible)
         self.assertEqual(state.label, "Focus")
         self.assertEqual(state.clock, "25:00")
-        self.assertEqual(state.detail, "1 of 7")
+        self.assertIn("1 of 7", state.detail)
+        # And when the whole plan ends, which the countdown above cannot say.
+        self.assertIn("left", state.detail)
         self.assertEqual(state.accent, ACCENT_FOCUS)
 
     def test_a_phase_that_just_began_reads_as_its_full_length(self):
@@ -75,6 +77,57 @@ class DuringFocus(unittest.TestCase):
         within_phase = {at(ms).tooltip for ms in (0, 1_000, 60_000, 20 * MINUTE_MS)}
         self.assertEqual(len(within_phase), 1)
         self.assertNotEqual(at(0).tooltip, at(26 * MINUTE_MS).tooltip)
+
+
+class TimeLeftToFinish(unittest.TestCase):
+    """
+    The clock counts this block down. This is the other question: when is the
+    whole thing over, breaks included, which is what you ask before deciding
+    whether to start something else.
+    """
+
+    def _state(self, elapsed_ms, blocks=4, minutes=25):
+        session = Session(
+            FocusSettings(focus_minutes=minutes, focus_blocks_per_set=blocks),
+            START,
+        )
+        return overlay_state(session, START.wall_ms + elapsed_ms,
+                             START.boot_ms + elapsed_ms)
+
+    def test_at_the_start_it_is_the_whole_plan(self):
+        session = Session(FocusSettings(focus_minutes=25, focus_blocks_per_set=4), START)
+        total = session.settings.build_plan().total_ms
+        self.assertEqual(self._state(0).session_remaining_ms, total)
+
+    def test_it_counts_down_with_the_session(self):
+        first = self._state(0).session_remaining_ms
+        later = self._state(10 * MINUTE_MS).session_remaining_ms
+        self.assertEqual(first - later, 10 * MINUTE_MS)
+
+    def test_it_keeps_counting_through_a_break(self):
+        """
+        Breaks are part of when you finish, so the figure must not stall
+        during one. The phase clock restarts; this does not.
+        """
+        session = Session(FocusSettings(focus_minutes=25, focus_blocks_per_set=4), START)
+        during_break = 26 * MINUTE_MS
+        before = self._state(during_break).session_remaining_ms
+        after = self._state(during_break + MINUTE_MS).session_remaining_ms
+        self.assertEqual(before - after, MINUTE_MS)
+
+    def test_it_never_goes_negative(self):
+        session = Session(FocusSettings(focus_minutes=25, focus_blocks_per_set=4), START)
+        total = session.settings.build_plan().total_ms
+        # One tick before the end, since the plan is over after it.
+        self.assertGreaterEqual(self._state(total - 1).session_remaining_ms, 0)
+
+    def test_there_is_none_without_a_session(self):
+        self.assertEqual(overlay_state(None, 1, 1).session_remaining_ms, 0)
+
+    def test_the_detail_line_carries_it(self):
+        detail = self._state(0).detail
+        self.assertIn("\u00b7", detail, "the house separator, not a dash")
+        self.assertIn("left", detail)
 
 
 class DuringABreak(unittest.TestCase):
@@ -443,6 +496,20 @@ class TheProgressBars(unittest.TestCase):
         self.assertEqual(board.day.fraction, 1.0)
         self.assertAlmostEqual(board.tasks[0].fraction, 60 / 180)
         self.assertIn("worked on nothing recognised", board.note)
+
+    def test_the_day_bar_says_how_much_is_left(self):
+        from focus.core.display import bars_for
+
+        board = bars_for(self.day, self._live(45 * 60_000))
+        self.assertIn("45 min of 6 h", board.day.detail)
+        self.assertIn("5 h 15 min left", board.day.detail)
+
+    def test_a_finished_day_says_done_rather_than_nothing_left(self):
+        from focus.core.display import bars_for
+
+        board = bars_for(self.day, self._live(360 * 60_000))
+        self.assertIn("done", board.day.detail)
+        self.assertNotIn("left", board.day.detail)
 
     def test_the_day_bar_stops_at_full(self):
         from focus.core.display import bars_for

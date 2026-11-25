@@ -97,6 +97,15 @@ STYLE = b"""
   border-radius: 14px;
   border: 2px solid rgba(255, 255, 255, 0.10);
   background-image: linear-gradient(to bottom, #232329, #16161a);
+  /*
+   * Padding, not margin. The margins on this widget push the card away from
+   * the window edge, which is what leaves room for the glow; they do nothing
+   * at all for the space between the border and the text inside it. Without
+   * this every label sat hard against the 2px border, and the longest of
+   * them pushed the card wider than the window and spilled out of the
+   * bottom of it.
+   */
+  padding: 10px 14px 8px 14px;
 }
 .card-focus {
   border-color: rgba(249, 115, 22, 0.55);
@@ -216,6 +225,15 @@ def _save_position(x: int, y: int) -> None:
         pass
 
 
+#: How wide the card is, in pixels. Fixed so the window does not move under
+#: the pointer when a figure gains a digit.
+CARD_WIDTH = 250
+
+#: How much text a wrapped label may claim before it wraps. In characters
+#: because that is the unit GTK measures a label's natural width in.
+NOTE_WIDTH_CHARS = 34
+
+
 BAR_CLASSES = ("bar-current", "bar-done", "bar-next", "bar-open", "bar-unknown")
 
 
@@ -233,6 +251,9 @@ class BarStrip:
         self.label = Gtk.Label(xalign=0)
         self.label.get_style_context().add_class("focus-task-label")
         self.label.set_ellipsize(Pango.EllipsizeMode.END)
+        # Same reason as the note: an ellipsized label still asks for its full
+        # natural width unless it is capped, and the task names are long.
+        self.label.set_max_width_chars(NOTE_WIDTH_CHARS)
         self.bar = Gtk.ProgressBar()
         self.bar.set_show_text(False)
         self.bar.get_style_context().add_class("focus-strip")
@@ -334,6 +355,11 @@ class Overlay(Gtk.Window):
         box.get_style_context().add_class("focus-overlay")
 
         self.card = box
+        # Asked for rather than derived from the text. A floating timer whose
+        # width jumps about as the task names and figures change is a window
+        # that will not stay where you put it, and the labels below are
+        # ellipsized or wrapped to fit this rather than the other way round.
+        box.set_size_request(CARD_WIDTH, -1)
         self.label = Gtk.Label(label="Focus")
         self.label.get_style_context().add_class("focus-label")
         self.clock = Gtk.Label(label="0:00")
@@ -383,6 +409,12 @@ class Overlay(Gtk.Window):
         self.note = Gtk.Label(label="", xalign=0, wrap=True)
         self.note.get_style_context().add_class("focus-note")
         self.note.set_no_show_all(True)
+        # Without a maximum a wrapping label reports its whole string as its
+        # natural width, so it widened the card past the window and the text
+        # was drawn outside the border. Wrapping on characters as well as
+        # words so a long url in a note cannot do the same thing again.
+        self.note.set_max_width_chars(NOTE_WIDTH_CHARS)
+        self.note.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
         box.pack_start(self.note, False, False, 0)
 
         box.pack_start(self._settings_panel(), False, False, 0)

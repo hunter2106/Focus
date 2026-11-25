@@ -672,3 +672,80 @@ class TheOneWindow(unittest.TestCase):
         self.window.apply_tasks(bars_for(day, Live(True, True, None, 60_000)))
         self.assertTrue(self.window.note.get_visible())
         self.assertIn("No task is selected", self.window.note.get_text())
+
+
+class TheCardFitsItsText(unittest.TestCase):
+    """
+    The window had text sitting hard against its own border, and a note long
+    enough to push the card wider than the window and spill out of the bottom
+    of it. Both came from the same mistake: margins push the card away from
+    the window edge and do nothing for the space inside the border.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from focus import overlay
+        except (ImportError, ValueError) as error:
+            raise unittest.SkipTest(f"GTK unavailable: {error}")
+        cls.overlay_module = overlay
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+
+        from focus.store import SessionStore
+
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.window = self.overlay_module.Overlay(
+            SessionStore(Path(directory.name) / "session.json")
+        )
+        self.addCleanup(self.window.destroy)
+
+    def test_the_border_has_padding_inside_it(self):
+        style = self.overlay_module.STYLE.decode()
+        card = style[style.index(".focus-overlay {"):]
+        card = card[: card.index("}")]
+        self.assertIn("padding:", card,
+                      "without padding every label sits against the border")
+
+    def test_the_card_asks_for_a_fixed_width(self):
+        width, _ = self.window.card.get_size_request()
+        self.assertEqual(width, self.overlay_module.CARD_WIDTH)
+
+    def test_the_note_cannot_widen_the_card(self):
+        self.assertEqual(self.window.note.get_max_width_chars(),
+                         self.overlay_module.NOTE_WIDTH_CHARS)
+        self.assertTrue(self.window.note.get_line_wrap())
+
+    def test_task_labels_are_capped_and_ellipsized(self):
+        """
+        The cap is the mechanism, so the cap is what is asserted.
+
+        An earlier pair of tests here measured get_preferred_width against the
+        card width instead. Both passed, and neither could ever have failed:
+        a label that has never been realised reports a width of zero, so they
+        were comparing nothing to 250. Asserting the property that prevents
+        the overflow is weaker evidence than measuring it, and far better than
+        measuring a number that is always zero.
+        """
+        from gi.repository import Pango
+
+        strip = self.overlay_module.BarStrip()
+        self.assertEqual(strip.label.get_max_width_chars(),
+                         self.overlay_module.NOTE_WIDTH_CHARS)
+        self.assertEqual(strip.label.get_ellipsize(), Pango.EllipsizeMode.END)
+
+    def test_every_task_strip_built_by_the_window_is_capped(self):
+        from focus.core.activity import Live
+        from focus.core.display import bars_for
+        from focus.core.tasks import Day, Task
+
+        day = Day(tasks=(Task("a task with a deliberately long name " * 3),
+                         Task("another")), daily_minutes=360)
+        self.window.apply_tasks(bars_for(day, Live(True, True, None, 60_000)))
+        self.assertEqual(len(self.window.task_strips), 2)
+        for strip in self.window.task_strips:
+            self.assertEqual(strip.label.get_max_width_chars(),
+                             self.overlay_module.NOTE_WIDTH_CHARS)
