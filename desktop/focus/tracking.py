@@ -25,6 +25,7 @@ import datetime
 import json
 import os
 import pathlib
+from dataclasses import dataclass, replace
 from typing import Callable
 
 from .core.activity import (
@@ -39,9 +40,11 @@ from .core.activity import (
     is_working,
     record_for,
     studied_for,
+    worked_by_task_since,
     worked_since,
 )
 from .core.plan import Session, elapsed_ms
+from .core.tasks import Day, day_from_config
 from .idle import IdleUnavailable
 from .store import write_atomically
 
@@ -49,6 +52,61 @@ from .store import write_atomically
 # sample; this only bounds how much a kill loses, and a few seconds of a
 # session is not worth a write a second for the whole time you are logged in.
 FLUSH_MS = 5_000
+
+#: Where the browser's current tab is published. On tmpfs, because what is on
+#: screen right now has no meaning after a reboot and should not survive one.
+#: Written by the daemon, which is the only process the extension can reach,
+#: and read by the floating timer, which is the only one that counts.
+ACTIVE_PATH = pathlib.Path("/run/focus/active.json")
+
+#: How long a published tab stays believable. Past this it reads as unknown
+#: rather than as still being on that page, so a browser that was closed or
+#: an extension that stopped reporting ends attribution instead of silently
+#: crediting the last thing it saw for hours.
+ACTIVE_STALE_MS = 15_000
+
+
+@dataclass(frozen=True)
+class ActiveTab:
+    """The page in front of you, as last published, with when it was seen."""
+
+    url: str
+    seen_wall_ms: int
+
+    def fresh(self, now_wall_ms: int, stale_ms: int = ACTIVE_STALE_MS) -> bool:
+        age = now_wall_ms - self.seen_wall_ms
+        # A reading from the future is a clock that moved, not a fresh tab.
+        return 0 <= age <= stale_ms
+
+
+class ActiveStore:
+    """
+    Reads the published tab. Never writes, never raises.
+
+    Unreadable, missing, malformed and stale are all one answer to a caller:
+    nothing is known about the tab. They are deliberately not told apart,
+    because every one of them means the same thing for accounting, which is
+    that this second cannot be credited to a task.
+    """
+
+    def __init__(self, path: pathlib.Path | str | None = None):
+        self.path = pathlib.Path(path) if path is not None else ACTIVE_PATH
+
+    def load(self) -> ActiveTab | None:
+        try:
+            raw = json.loads(self.path.read_text())
+        except (FileNotFoundError, json.JSONDecodeError, OSError, UnicodeDecodeError):
+            return None
+        if not isinstance(raw, dict):
+            return None
+        url = str(raw.get("url") or "").strip()
+        if not url:
+            return None
+        try:
+            seen = int(raw.get("seen_wall_ms"))
+        except (TypeError, ValueError):
+            return None
+        return ActiveTab(url=url, seen_wall_ms=seen)
 
 
 def state_dir() -> pathlib.Path:
@@ -72,6 +130,62 @@ def day_start_wall_ms(now_wall_ms: int) -> int:
     moment = datetime.datetime.fromtimestamp(now_wall_ms / 1000)
     midnight = moment.replace(hour=0, minute=0, second=0, microsecond=0)
     return int(midnight.timestamp() * 1000)
+
+
+def config_path() -> pathlib.Path:
+    """
+    The file the user keeps their tasks in.
+
+    The same path the command line reads, derived here rather than imported
+    from cli.py, because the floating timer must not depend on the command
+    line module to know where your own config lives.
+    """
+    home = os.environ.get("XDG_CONFIG_HOME")
+    base = pathlib.Path(home) if home else pathlib.Path.home() / ".config"
+    return base / "focus" / "allowlist.json"
+
+
+def load_day(path: pathlib.Path | str | None = None) -> Day:
+    """The day's tasks, or an empty day. Never raises."""
+    target = pathlib.Path(path) if path is not None else config_path()
+    try:
+        return day_from_config(json.loads(target.read_text()))
+    except (FileNotFoundError, json.JSONDecodeError, OSError, UnicodeDecodeError):
+        return Day()
+
+
+class DayCache:
+    """
+    The day's tasks, re-read only when the file actually changes.
+
+    The timer ticks four times a second while visible, and parsing the config
+    that often to get the same answer would be wasteful for no gain. Keyed on
+    the modification time rather than a timer, so an edit is picked up on the
+    next tick instead of up to some interval later, and an unchanged file
+    costs one stat.
+    """
+
+    def __init__(self, path: pathlib.Path | str | None = None):
+        self.path = pathlib.Path(path) if path is not None else config_path()
+        self._stamp: tuple[int, int] | None = None
+        self._day = Day()
+        self._loaded = False
+
+    def get(self) -> Day:
+        try:
+            info = self.path.stat()
+            stamp = (info.st_mtime_ns, info.st_size)
+        except OSError:
+            # Gone or unreadable. An empty day rather than the last one read,
+            # because a deleted config means no tasks, and keeping the old
+            # list would attribute time to tasks that are no longer set.
+            self._stamp, self._day, self._loaded = None, Day(), True
+            return self._day
+        if not self._loaded or stamp != self._stamp:
+            self._day = load_day(self.path)
+            self._stamp = stamp
+            self._loaded = True
+        return self._day
 
 
 class ActivityStore:
@@ -134,6 +248,8 @@ class Tracker:
         now_wall_ms: int,
         now_boot_ms: int,
         task: str = "",
+        day: Day | None = None,
+        active: ActiveTab | None = None,
     ) -> Live:
         """
         One reading. Call it about once a second from whatever is already
@@ -172,17 +288,21 @@ class Tracker:
                     self.records.values(), day_start_wall_ms(now_wall_ms)
                 ),
                 note=self._note,
+                today_by_task=tuple(sorted(
+                    worked_by_task_since(
+                        self.records.values(), day_start_wall_ms(now_wall_ms)
+                    ).items()
+                )),
             )
 
         key = int(session.start.wall_ms)
         record = self.records.get(key) or Record(start_wall_ms=key, task=task)
         if task and record.task != task:
-            record = Record(
-                start_wall_ms=key,
-                task=task,
-                worked_ms=record.worked_ms,
-                watched_ms=record.watched_ms,
-            )
+            # replace() rather than rebuilding field by field. The hand written
+            # version silently dropped whatever field was added to Record next,
+            # which is exactly what happened the first time: it listed four
+            # fields and the per task figures were lost on every rename.
+            record = replace(record, task=task)
             self._dirty = True
 
         if current is not None and self._previous is not None and snapshot.kind.is_focus:
@@ -191,7 +311,7 @@ class Tracker:
             # change, which is smaller than the thing being measured.
             worked, watched = credit_ms(self._previous, current, self.threshold_ms)
             if watched:
-                record = record.plus(worked, watched)
+                record = record.plus(worked, watched, task=self._credited_to(day, active, now_wall_ms))
                 self._dirty = True
 
         self.records[key] = record
@@ -210,7 +330,31 @@ class Tracker:
                 self.records.values(), day_start_wall_ms(now_wall_ms)
             ),
             note=self._note,
+            today_by_task=tuple(sorted(
+                worked_by_task_since(
+                    self.records.values(), day_start_wall_ms(now_wall_ms)
+                ).items()
+            )),
         )
+
+    def _credited_to(
+        self, day: Day | None, active: ActiveTab | None, now_wall_ms: int
+    ) -> str:
+        """
+        Which of the day's tasks this span counts towards, or nothing.
+
+        Four ways to get nothing, and they are all the same answer: no day
+        configured, no tab published, a tab too old to believe, or a page that
+        is on nobody's list. The time is still counted as worked, because you
+        were at the desk; it is simply not claimed by a task. Guessing a task
+        here would be the one failure that makes every bar untrustworthy.
+        """
+        if day is None or active is None or not day.tasks:
+            return ""
+        if not active.fresh(now_wall_ms):
+            return ""
+        found = day.task_for(active.url)
+        return found.name if found is not None else ""
 
     def _flush(self, now_wall_ms: int, force: bool = False) -> None:
         if not self._dirty:

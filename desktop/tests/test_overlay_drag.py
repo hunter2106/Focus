@@ -335,13 +335,20 @@ class TheTrackedTimeOnTheTimer(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.asked = []
+        self.extras = []
 
         class FakeTracker:
             live = Live(tracking=True, working=True,
                         studied=Studied(45_000, 60_000, 60_000), worked_today_ms=45_000)
 
-            def sample(inner, session, now_wall_ms, now_boot_ms, task=""):
+            def sample(inner, session, now_wall_ms, now_boot_ms, task="", **extra):
+                # **extra rather than the exact signature, and the extras are
+                # recorded so a test can still check what the timer passes.
+                # A fake that mirrors the real signature field by field turns
+                # every new argument into five unrelated failures, which is
+                # noise rather than a finding.
                 self.asked.append((session, now_wall_ms, now_boot_ms, task))
+                self.extras.append(extra)
                 return inner.live
 
         self.tracker = FakeTracker()
@@ -353,6 +360,20 @@ class TheTrackedTimeOnTheTimer(unittest.TestCase):
 
     def _classes(self, widget):
         return widget.get_style_context().list_classes()
+
+    def test_the_timer_hands_over_both_attribution_inputs(self):
+        """
+        The day's tasks and the published tab, every tick.
+
+        Without either one the tracker can still count how long you worked
+        but can never say which task it was, so a timer that stopped passing
+        them would leave every per task figure at zero while the total kept
+        climbing.
+        """
+        self.window.tick()
+        self.assertTrue(self.extras)
+        self.assertIn("day", self.extras[-1])
+        self.assertIn("active", self.extras[-1])
 
     def test_a_tick_asks_the_tracker_and_shows_what_it_said(self):
         self.window.tick()
