@@ -285,6 +285,171 @@ class ShowingWhatThePhoneNeeds(unittest.TestCase):
                 self.assertNotIn(address, ("0.0.0.0", "::"))
 
 
+class ShowingTheDaysTasks(unittest.TestCase):
+    """
+    focusctl tasks, which is a view of the file the user keeps by hand.
+
+    The case that matters is the old shape, because that is what is on this
+    machine right now: one task, no tasks list. A release that stopped
+    understanding it would report no tasks and unblock nothing, while looking
+    like it had simply not been set up yet.
+    """
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.root = pathlib.Path(self.directory.name)
+        self.config = self.root / "allowlist.json"
+
+    def _write(self, raw):
+        self.config.write_text(json.dumps(raw))
+
+    def _run(self):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = cli.main(["--allowlist", str(self.config), "tasks"])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_the_example_split(self):
+        self._write({
+            "daily_minutes": 360,
+            "tasks": [{"name": "first"}, {"name": "second"}, {"name": "third"}],
+        })
+        code, out, _ = self._run()
+        self.assertEqual(code, 0)
+        self.assertIn("3 : 2 : 1", out)
+        self.assertIn("3 h", out)
+        self.assertIn("2 h", out)
+        self.assertIn("1 h", out)
+
+    def test_the_tasks_are_listed_in_priority_order(self):
+        self._write({
+            "daily_minutes": 360,
+            "tasks": [{"name": "alpha"}, {"name": "beta"}],
+        })
+        _, out, _ = self._run()
+        self.assertLess(out.index("alpha"), out.index("beta"))
+
+    def test_the_old_single_task_file_still_reads(self):
+        self._write({
+            "task": "DSA",
+            "sites": {"domains": ["leetcode.com"]},
+            "freeze": ["discord"],
+        })
+        code, out, _ = self._run()
+        self.assertEqual(code, 0)
+        self.assertIn("DSA", out)
+        self.assertIn("leetcode.com", out)
+        self.assertIn("1 task", out)
+
+    def test_one_task_is_not_given_a_split_line(self):
+        self._write({"task": "DSA", "sites": {"domains": ["x.com"]}})
+        _, out, _ = self._run()
+        self.assertNotIn("split", out)
+
+    def test_the_freeze_list_is_not_listed_as_a_task(self):
+        self._write({"freeze": ["discord", "slack"]})
+        _, out, _ = self._run()
+        self.assertIn("no tasks", out)
+        self.assertNotIn("discord", out)
+
+    def test_a_missing_file_says_so_without_failing(self):
+        code, out, _ = self._run()
+        self.assertEqual(code, 0)
+        self.assertIn("no tasks", out)
+
+    def test_junk_in_the_file_does_not_crash(self):
+        self.config.write_text("{not json")
+        code, _, err = self._run()
+        self.assertEqual(code, 0)
+        self.assertIn("Could not read", err)
+
+    def test_a_task_without_sites_is_called_out(self):
+        self._write({"daily_minutes": 360, "tasks": [{"name": "nameonly"}]})
+        _, out, _ = self._run()
+        self.assertIn("nothing will be unblocked", out)
+
+    def test_it_does_not_claim_to_know_what_you_have_done(self):
+        """
+        Per task hours worked are not recorded yet, and the command says so
+        rather than printing a zero that would read as a bad day.
+        """
+        self._write({"daily_minutes": 360, "tasks": [{"name": "a"}]})
+        _, out, _ = self._run()
+        self.assertIn("not recorded yet", out)
+
+
+class WhatASessionWillAllow(unittest.TestCase):
+    """
+    The allowlist a session is started with, built from every task.
+
+    This is the one that would make the app unusable if it were wrong. An
+    allowlist built from only the top priority task would block the second and
+    third tasks outright, so the day could never be worked as planned, and the
+    bars would sit at zero while the blocker looked like it was doing its job.
+    """
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.config = pathlib.Path(self.directory.name) / "allowlist.json"
+        self.config.write_text(json.dumps({
+            "daily_minutes": 360,
+            "tasks": [
+                {"name": "first", "sites": {"urls": ["https://claude.ai/chat/one"]}},
+                {"name": "second", "sites": {"urls": ["https://claude.ai/chat/two"]}},
+                {"name": "third", "sites": {"domains": ["leetcode.com"]}},
+            ],
+            "freeze": ["discord"],
+        }))
+
+    def _allowlist(self):
+        import argparse
+        from contextlib import redirect_stderr
+
+        args = argparse.Namespace(allowlist=str(self.config))
+        with redirect_stderr(io.StringIO()):
+            return cli._read_allowlist(args)
+
+    def test_every_task_is_reachable_not_just_the_first(self):
+        from focus.core.allowlist import is_allowed
+
+        allowlist = self._allowlist()
+        self.assertTrue(is_allowed(allowlist, "https://claude.ai/chat/one"))
+        self.assertTrue(is_allowed(allowlist, "https://claude.ai/chat/two"))
+        self.assertTrue(is_allowed(allowlist, "https://leetcode.com/problems/x"))
+
+    def test_everything_else_is_still_blocked(self):
+        from focus.core.allowlist import is_allowed
+
+        allowlist = self._allowlist()
+        for url in ("https://youtube.com/watch?v=x", "https://reddit.com/",
+                    "https://claude.ai/chat/not-a-task"):
+            self.assertFalse(is_allowed(allowlist, url), url)
+
+    def test_the_freeze_list_survives_the_rebuild(self):
+        self.assertEqual(self._allowlist().freeze, ("discord",))
+
+    def test_a_file_without_a_freeze_list_gets_the_default(self):
+        self.config.write_text(json.dumps({"tasks": [{"name": "a"}]}))
+        self.assertEqual(self._allowlist().freeze, cli.DEFAULT_BLOCKED)
+
+    def test_the_label_names_the_tasks(self):
+        self.assertEqual(self._allowlist().task, "first, second, third")
+
+    def test_an_empty_file_allows_nothing_and_says_so(self):
+        from contextlib import redirect_stderr
+        import argparse
+
+        self.config.write_text("{}")
+        err = io.StringIO()
+        with redirect_stderr(err):
+            allowlist = cli._read_allowlist(argparse.Namespace(allowlist=str(self.config)))
+        self.assertEqual(allowlist.domains, ())
+        self.assertEqual(allowlist.urls, ())
+        self.assertIn("No tasks", err.getvalue())
+
+
 class ShowingHowMuchYouActuallyWorked(unittest.TestCase):
     """
     focusctl studied, which is a view of the file the floating timer keeps.
