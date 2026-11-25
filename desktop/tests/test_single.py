@@ -142,9 +142,20 @@ class TheOverlayUsesIt(unittest.TestCase):
         after = source[source.index("if not claim(OVERLAY_INSTANCE):"):]
         self.assertIn("return 0", after[: after.index("overlay = Overlay")])
 
-    def test_the_main_window_asks_before_spawning_another(self):
-        source = (DESKTOP / "focus" / "gui.py").read_text()
-        self.assertIn("is_running(OVERLAY_INSTANCE)", source)
-        self.assertLess(
-            source.index("is_running(OVERLAY_INSTANCE)"), source.index("subprocess.Popen")
-        )
+    def test_nothing_spawns_a_second_window_any_more(self):
+        """
+        There used to be a separate main window with a button that launched
+        the timer, and it had to check the lock before pressing it. Both are
+        gone: the timer is the whole app, so the only thing that may spawn a
+        process is the privileged action, and that runs focusctl rather than
+        a window.
+        """
+        source = (DESKTOP / "focus" / "overlay.py").read_text()
+        for spawn in ("Popen", "exec", "spawn"):
+            for line in source.splitlines():
+                if spawn in line and "pkexec" not in line and "focusctl" not in line:
+                    self.assertNotIn(
+                        "overlay", line.lower(),
+                        f"something still launches a window: {line.strip()!r}",
+                    )
+        self.assertFalse((DESKTOP / "focus" / "gui.py").exists())

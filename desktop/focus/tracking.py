@@ -10,8 +10,8 @@ your own state directory, readable only by you.
 Exactly one process may run a Tracker, or two of them would credit the same
 second twice. The floating timer is that process: it is autostarted at login,
 it already reads the session once a second, and it is already single instanced
-by a lock it claims before it draws anything. The main window and focusctl
-only ever read this file. If the timer is closed the tracking stops, and the
+by a lock it claims before it draws anything. focusctl only ever reads this
+file. If the timer is closed the tracking stops, and the
 gap shows up as unwatched time rather than as time you did not work, which is
 the honest reading of "nothing was looking".
 
@@ -421,8 +421,8 @@ def today_so_far(
 
     One function returning both rather than two returning one each, because
     there were three places asking for this and one of them asked for only
-    the total. The per task figures came back empty there, so the main window
-    reported that nothing was tracking tasks while the file in front of it
+    the total. The per task figures came back empty there, so the bars
+    reported that nothing was tracking tasks while the file in front of them
     held the numbers. Returning the pair together means a caller cannot get
     half of it.
     """
@@ -444,9 +444,8 @@ def read_only_live(
     """
     The same answer as a Tracker, for a process that must not write.
 
-    The main window and focusctl use this. Only one process may add up the
-    time, and it is the floating timer, so everything else reads the file it
-    keeps. Nothing here can double count because nothing here counts.
+    focusctl uses this. Only one process may add up the time, and it is the
+    floating timer, so everything else reads the file it keeps. Nothing here can double count because nothing here counts.
     """
     records = store.load()
     worked_today, by_task = today_so_far(records, now_wall_ms)

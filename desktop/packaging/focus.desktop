@@ -11,12 +11,7 @@ Categories=Utility;
 Keywords=pomodoro;focus;timer;block;distraction;concentration;
 StartupNotify=true
 StartupWMClass=focus
-Actions=timer;
 
-# Shows in the right click menu on the icon, so the floating timer can be
-# opened on its own without the main window. One entry in the drawer rather
-# than two, since two would be clutter for what is one app.
-[Desktop Action timer]
-Name=Floating timer
-Exec=/opt/focus/bin/focus-overlay
-Icon=focus
+# No right click action for the floating timer any more. It used to open the
+# timer separately from the main window; the entry opens the timer itself now,
+# because the timer is the whole app.

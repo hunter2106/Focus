@@ -9,8 +9,8 @@ and the usual way of doing that, checking whether the recorded pid is alive,
 is wrong the moment that pid is reused.
 
 No gi import here on purpose. The overlay forces GDK_BACKEND=x11 at import
-time, so anything that imports the overlay inherits that, and the main window
-is an ordinary Wayland window that should not.
+time, so anything that imports the overlay inherits that, and this module is
+imported by focusctl, which has no business starting a display connection.
 """
 
 from __future__ import annotations

@@ -7,7 +7,7 @@
 # times a second while visible.
 #
 # NoDisplay keeps it out of the app drawer: it is autostart plumbing, and the
-# drawer already has one Focus entry whose right click menu opens the timer.
+# drawer already has the one Focus entry, and it opens this same window.
 [Desktop Entry]
 Type=Application
 Version=1.0

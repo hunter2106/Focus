@@ -15,7 +15,6 @@ from focus.core.display import (
     TICK_HIDDEN_MS,
     TICK_VISIBLE_MS,
     overlay_state,
-    summary,
     tick_interval,
 )
 from focus.core.plan import MINUTE_MS, FocusSettings, Session, SessionStart
@@ -117,41 +116,6 @@ class ClockTampering(unittest.TestCase):
         honest = overlay_state(session, START.wall_ms + 60_000, START.boot_ms + 60_000)
         cheated = overlay_state(session, START.wall_ms + 9_000_000, START.boot_ms + 60_000)
         self.assertEqual(honest.clock, cheated.clock)
-
-
-class TheMainWindowsText(unittest.TestCase):
-    def test_with_no_session_it_invites_you_to_start_one(self):
-        lines = summary(None, 1, 1, blocking=BLOCKING)
-        self.assertEqual(lines.heading, "No session running")
-        self.assertEqual(lines.clock, "")
-        self.assertIn("discord", lines.blocking)
-
-    def test_it_shows_the_task_the_phase_and_the_plan(self):
-        session = Session(FocusSettings(), START)
-        lines = summary(session, START.wall_ms + 60_000, START.boot_ms + 60_000,
-                        task="DSA: segment trees", blocking=BLOCKING)
-        self.assertEqual(lines.heading, "DSA: segment trees")
-        self.assertIn("Focus, phase 1 of 7", lines.phase)
-        self.assertEqual(lines.clock, "24:00")
-        self.assertIn("7 phases", lines.plan)
-        self.assertIn("1 h 55 min", lines.plan)
-        self.assertIn("25 min focus", lines.plan)
-
-    def test_a_finished_session_says_it_is_waiting_to_be_cleared(self):
-        session = Session(FocusSettings(), START)
-        total = session.settings.build_plan().total_ms
-        lines = summary(session, START.wall_ms + total, START.boot_ms + total, task="x")
-        self.assertIn("Finished", lines.phase)
-        self.assertEqual(lines.clock, "")
-
-    def test_an_unnamed_task_still_gets_a_heading(self):
-        session = Session(FocusSettings(), START)
-        lines = summary(session, START.wall_ms, START.boot_ms)
-        self.assertEqual(lines.heading, "Focus session")
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class HowOftenItLooks(unittest.TestCase):
@@ -322,41 +286,6 @@ class TheTrackedTimeBadge(unittest.TestCase):
         from focus.core.display import studied_badge
 
         self.assertEqual(studied_badge(self._live()).text, "")
-
-
-class WhatTheMainWindowSaysAboutTracking(unittest.TestCase):
-    def _live(self, **kwargs):
-        from focus.core.activity import Live
-
-        defaults = dict(tracking=True, working=False, studied=None, worked_today_ms=0)
-        defaults.update(kwargs)
-        return Live(**defaults)
-
-    def test_it_reports_the_session_and_the_day(self):
-        from focus.core.activity import Studied
-        from focus.core.display import studied_lines
-
-        studied, today = studied_lines(self._live(
-            studied=Studied(1_200_000, 1_500_000, 1_500_000),
-            worked_today_ms=4_000_000,
-        ))
-        self.assertEqual(studied, "Worked 20 min of 25 min focus so far, 80%")
-        self.assertEqual(today, "Today 1 h 6 min")
-
-    def test_it_explains_an_untracked_session_rather_than_staying_silent(self):
-        from focus.core.activity import Studied
-        from focus.core.display import studied_lines
-
-        studied, _ = studied_lines(self._live(
-            tracking=False, studied=Studied(0, 0, 600_000),
-        ))
-        self.assertIn("floating timer", studied)
-        self.assertIn("not running", studied)
-
-    def test_with_no_session_there_is_nothing_to_say_about_one(self):
-        from focus.core.display import studied_lines
-
-        self.assertEqual(studied_lines(self._live())[0], "")
 
 
 class TheProgressBars(unittest.TestCase):
