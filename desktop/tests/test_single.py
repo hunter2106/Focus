@@ -124,9 +124,15 @@ class TheOverlayUsesIt(unittest.TestCase):
         # Checked in the source rather than by running it, because running it
         # opens a window. The order is the point: claiming after the window
         # exists would still draw the extra one.
+        #
+        # Matched on the call rather than on its arguments. An earlier version
+        # looked for "overlay = Overlay(store)" and broke the day the window
+        # gained a second argument, which is a true statement about the text
+        # of the file and says nothing at all about the order of the two
+        # lines this test exists to pin.
         source = (DESKTOP / "focus" / "overlay.py").read_text()
         claim_at = source.index("claim(OVERLAY_INSTANCE)")
-        window_at = source.index("overlay = Overlay(store)")
+        window_at = source.index("overlay = Overlay(")
         self.assertLess(claim_at, window_at)
 
     def test_a_refused_launch_is_not_an_error(self):

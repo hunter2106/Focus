@@ -1,0 +1,371 @@
+"""
+The day's tasks, in priority order, and how the day's hours divide between
+them.
+
+Everything here is pure: values in, values out, no clock, no files, no
+network. The reason is the same one allowlist.py gives. This decides how long
+you are meant to spend on each thing, and a progress bar that argues with the
+file it came from is worse than no progress bar, so the numbers are derived in
+one place and read everywhere else.
+
+The one rule worth stating outright, because the rest of the file is just
+consequences of it:
+
+    the hours are set once, for the day, and every per task figure is
+    derived from that total and the order of the list.
+
+Nothing stores "task two gets two hours". Storing it would mean the total and
+the parts could disagree, and nothing in the code could notice, because both
+would be internally consistent. Change the total or reorder the list and every
+allocation follows, because there is only ever one number written down.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Iterable, Mapping
+
+from .allowlist import Allowlist, Reason, explain
+from .format import format_span
+from .plan import MINUTE_MS
+
+#: How many tasks a day may hold. Past this the split hands the last task
+#: minutes rather than hours, which is not a plan, it is a rounding error with
+#: a name on it.
+MAX_TASKS = 6
+
+#: What the day's total may be, in minutes. Half an hour is the smallest thing
+#: worth dividing; sixteen hours is past the point where the app is the
+#: problem.
+DAILY_RANGE = (30, 960)
+
+#: The default when nothing has been set yet.
+DEFAULT_DAILY_MINUTES = 360
+
+
+def clamp_daily_minutes(minutes: Any) -> int:
+    """The day's total, forced into DAILY_RANGE. Junk becomes the default."""
+    try:
+        value = int(minutes)
+    except (TypeError, ValueError):
+        return DEFAULT_DAILY_MINUTES
+    low, high = DAILY_RANGE
+    return max(low, min(high, value))
+
+
+@dataclass(frozen=True)
+class Task:
+    """
+    One thing to study, and the sites it is studied on.
+
+    The sites are the same two kinds allowlist.py already understands, for the
+    same reason: a domain is a whole site, a url is one page, and a Claude
+    conversation is a url rather than a domain because claude.ai as a whole is
+    not one task.
+    """
+
+    name: str
+    domains: tuple[str, ...] = ()
+    urls: tuple[str, ...] = ()
+
+    @property
+    def allowlist(self) -> Allowlist:
+        """This task's sites, as the thing the blocker already understands."""
+        return Allowlist(task=self.name, domains=self.domains, urls=self.urls)
+
+    def matches(self, url: str) -> bool:
+        """
+        Whether a URL is this task being worked on.
+
+        Stricter than is_allowed on purpose. A browser's own pages and
+        about:blank are allowed to exist during a session, because blocking
+        them breaks the browser, but they are not a task being studied and
+        must never earn credit towards one.
+        """
+        return explain(self.allowlist, url) in (Reason.DOMAIN, Reason.URL)
+
+    def to_dict(self) -> dict:
+        return {
+            "name": self.name,
+            "sites": {"domains": list(self.domains), "urls": list(self.urls)},
+        }
+
+    @staticmethod
+    def from_dict(raw: Mapping) -> "Task":
+        sites = raw.get("sites") or {}
+        return Task(
+            name=str(raw.get("name") or "").strip(),
+            domains=_clean(sites.get("domains")),
+            urls=_clean(sites.get("urls")),
+        )
+
+
+def _clean(values: Iterable | None) -> tuple[str, ...]:
+    if not values:
+        return ()
+    out = []
+    for value in values:
+        text = str(value).strip()
+        if text:
+            out.append(text)
+    return tuple(out)
+
+
+def weights_for(count: int) -> tuple[int, ...]:
+    """
+    The share each priority gets, highest first.
+
+    Three tasks are 3:2:1, which is where this came from: six hours over three
+    tasks is three, two and one. The general form is the same descent, so the
+    first task always gets the largest share and the last always gets the
+    smallest, with the gap between neighbours constant.
+
+    A straight descent rather than anything cleverer because it is the only
+    one that can be explained in a sentence to the person it is rationing, and
+    a split nobody can predict is a split nobody will trust.
+    """
+    if count <= 0:
+        return ()
+    return tuple(range(count, 0, -1))
+
+
+def allocations_ms(count: int, daily_minutes: int) -> tuple[int, ...]:
+    """
+    Milliseconds for each priority, highest first, summing to exactly the day.
+
+    Largest remainder, not rounding. The leftover goes to the largest
+    remainders, ties broken towards the higher priority, so the answer is the
+    same every time rather than depending on dictionary order.
+
+    Rounding each share instead would give the same answer today. That was
+    checked rather than assumed: across every legal total and every task count
+    this file allows, 5586 combinations, rounding and largest remainder agree
+    exactly and both add up. So this is not a bug fix, and a test that claimed
+    to catch rounding here would be claiming something false.
+
+    It is still largest remainder, because it is exact by construction rather
+    than by coincidence. The agreement depends on MINUTE_MS sharing factors
+    with the divisors that MAX_TASKS produces; raise MAX_TASKS or change the
+    units and rounding can start losing a millisecond, while this cannot. The
+    invariant is pinned by a test over the whole domain, not by this comment.
+    """
+    if count <= 0:
+        return ()
+    total = clamp_daily_minutes(daily_minutes) * MINUTE_MS
+    weights = weights_for(count)
+    divisor = sum(weights)
+
+    shares = [total * weight // divisor for weight in weights]
+    remainders = [total * weight % divisor for weight in weights]
+
+    leftover = total - sum(shares)
+    # Highest remainder first, then highest priority. Both keys descend, so
+    # the index is negated rather than reversed.
+    order = sorted(range(count), key=lambda i: (-remainders[i], i))
+    for i in order[:leftover]:
+        shares[i] += 1
+
+    return tuple(shares)
+
+
+@dataclass(frozen=True)
+class Day:
+    """
+    What you mean to do today: the tasks in order, and the hours in total.
+
+    The allocations are a method rather than a field. That is the whole design
+    in one line: there is no way to write down a day whose parts disagree with
+    its total, because the parts are not written down at all.
+    """
+
+    tasks: tuple[Task, ...] = ()
+    daily_minutes: int = DEFAULT_DAILY_MINUTES
+
+    @property
+    def total_ms(self) -> int:
+        return clamp_daily_minutes(self.daily_minutes) * MINUTE_MS
+
+    def allocations(self) -> tuple[int, ...]:
+        return allocations_ms(len(self.tasks), self.daily_minutes)
+
+    def allocation_for(self, name: str) -> int:
+        """Milliseconds meant for one task by name, or zero if it is not in the day."""
+        for task, allocated in zip(self.tasks, self.allocations()):
+            if task.name == name:
+                return allocated
+        return 0
+
+    def task_for(self, url: str) -> Task | None:
+        """
+        Which task a URL counts towards, or None.
+
+        Priority order decides ties, and ties are not rare: a stackoverflow
+        tab can plausibly belong to any of them. Giving it to the highest
+        priority task that claims it is the only answer that does not need a
+        rule nobody can remember.
+        """
+        for task in self.tasks:
+            if task.matches(url):
+                return task
+        return None
+
+    def allowlist(self, freeze: tuple[str, ...] = (), label: str = "") -> Allowlist:
+        """
+        Everything the browser may open today, as one value.
+
+        The union of every task, not just the one you are supposed to be on.
+        Allowing only the current task would mean the app decides when you
+        switch, and the first time it was wrong about that you would turn the
+        whole thing off. The progress bars are what apply the pressure; the
+        allowlist only keeps the distractions out.
+        """
+        domains: list[str] = []
+        urls: list[str] = []
+        for task in self.tasks:
+            for domain in task.domains:
+                if domain not in domains:
+                    domains.append(domain)
+            for url in task.urls:
+                if url not in urls:
+                    urls.append(url)
+        return Allowlist(
+            task=label or ", ".join(task.name for task in self.tasks),
+            domains=tuple(domains),
+            urls=tuple(urls),
+            freeze=freeze,
+        )
+
+    def sanitized(self) -> "Day":
+        """
+        A day that can be stored: named tasks only, no duplicates, capped.
+
+        Names are the key everything else uses to find a task's hours, so two
+        tasks with one name would make "how long on this" ambiguous, and an
+        unnamed task could never be reported at all.
+        """
+        seen: set[str] = set()
+        kept: list[Task] = []
+        for task in self.tasks:
+            name = task.name.strip()
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            kept.append(Task(name=name, domains=task.domains, urls=task.urls))
+            if len(kept) >= MAX_TASKS:
+                break
+        return Day(tasks=tuple(kept), daily_minutes=clamp_daily_minutes(self.daily_minutes))
+
+    def to_dict(self) -> dict:
+        return {
+            "daily_minutes": clamp_daily_minutes(self.daily_minutes),
+            "tasks": [task.to_dict() for task in self.tasks],
+        }
+
+    @staticmethod
+    def from_dict(raw: Any) -> "Day":
+        """Never raises. Anything unreadable becomes an empty day."""
+        if not isinstance(raw, Mapping):
+            return Day()
+        raw_tasks = raw.get("tasks")
+        tasks: list[Task] = []
+        if isinstance(raw_tasks, (list, tuple)):
+            for entry in raw_tasks:
+                if isinstance(entry, Mapping):
+                    tasks.append(Task.from_dict(entry))
+        return Day(
+            tasks=tuple(tasks),
+            daily_minutes=clamp_daily_minutes(raw.get("daily_minutes")),
+        ).sanitized()
+
+
+@dataclass(frozen=True)
+class Progress:
+    """One bar: what was meant, what happened."""
+
+    name: str
+    allocated_ms: int
+    worked_ms: int
+
+    @property
+    def fraction(self) -> float:
+        """Clamped to one, so a bar cannot draw past its own end."""
+        if self.allocated_ms <= 0:
+            return 1.0 if self.worked_ms > 0 else 0.0
+        return min(1.0, self.worked_ms / self.allocated_ms)
+
+    @property
+    def percent(self) -> int:
+        return int(round(self.fraction * 100))
+
+    @property
+    def remaining_ms(self) -> int:
+        return max(0, self.allocated_ms - self.worked_ms)
+
+    @property
+    def done(self) -> bool:
+        return self.allocated_ms > 0 and self.worked_ms >= self.allocated_ms
+
+    @property
+    def overrun_ms(self) -> int:
+        """
+        Time past the allocation, kept rather than clipped.
+
+        The bar stops at full, but the figure does not, because four hours on
+        the first task when three were planned is the thing worth telling you
+        about and silently discarding it would hide it.
+        """
+        return max(0, self.worked_ms - self.allocated_ms)
+
+    def describe(self) -> str:
+        if self.allocated_ms <= 0:
+            return f"{self.name}: {format_span(self.worked_ms)}"
+        if self.done:
+            extra = f", {format_span(self.overrun_ms)} over" if self.overrun_ms else ""
+            return f"{self.name}: done, {format_span(self.worked_ms)}{extra}"
+        return (
+            f"{self.name}: {format_span(self.worked_ms)}"
+            f" of {format_span(self.allocated_ms)}, {format_span(self.remaining_ms)} left"
+        )
+
+
+def progress_for(day: Day, worked_by_name: Mapping[str, int]) -> tuple[Progress, ...]:
+    """One bar per task, in priority order."""
+    return tuple(
+        Progress(
+            name=task.name,
+            allocated_ms=allocated,
+            worked_ms=max(0, int(worked_by_name.get(task.name, 0))),
+        )
+        for task, allocated in zip(day.tasks, day.allocations())
+    )
+
+
+def day_progress(day: Day, worked_by_name: Mapping[str, int]) -> Progress:
+    """
+    The one bar across the whole day.
+
+    Counts only time on the day's tasks. Time on something else was either
+    blocked or was not a task, and either way it is not progress towards this.
+    """
+    worked = sum(max(0, int(worked_by_name.get(task.name, 0))) for task in day.tasks)
+    return Progress(name="Today", allocated_ms=day.total_ms, worked_ms=worked)
+
+
+def behind(progresses: Iterable[Progress]) -> Progress | None:
+    """
+    Which task is furthest behind, and so the one to be on now.
+
+    By fraction of its own allocation rather than by minutes left, because the
+    allocations differ: twenty minutes short of a one hour task is further
+    behind than twenty minutes short of a three hour one, and the point is to
+    finish the day evenly rather than to finish the biggest thing first.
+
+    Ties go to the higher priority, which is what the input order already is.
+    """
+    best: Progress | None = None
+    for progress in progresses:
+        if progress.done:
+            continue
+        if best is None or progress.fraction < best.fraction:
+            best = progress
+    return best
