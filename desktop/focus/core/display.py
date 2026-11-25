@@ -55,6 +55,12 @@ class OverlayState:
     progress: float
     blocking: tuple[str, ...] = ()
 
+    #: Milliseconds until the last phase of the plan ends, breaks included.
+    #: The clock counts down this block; this is the one that answers "when
+    #: am I finished", which is a different question and the one you ask when
+    #: deciding whether to start something else.
+    session_remaining_ms: int = 0
+
     @property
     def tooltip(self) -> str:
         """
@@ -93,14 +99,24 @@ def overlay_state(
         return OverlayState(False, "Done", "", "Session finished", ACCENT_IDLE, 0.0)
 
     accent = ACCENT_FOCUS if snapshot.kind.is_focus else ACCENT_BREAK
+    plan = session.settings.build_plan()
+    done_ms = plan.start_of_phase_ms(snapshot.index) + snapshot.elapsed_in_phase_ms
+    session_remaining_ms = max(0, plan.total_ms - done_ms)
     return OverlayState(
         visible=True,
         label=PHASE_LABELS[snapshot.kind],
         clock=format_clock(snapshot.remaining_ms),
-        detail=f"{snapshot.human_index} of {snapshot.total_phases}",
+        # The phase, then the whole session. Two numbers because they answer
+        # different questions: the clock above says how long this block has
+        # left, and this says when the plan is over, breaks included.
+        detail=(
+            f"{snapshot.human_index} of {snapshot.total_phases}"
+            f" \u00b7 {format_span(session_remaining_ms)} left"
+        ),
         accent=accent,
         progress=snapshot.fraction_done,
         blocking=blocking if snapshot.kind.is_focus else (),
+        session_remaining_ms=session_remaining_ms,
     )
 
 
@@ -212,9 +228,13 @@ def bars_for(day: Day, live: Live) -> BarBoard:
         )
 
     total = day.total_ms
+    day_left = max(0, total - worked_today)
     day_row = BarRow(
         label="Today",
-        detail=f"{format_worked(worked_today)} of {format_worked(total)}",
+        detail=(
+            f"{format_worked(worked_today)} of {format_worked(total)}"
+            + (f", {format_worked(day_left)} left" if day_left else ", done")
+        ),
         fraction=min(1.0, worked_today / total) if total > 0 else 0.0,
         state=BAR_DAY,
     )

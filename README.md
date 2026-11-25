@@ -115,7 +115,18 @@ names for the same program, because the autostart entry and a year of muscle
 memory both use the second one and an alias costs four lines of shell.
 
 Shrunk it carries the countdown, play, stop, the cog, the phase bar, the day
-bar and one bar per task. The cog expands that same window to show how long
+bar and one bar per task. Under the clock are two numbers that answer
+different questions: which phase you are in, and how long until the whole
+plan is over, breaks included. The big clock counts this block down; you ask
+the other one before deciding whether to start something else. The day bar
+says the same thing for the day's hours.
+
+The card has a fixed width and padding inside its border. Both were bugs
+first: margins push the card away from the window edge and do nothing for the
+space between the border and the text, so every label sat hard against it,
+and a wrapping label with no cap reports its whole string as its natural
+width, which pushed the card wider than the window and spilled the note out
+of the bottom. The cog expands that same window to show how long
 you want to work for, the block length, and a preview of the plan you would
 get. Nothing fades in on hover any more: the play button is the only way to
 start a session, and a control you find by waving the pointer at it is not a
@@ -764,7 +775,7 @@ sizes itself.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 771 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 784 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked
