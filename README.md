@@ -329,12 +329,26 @@ where the parts exceed the whole. A stored row that claims otherwise is
 dropped to unattributed rather than scaled, because there is no honest way to
 tell which of the two numbers is the wrong one.
 
+#### One window
+
+The floating timer is the whole app. Shrunk it carries play, stop, the cog,
+the countdown, and the bars; the cog expands that same window rather than
+opening another.
+
+Two windows showing the same countdown could disagree about it, and one of
+them was always the one you had not opened. There is only one now, so there is
+nothing to keep in step. It also means the controls are visible without
+hovering: they used to fade in on hover, which suited a readout and not an
+app, since the play button is the only way to start anything.
+
 #### The bars
 
-The main window draws the day's bar and one per task, in priority order. The
-floating timer carries two bars: the thick one is how far through this block
-you are, and the thin one under it is the day's total, which is the only
-figure on the timer that does not reset when a session ends.
+The window draws the day's bar and one per task, in priority order, in the
+shrunk view. They are not behind the cog on purpose: the thing worth seeing at
+a glance is which task is starving, and a figure you must open something to
+read is a figure you will not look at. The thick bar is how far through this
+block you are; the thin one under it is the day's total, which is the only
+figure here that does not reset when a session ends.
 
 The day bar and the task bars deliberately measure different things, and that
 is why they can disagree. The day bar counts every minute you worked, because
@@ -736,7 +750,7 @@ sizes itself.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 779 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 801 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked

@@ -157,31 +157,39 @@ class HoverControls(unittest.TestCase):
     def _leave(self, detail):
         return types.SimpleNamespace(detail=detail)
 
-    def test_the_row_is_invisible_and_untouchable_until_hovered(self):
-        self.assertEqual(self.window.controls.get_opacity(), 0.0)
-        self.assertFalse(self.window.controls.get_sensitive())
-
-    def test_entering_reveals_it(self):
-        self.window._on_enter(None, None)
+    def test_the_row_is_there_without_hovering(self):
+        """
+        Changed deliberately. The row used to fade in on hover, which suited
+        a window that was only a readout. This window is the whole app now, so
+        play, stop and the cog are the shrunk view rather than something you
+        have to discover by waving the pointer at it.
+        """
         self.assertEqual(self.window.controls.get_opacity(), 1.0)
         self.assertTrue(self.window.controls.get_sensitive())
 
-    def test_leaving_hides_it_again(self):
+    def test_hovering_changes_nothing_about_it(self):
         from gi.repository import Gdk
 
         self.window._on_enter(None, None)
+        self.assertEqual(self.window.controls.get_opacity(), 1.0)
         self.window._on_leave(None, self._leave(Gdk.NotifyType.ANCESTOR))
-        self.assertEqual(self.window.controls.get_opacity(), 0.0)
+        self.assertEqual(self.window.controls.get_opacity(), 1.0)
+        self.assertTrue(self.window.controls.get_sensitive())
+
+    def test_leaving_is_still_tracked_for_the_drag_code(self):
+        from gi.repository import Gdk
+
+        self.window._on_enter(None, None)
+        self.assertTrue(self.window._hovered)
+        self.window._on_leave(None, self._leave(Gdk.NotifyType.ANCESTOR))
+        self.assertFalse(self.window._hovered)
 
     def test_moving_onto_a_button_does_not_count_as_leaving(self):
-        # The one that matters. Without this the row fades out as you reach
-        # for it, so the buttons can be seen and never pressed.
         from gi.repository import Gdk
 
         self.window._on_enter(None, None)
         self.window._on_leave(None, self._leave(Gdk.NotifyType.INFERIOR))
-        self.assertEqual(self.window.controls.get_opacity(), 1.0)
-        self.assertTrue(self.window.controls.get_sensitive())
+        self.assertTrue(self.window._hovered)
 
     def test_it_offers_start_stop_and_settings(self):
         labels = [child.get_label() for child in self.window.controls.get_children()]
@@ -455,3 +463,205 @@ class OnlyOneProcessCountsTheTime(unittest.TestCase):
         source = self._source("daemon.py")
         self.assertNotIn("tracking", source)
         self.assertNotIn("Tracker", source)
+
+
+class TheOneWindow(unittest.TestCase):
+    """
+    The timer is the whole app now: shrunk it carries play, stop, the cog and
+    the bars, and the cog expands the same window instead of opening another.
+
+    Two windows showing the same countdown could disagree about it, and one of
+    them was always the one you had not opened. There is only one now, so there
+    is nothing to keep in step.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from focus import overlay
+        except (ImportError, ValueError) as error:
+            raise unittest.SkipTest(f"GTK unavailable: {error}")
+        cls.overlay_module = overlay
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+
+        from focus.store import SessionStore
+
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.window = self.overlay_module.Overlay(
+            SessionStore(Path(directory.name) / "session.json")
+        )
+        self.addCleanup(self.window.destroy)
+
+    # -- the shrunk view ------------------------------------------------
+
+    def test_shrunk_it_has_play_stop_and_the_cog(self):
+        labels = [child.get_label() for child in self.window.controls.get_children()]
+        self.assertEqual(labels, ["▶", "■", "⚙"])
+
+    def test_shrunk_it_has_the_phase_bar_and_the_day_bar(self):
+        self.assertIsNotNone(self.window.bar)
+        self.assertIsNotNone(self.window.day_bar)
+
+    def test_shrunk_it_has_room_for_one_bar_per_task(self):
+        self.assertIsNotNone(self.window.task_box)
+        self.assertEqual(self.window.task_strips, [])
+
+    def test_the_settings_start_closed(self):
+        self.assertFalse(self.window.settings.get_visible())
+
+    # -- expanding ------------------------------------------------------
+
+    def test_the_cog_expands_and_shrinks_the_same_window(self):
+        self.window._on_settings(None)
+        self.assertTrue(self.window.settings.get_visible())
+        self.window._on_settings(None)
+        self.assertFalse(self.window.settings.get_visible())
+
+    def test_expanding_opens_no_second_window(self):
+        """
+        The cog used to launch the separate main window as a subprocess. If it
+        ever does again, this catches it: nothing here may spawn anything.
+        """
+        import subprocess
+
+        calls = []
+        original = subprocess.Popen
+        subprocess.Popen = lambda *a, **k: calls.append(a) or original(["true"])
+        try:
+            self.window._on_settings(None)
+        finally:
+            subprocess.Popen = original
+        self.assertEqual(calls, [])
+
+    def test_the_panel_holds_the_plan_controls(self):
+        self.window._on_settings(None)
+        self.assertIsNotNone(self.window.target_buttons)
+        self.assertIsNotNone(self.window.block_minutes)
+        self.assertIsNotNone(self.window.plan_label)
+
+    def test_the_plan_preview_says_what_you_would_get(self):
+        self.window._on_settings(None)
+        text = self.window.plan_label.get_text()
+        self.assertIn("min", text)
+        self.assertIn("with breaks", text)
+
+    # -- the target ----------------------------------------------------
+
+    def test_a_target_is_selected_to_begin_with(self):
+        self.assertEqual(self.window.target_minutes, 120)
+        self.assertTrue(self.window.target_buttons[120].get_active())
+
+    def test_choosing_another_target_deselects_the_first(self):
+        self.window.target_buttons[60].set_active(True)
+        self.assertEqual(self.window.target_minutes, 60)
+        self.assertFalse(self.window.target_buttons[120].get_active())
+
+    def test_a_target_cannot_be_left_unselected(self):
+        """
+        Clicking the live one again would otherwise clear it, and a session
+        with no target cannot be planned.
+        """
+        self.window.target_buttons[120].set_active(False)
+        self.assertTrue(self.window.target_buttons[120].get_active())
+        self.assertEqual(self.window.target_minutes, 120)
+
+    def test_the_custom_row_only_shows_for_custom(self):
+        self.window._on_settings(None)
+        self.assertFalse(self.window.custom_row.get_visible())
+        self.window.target_buttons[None].set_active(True)
+        self.assertTrue(self.window.custom_row.get_visible())
+
+    def test_custom_uses_the_typed_number(self):
+        self.window.target_buttons[None].set_active(True)
+        self.window.custom_minutes.set_value(90)
+        self.assertEqual(self.window._chosen_target(), 90)
+
+    def test_the_preview_follows_the_block_length(self):
+        self.window._on_settings(None)
+        self.window.block_minutes.set_value(50)
+        first = self.window.plan_label.get_text()
+        self.window.block_minutes.set_value(25)
+        self.assertNotEqual(first, self.window.plan_label.get_text())
+
+    # -- play ----------------------------------------------------------
+
+    def test_play_passes_the_chosen_target_and_block_length(self):
+        asked = []
+        self.window._run_privileged = asked.append
+        self.window.target_buttons[60].set_active(True)
+        self.window.block_minutes.set_value(30)
+        self.window._on_start(None)
+        self.assertEqual(asked, [["start", "--target", "60", "--focus", "30"]])
+
+    def test_play_passes_a_custom_target(self):
+        asked = []
+        self.window._run_privileged = asked.append
+        self.window.target_buttons[None].set_active(True)
+        self.window.custom_minutes.set_value(45)
+        self.window._on_start(None)
+        self.assertIn("45", asked[0])
+
+    def test_stop_asks_for_nothing_else(self):
+        asked = []
+        self.window._run_privileged = asked.append
+        self.window._on_stop(None)
+        self.assertEqual(asked, [["stop"]])
+
+    # -- the bars ------------------------------------------------------
+
+    def test_the_task_bars_appear_for_the_configured_tasks(self):
+        from focus.core.activity import Live
+        from focus.core.display import bars_for
+        from focus.core.tasks import Day, Task
+
+        day = Day(tasks=(Task("prep"), Task("guide")), daily_minutes=360)
+        board = bars_for(day, Live(True, True, None, 60_000, chosen="prep"))
+        self.window.apply_tasks(board)
+        self.assertEqual(len(self.window.task_strips), 2)
+        self.assertIn("prep", self.window.task_strips[0].label.get_text())
+
+    def test_the_strips_are_reused_rather_than_rebuilt(self):
+        from focus.core.activity import Live
+        from focus.core.display import bars_for
+        from focus.core.tasks import Day, Task
+
+        day = Day(tasks=(Task("prep"), Task("guide")), daily_minutes=360)
+        self.window.apply_tasks(bars_for(day, Live(True, True, None, 60_000)))
+        first = list(self.window.task_strips)
+        self.window.apply_tasks(bars_for(day, Live(True, True, None, 120_000)))
+        self.assertEqual([id(s) for s in first],
+                         [id(s) for s in self.window.task_strips])
+
+    def test_changing_the_task_list_rebuilds_them(self):
+        from focus.core.activity import Live
+        from focus.core.display import bars_for
+        from focus.core.tasks import Day, Task
+
+        two = Day(tasks=(Task("prep"), Task("guide")), daily_minutes=360)
+        three = Day(tasks=(Task("prep"), Task("guide"), Task("ref")), daily_minutes=360)
+        self.window.apply_tasks(bars_for(two, Live(True, True, None, 0)))
+        self.window.apply_tasks(bars_for(three, Live(True, True, None, 0)))
+        self.assertEqual(len(self.window.task_strips), 3)
+
+    def test_the_note_is_hidden_when_there_is_nothing_to_say(self):
+        from focus.core.activity import Live
+        from focus.core.display import bars_for
+        from focus.core.tasks import Day, Task
+
+        day = Day(tasks=(Task("prep"),), daily_minutes=360)
+        self.window.apply_tasks(bars_for(day, Live(True, True, None, 0)))
+        self.assertFalse(self.window.note.get_visible())
+
+    def test_the_note_shows_when_nothing_is_selected(self):
+        from focus.core.activity import Live
+        from focus.core.display import bars_for
+        from focus.core.tasks import Day, Task
+
+        day = Day(tasks=(Task("prep"),), daily_minutes=360)
+        self.window.apply_tasks(bars_for(day, Live(True, True, None, 60_000)))
+        self.assertTrue(self.window.note.get_visible())
+        self.assertIn("No task is selected", self.window.note.get_text())
