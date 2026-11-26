@@ -786,7 +786,7 @@ clone builds without touching any shell profile:
 
 ```
 cd android
-./gw :app:testDebugUnitTest     # 162 unit tests
+./gw :app:testDebugUnitTest     # 171 unit tests
 ./gw :app:assembleDebug         # app/build/outputs/apk/debug/app-debug.apk
 ./gw :app:lintDebug
 ```
@@ -813,7 +813,7 @@ Two things worth remembering about this combination:
 ### The phone
 
 `core/` is pure Kotlin with no Android imports, so it is tested on the JVM with
-no device and no emulator. 162 tests cover the plan shape, phase boundaries,
+no device and no emulator. 171 tests cover the plan shape, phase boundaries,
 clock tampering, settings clamping, the lockout case, time formatting, what the
 block screen should do before anything has loaded, how the timer screen sizes
 itself, and the day's task split.
@@ -881,6 +881,23 @@ may be a build that has never heard of the endpoint, and neither is a reason
 to interrupt a countdown. Only one send is ever in flight, so a wedged daemon
 cannot collect a thread every fifteen seconds.
 
+#### The phone's bars
+
+`core/Bars.kt` decides what every bar says and the Compose file draws it,
+which is the same split the desktop uses and for the same reason: deciding
+needs no toolkit, no screen and no clock.
+
+None of that text goes through `stringResource`. The wording is not the
+phone's to choose: it is a shared fact with the laptop, pinned by
+`bars.json`, and a translation applied on one device and not the other would
+quietly break the thing that fixture exists to protect.
+
+The phone knows less than the laptop, and its bars say so rather than
+guessing. It has no selected task and no tracking of its own, so there is no
+blue "now" bar and no "at the desk" row, and when the PC has reported nothing
+at all every bar is drawn washed out with `?` for both percentages rather
+than `0.00%`.
+
 #### Two implementations of one calculation
 
 The day's hours divide by the same rule on both devices, so the rule exists
@@ -894,8 +911,15 @@ fixture matches what Python computes; the Kotlin's asserts it matches what
 Kotlin computes. Change either side and one of those goes red, so drift
 cannot be silent, which is the only property worth having here.
 
-The sample is 372 cases and deliberately weighted to the small end of the
-range, where the remainders are: the divisor for six tasks is 21 and sixty
+There are two such files. `allocations.json` pins the arithmetic and
+`bars.json` pins the wording, because a figure that reads one way on the
+laptop and another on the phone is two facts rather than one. Only the
+comparable part of the wording is in the second: the phone has no selected
+task, no tracking of its own and a different note under the bars, so those
+are deliberately left out of the contract.
+
+The allocation sample is 372 cases and deliberately weighted to the small end
+of the range, where the remainders are: the divisor for six tasks is 21 and sixty
 thousand does not divide by it. A fixture sampled at round hours would divide
 evenly every time and prove nothing about the part most likely to be
 transcribed wrongly.
@@ -904,7 +928,7 @@ transcribed wrongly.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 878 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 880 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked

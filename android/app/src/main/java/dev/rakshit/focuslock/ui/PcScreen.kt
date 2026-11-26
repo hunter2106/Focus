@@ -33,6 +33,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.rakshit.focuslock.R
 import dev.rakshit.focuslock.core.SyncAction
+import dev.rakshit.focuslock.core.barsFor
 import dev.rakshit.focuslock.core.formatClock
 import dev.rakshit.focuslock.service.Permissions
 
@@ -192,6 +193,12 @@ fun PcScreen() {
                             ),
                             style = MaterialTheme.typography.bodySmall,
                         )
+                    }
+                    if (remote.day.tasks.isNotEmpty() || remote.progress != null) {
+                        // Only once there is something to divide. A day with
+                        // no tasks and nothing reported would draw a row of
+                        // bars that all said the same nothing.
+                        TaskBars(barsFor(remote.day, remote.progress))
                     }
                 }
 

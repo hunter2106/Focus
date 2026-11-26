@@ -29,3 +29,18 @@ fun formatSpan(ms: Long): String {
         else -> "$minutes min"
     }
 }
+
+/**
+ * Like [formatSpan], but says something during the first minute.
+ *
+ * formatSpan floors to whole minutes, which is right for a plan length and
+ * wrong for a total that starts at zero and is being watched: a figure that
+ * reads "0 min" for the first minute of every session looks broken.
+ *
+ * Mirrors format_worked in desktop/focus/core/activity.py.
+ */
+fun formatWorked(ms: Long): String {
+    val safe = ms.coerceAtLeast(0L)
+    return if (safe < MINUTE_MS) "${safe / 1000L}s" else formatSpan(safe)
+}
+
