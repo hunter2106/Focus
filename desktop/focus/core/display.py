@@ -250,8 +250,12 @@ def bars_for(day: Day, live: Live) -> BarBoard:
             # suggestion, because what is actually happening is more use than
             # what was planned, and seeing it is how you catch having left the
             # choice on the wrong task.
+            # No "now" and no "of": the name has its own column beside this
+            # one and the bar is already blue. Three ways of saying the same
+            # thing in a strip 250 pixels wide left no room for the name,
+            # which is the part you actually need to read.
             state = BAR_CURRENT
-            detail = f"{format_worked(row.worked_ms)} of {format_worked(row.allocated_ms)}, now"
+            detail = f"{format_worked(row.worked_ms)} / {format_worked(row.allocated_ms)}"
         elif not live.chosen and attributed <= 0 and worked_today > 0:
             # Worked, and nothing says on what. Drawn as unknown rather than
             # as nothing done, because the first is a setup problem and the
@@ -262,13 +266,13 @@ def bars_for(day: Day, live: Live) -> BarBoard:
             # drawing it washed out told you the app had not noticed your
             # choice, which was the opposite of true.
             state = BAR_UNKNOWN
-            detail = f"of {format_worked(row.allocated_ms)}, not reported"
+            detail = f"? / {format_worked(row.allocated_ms)}"
         elif row.done:
             state = BAR_DONE
-            detail = f"done, {format_worked(row.worked_ms)}"
+            detail = "done"
         else:
             state = BAR_NEXT if next_up is not None and next_up.name == row.name else BAR_OPEN
-            detail = f"{format_worked(row.worked_ms)} of {format_worked(row.allocated_ms)}"
+            detail = f"{format_worked(row.worked_ms)} / {format_worked(row.allocated_ms)}"
         bars.append(
             BarRow(label=row.name, detail=detail, fraction=row.fraction, state=state)
         )

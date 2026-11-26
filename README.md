@@ -115,7 +115,18 @@ names for the same program, because the autostart entry and a year of muscle
 memory both use the second one and an alias costs four lines of shell.
 
 Shrunk it carries the countdown, play, stop, the cog, the phase bar, the day
-bar and one bar per task. Under the clock are two numbers that answer
+bar and one bar per task. A task strip is two columns, the name on the left
+and the figure on the right. One column read
+`DSA: segment trees and range queries of 6 h, not re...`, where the ellipsis
+ate the only part that changes; the name shrinks now and the figure never
+does. The whole name is on the strip's tooltip.
+
+Behind the cog, as well as the plan controls, is a numbered button per task
+for saying which one you are on, matching the bars above it. Selecting is
+there; adding is not. A task is a name and a list of sites, the sites are the
+blocking rule, and editing them in a window 250 pixels wide would be worse
+than editing the file, so the panel says where the file is instead of
+pretending otherwise. Under the clock are two numbers that answer
 different questions: which phase you are in, and how long until the whole
 plan is over, breaks included. The big clock counts this block down; you ask
 the other one before deciding whether to start something else. The day bar
@@ -775,7 +786,7 @@ sizes itself.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 784 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 801 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked

@@ -56,6 +56,7 @@ from .core.display import (  # noqa: E402
 )
 from .core.geometry import Drag, Rect, clamp_to_monitors  # noqa: E402
 from .core.plan import FocusSettings  # noqa: E402
+from .core.tasks import Chosen, chosen_task  # noqa: E402
 from .core.target import (  # noqa: E402
     CUSTOM_RANGE,
     PRESET_MINUTES,
@@ -70,6 +71,8 @@ from .tracking import (  # noqa: E402
     ActivityStore,
     ChoiceStore,
     DayCache,
+    config_path,
+    day_start_wall_ms,
     Tracker,
     read_only_live,
 )
@@ -176,6 +179,7 @@ STYLE = b"""
  * never look like a real zero.
  */
 .focus-task-label { font-size: 9px; color: rgba(250, 250, 250, 0.75); }
+.focus-task-figure { font-size: 9px; color: rgba(250, 250, 250, 0.55); }
 progressbar.focus-strip trough, progressbar.focus-strip progress { min-height: 3px; }
 progressbar.bar-current progress { background-color: #38bdf8; }
 progressbar.bar-done progress    { background-color: #22c55e; }
@@ -248,21 +252,34 @@ class BarStrip:
 
     def __init__(self):
         self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+
+        # Two columns, because one was unreadable. The name and the figure
+        # ran together into "DSA: segment trees and range queries of 6 h, not
+        # re..." and the ellipsis ate the only part that changes. The name
+        # shrinks, the figure never does.
+        row_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self.label = Gtk.Label(xalign=0)
         self.label.get_style_context().add_class("focus-task-label")
         self.label.set_ellipsize(Pango.EllipsizeMode.END)
-        # Same reason as the note: an ellipsized label still asks for its full
-        # natural width unless it is capped, and the task names are long.
+        # An ellipsized label still asks for its full natural width unless it
+        # is capped, and the task names are long.
         self.label.set_max_width_chars(NOTE_WIDTH_CHARS)
+        self.figure = Gtk.Label(xalign=1)
+        self.figure.get_style_context().add_class("focus-task-figure")
+        row_box.pack_start(self.label, True, True, 0)
+        row_box.pack_end(self.figure, False, False, 0)
+
         self.bar = Gtk.ProgressBar()
         self.bar.set_show_text(False)
         self.bar.get_style_context().add_class("focus-strip")
-        self.box.pack_start(self.label, False, False, 0)
+        self.box.pack_start(row_box, False, False, 0)
         self.box.pack_start(self.bar, False, False, 0)
         self._state = ""
 
     def apply(self, row) -> None:
-        self.label.set_text(f"{row.label}  {row.detail}" if row.detail else row.label)
+        self.label.set_text(row.label)
+        self.label.set_tooltip_text(row.label)
+        self.figure.set_text(row.detail)
         self.bar.set_fraction(max(0.0, min(1.0, row.fraction)))
         wanted = f"bar-{row.state}"
         if wanted != self._state:
@@ -605,12 +622,91 @@ class Overlay(Gtk.Window):
         self.plan_label.get_style_context().add_class("focus-settings-label")
         self.settings.pack_start(self.plan_label, False, False, 0)
 
+        # Which task you are on. Numbered rather than named, because the names
+        # are long enough to be ellipsized in a strip this wide and a button
+        # reading "DSA: segm..." is not a button. The number matches the bar
+        # above it and the tooltip carries the whole name.
+        self.task_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.task_buttons: dict[str, Gtk.ToggleButton] = {}
+        self.none_button: Gtk.ToggleButton | None = None
+        self._task_button_names: tuple[str, ...] = ()
+        self._setting_task = False
+        self.settings.pack_start(self.task_row, False, False, 0)
+
+        self.task_hint = Gtk.Label(label="", xalign=0, wrap=True)
+        self.task_hint.get_style_context().add_class("focus-settings-label")
+        self.task_hint.set_max_width_chars(NOTE_WIDTH_CHARS)
+        self.task_hint.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.settings.pack_start(self.task_hint, False, False, 0)
+
         self.message = Gtk.Label(label="", xalign=0, wrap=True)
         self.message.get_style_context().add_class("focus-note")
         self.settings.pack_start(self.message, False, False, 0)
 
         self.target_buttons[120].set_active(True)
         return self.settings
+
+    def refresh_tasks(self) -> None:
+        """
+        The task picker, rebuilt only when the list of names changes.
+
+        Selecting is here; adding is not. A task is a name and a list of sites,
+        and the sites are the blocking rule, so editing them in a window this
+        size would be worse than editing the file. The hint says where the
+        file is rather than pretending otherwise.
+        """
+        day = self.days.get()
+        names = tuple(task.name for task in day.tasks)
+
+        if names != self._task_button_names:
+            for child in self.task_row.get_children():
+                self.task_row.remove(child)
+            self.task_buttons = {}
+            self.none_button = None
+
+            if names:
+                caption = Gtk.Label(label="On")
+                caption.get_style_context().add_class("focus-settings-label")
+                self.task_row.pack_start(caption, False, False, 0)
+                for index, name in enumerate(names, start=1):
+                    button = Gtk.ToggleButton(label=str(index))
+                    button.set_relief(Gtk.ReliefStyle.NONE)
+                    button.set_tooltip_text(name)
+                    button.connect("toggled", self._on_task, name)
+                    self.task_buttons[name] = button
+                    self.task_row.pack_start(button, False, False, 0)
+                self.none_button = Gtk.ToggleButton(label="None")
+                self.none_button.set_relief(Gtk.ReliefStyle.NONE)
+                self.none_button.set_tooltip_text("Count the time but claim it for nothing")
+                self.none_button.connect("toggled", self._on_task, "")
+                self.task_row.pack_start(self.none_button, False, False, 0)
+
+            self._task_button_names = names
+            self.task_row.show_all()
+
+        self.task_hint.set_text(
+            "" if names else f"No tasks yet. Add them to {config_path()}"
+        )
+        self.task_hint.set_visible(not names)
+
+        current = chosen_task(day, self.choices.load(), day_start_wall_ms(now_wall_ms()))
+        # Set while this code is toggling buttons itself, so the handler can
+        # tell a real click from the echo of its own work.
+        self._setting_task = True
+        for name, button in self.task_buttons.items():
+            button.set_active(current is not None and current.name == name)
+        if self.none_button is not None:
+            self.none_button.set_active(current is None)
+        self._setting_task = False
+
+    def _on_task(self, button, name) -> None:
+        if self._setting_task or not button.get_active():
+            return
+        if name:
+            self.choices.save(Chosen(name=name, set_wall_ms=now_wall_ms()))
+        else:
+            self.choices.clear()
+        self.refresh_tasks()
 
     def _on_target(self, button, minutes) -> None:
         if self._setting_target:
@@ -716,12 +812,20 @@ class Overlay(Gtk.Window):
         space.
         """
         wanted = not self.settings.get_visible()
-        self.settings.set_visible(wanted)
         if wanted:
+            # no_show_all has to come off first. It does not merely stop the
+            # window's show_all from reaching in here, it stops show_all on
+            # this widget as well, so the panel became visible with every one
+            # of its children still hidden and the cog looked broken: the
+            # window grew by a few pixels and showed nothing at all.
+            self.settings.set_no_show_all(False)
             self.settings.show_all()
             self.custom_row.set_visible(self.target_minutes is None)
             self._refresh_plan()
+            self.refresh_tasks()
         else:
+            self.settings.hide()
+            self.settings.set_no_show_all(True)
             self.resize(1, 1)
 
     def _on_key(self, _widget, event):

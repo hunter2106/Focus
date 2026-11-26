@@ -397,7 +397,9 @@ class TheProgressBars(unittest.TestCase):
         self.assertIn("No task is selected", board.note)
         self.assertIn("focusctl on 1", board.note)
         for row in board.tasks:
-            self.assertIn("not reported", row.detail)
+            # A question mark, not the words. The name has its own column
+            # beside this one and spelling it out there ate the name.
+            self.assertTrue(row.detail.startswith("? /"), row.detail)
 
     def test_a_chosen_task_that_has_earned_nothing_yet_reads_differently(self):
         """
@@ -430,7 +432,9 @@ class TheProgressBars(unittest.TestCase):
             110 * 60_000, (("prep", 60 * 60_000), ("guide", 40 * 60_000)), chosen="guide"))
         marked = [r for r in board.tasks if r.state == BAR_CURRENT]
         self.assertEqual([r.label for r in marked], ["guide"])
-        self.assertIn("now", marked[0].detail)
+        # The blue bar says "now". Saying it in words as well cost the room
+        # the task name needed.
+        self.assertEqual(marked[0].detail, "40 min / 2 h")
 
     def test_the_current_task_beats_both_done_and_the_suggestion(self):
         """
@@ -455,7 +459,7 @@ class TheProgressBars(unittest.TestCase):
         board = bars_for(self.day, self._live(
             180 * 60_000, (("prep", 100 * 60_000), ("guide", 60 * 60_000))))
         self.assertEqual(board.tasks[0].state, BAR_OPEN)
-        self.assertIn("1 h 40 min of 3 h", board.tasks[0].detail)
+        self.assertEqual(board.tasks[0].detail, "1 h 40 min / 3 h")
         self.assertAlmostEqual(board.tasks[0].fraction, 100 / 180)
 
     def test_a_finished_task_reads_as_done(self):
@@ -464,7 +468,7 @@ class TheProgressBars(unittest.TestCase):
         board = bars_for(self.day, self._live(
             180 * 60_000, (("prep", 180 * 60_000),)))
         self.assertEqual(board.tasks[0].state, BAR_DONE)
-        self.assertIn("done", board.tasks[0].detail)
+        self.assertEqual(board.tasks[0].detail, "done")
         self.assertEqual(board.tasks[0].fraction, 1.0)
 
     def test_the_task_to_be_on_is_marked(self):
