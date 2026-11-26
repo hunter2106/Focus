@@ -787,3 +787,99 @@ class SyncDayTest {
     }
 }
 
+/**
+ * Today's figures crossing the wire.
+ *
+ * Unknown and zero are different claims throughout. A report that cannot be
+ * read is null rather than a map of zeroes, because a zero is a statement
+ * about the person reading it and null is a statement about the report.
+ */
+class SyncProgressTest {
+
+    private fun payload(progress: String?): String {
+        val part = if (progress == null) "" else ""","progress":$progress"""
+        return """
+            {"protocol":1,
+             "session":{"settings":{"focus_minutes":25},"start_wall_ms":1000},
+             "allowlist":{"task":"x","sites":{"domains":[],"urls":[]},"freeze":[]},
+             "day":{"daily_minutes":360,"tasks":[{"name":"prep"},{"name":"guide"}]},
+             "phase":{"kind":"focus","index":0,"total":7,"remaining_ms":1000}
+             $part}
+        """.trimIndent()
+    }
+
+    private val good =
+        """{"day_start_wall_ms":500,"worked_ms":90000,
+            "by_task":{"prep":60000,"guide":30000},"reported_wall_ms":10000}"""
+
+    @Test
+    fun `the figures arrive`() {
+        val progress = parseSessionPayload(payload(good))?.progress
+        assertEquals(90_000L, progress?.workedMs)
+        assertEquals(mapOf("prep" to 60_000L, "guide" to 30_000L), progress?.byTask)
+        assertEquals(500L, progress?.dayStartWallMs)
+    }
+
+    @Test
+    fun `they drive the bars`() {
+        val remote = parseSessionPayload(payload(good))!!
+        val bars = progressFor(remote.day, remote.progress!!.byTask)
+        assertEquals(listOf(60_000L, 30_000L), bars.map { it.workedMs })
+        assertEquals(listOf(4L * 60 * MINUTE_MS, 2L * 60 * MINUTE_MS), bars.map { it.allocatedMs })
+    }
+
+    @Test
+    fun `a pc that sent none is not an error`() {
+        val remote = parseSessionPayload(payload(null))
+        assertNotNull(remote)
+        assertNull(remote?.progress)
+    }
+
+    @Test
+    fun `an explicit null is the same as none`() {
+        assertNull(parseSessionPayload(payload("null"))?.progress)
+    }
+
+    @Test
+    fun `an unreadable report is unknown rather than zero`() {
+        for (junk in listOf("5", "[]", """{"worked_ms":1}""",
+                            """{"day_start_wall_ms":500}""",
+                            """{"day_start_wall_ms":"soon","worked_ms":1,"reported_wall_ms":1}""")) {
+            val remote = parseSessionPayload(payload(junk))
+            assertNotNull("a bad report rejected the session: $junk", remote)
+            assertNull("junk read as a figure: $junk", remote?.progress)
+        }
+    }
+
+    @Test
+    fun `a report claiming more task time than worked time is refused whole`() {
+        val lie = """{"day_start_wall_ms":500,"worked_ms":1000,
+                      "by_task":{"prep":999999},"reported_wall_ms":10000}"""
+        assertNull(parseSessionPayload(payload(lie))?.progress)
+    }
+
+    @Test
+    fun `tasks with no time are left out rather than drawn at zero`() {
+        val some = """{"day_start_wall_ms":500,"worked_ms":60000,
+                       "by_task":{"prep":60000,"guide":0},"reported_wall_ms":10000}"""
+        val progress = parseSessionPayload(payload(some))?.progress
+        assertEquals(setOf("prep"), progress?.byTask?.keys)
+    }
+
+    @Test
+    fun `freshness is a window, not a moment`() {
+        val progress = parseSessionPayload(payload(good))!!.progress!!
+        assertTrue(progress.fresh(10_000))
+        assertTrue(progress.fresh(10_000 + REPORT_STALE_MS))
+        assertFalse(progress.fresh(10_000 + REPORT_STALE_MS + 1))
+        assertFalse("a report from the future is a moved clock", progress.fresh(9_000))
+    }
+
+    @Test
+    fun `the day boundary lets the phone tell today from yesterday`() {
+        val progress = parseSessionPayload(payload(good))!!.progress!!
+        assertTrue(progress.covers(500))
+        assertFalse(progress.covers(86_400_500))
+    }
+}
+

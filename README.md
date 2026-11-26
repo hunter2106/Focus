@@ -786,7 +786,7 @@ clone builds without touching any shell profile:
 
 ```
 cd android
-./gw :app:testDebugUnitTest     # 153 unit tests
+./gw :app:testDebugUnitTest     # 162 unit tests
 ./gw :app:assembleDebug         # app/build/outputs/apk/debug/app-debug.apk
 ./gw :app:lintDebug
 ```
@@ -813,7 +813,7 @@ Two things worth remembering about this combination:
 ### The phone
 
 `core/` is pure Kotlin with no Android imports, so it is tested on the JVM with
-no device and no emulator. 153 tests cover the plan shape, phase boundaries,
+no device and no emulator. 162 tests cover the plan shape, phase boundaries,
 clock tampering, settings clamping, the lockout case, time formatting, what the
 block screen should do before anything has loaded, how the timer screen sizes
 itself, and the day's task split.
@@ -830,6 +830,15 @@ Only the tasks and the day's total cross the wire. The allocations are not
 sent, because they are derived from those two by a rule both sides implement,
 and sending them as well would be the same fact written down twice and free
 to disagree. A test asserts they are absent from the payload.
+
+The figures arrive the same way and are checked again on arrival, even
+though the PC already refuses to send a stale one: a payload can sit in a
+variable on the phone long after it got there. Unknown and zero stay
+different claims the whole way across. An unreadable report is null rather
+than a map of zeroes, because zero is a statement about the person reading it
+and null is a statement about the report, and a report claiming more task
+time than time worked is refused whole rather than trimmed, since nothing can
+tell which of the two numbers is wrong.
 
 A day that cannot be read costs the bars and nothing else. That is the
 opposite of the rule for the session itself, which is refused outright unless

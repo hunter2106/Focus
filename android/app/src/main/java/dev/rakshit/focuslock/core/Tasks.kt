@@ -237,3 +237,36 @@ fun behind(progresses: List<Progress>): Progress? {
     }
     return best
 }
+
+
+/**
+ * Today's figures as the PC reported them, with when it said so.
+ *
+ * Mirrors ReportedProgress in desktop/focus/core/activity.py. The PC already
+ * refuses to send one that is stale, but the phone checks again: a payload
+ * can sit in a variable here long after it arrived, and a bar drawn from an
+ * hour ago with no way to tell is worse than no bar.
+ */
+data class ReportedProgress(
+    val dayStartWallMs: Long,
+    val workedMs: Long,
+    val byTask: Map<String, Long> = emptyMap(),
+    val reportedWallMs: Long = 0L,
+) {
+    /**
+     * Whether this is still worth drawing.
+     *
+     * Stale and from-the-future both read as not fresh. A report from ahead
+     * of the clock is a machine whose time moved, not a very recent one.
+     */
+    fun fresh(nowWallMs: Long, staleMs: Long = REPORT_STALE_MS): Boolean {
+        val age = nowWallMs - reportedWallMs
+        return age in 0..staleMs
+    }
+
+    /** Whether it is about the day this phone is currently in. */
+    fun covers(dayStartWallMs: Long): Boolean = this.dayStartWallMs == dayStartWallMs
+}
+
+/** Matches REPORT_STALE_MS in activity.py. */
+const val REPORT_STALE_MS = 120_000L
