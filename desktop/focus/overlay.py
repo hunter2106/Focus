@@ -127,7 +127,7 @@ STYLE = b"""
 
 .focus-clock {
   font-family: monospace;
-  font-size: 28px;
+  font-size: 34px;
   font-weight: bold;
   color: #fafafa;
 }
@@ -140,12 +140,12 @@ STYLE = b"""
    which is what the thing is for. */
 .focus-idle { font-size: 15px; font-family: inherit; letter-spacing: 0.04em; }
 
-.focus-label { font-size: 11px; font-weight: bold; letter-spacing: 0.08em; }
+.focus-label { font-size: 13px; font-weight: bold; letter-spacing: 0.08em; }
 .label-focus { color: #fb923c; }
 .label-break { color: #4ade80; }
 .label-idle  { color: rgba(250, 250, 250, 0.45); }
 
-.focus-detail { font-size: 10px; color: rgba(250, 250, 250, 0.40); }
+.focus-detail { font-size: 11px; color: rgba(250, 250, 250, 0.40); }
 
 /*
  * The tracked time, and whether it is counting right now. A filled dot while
@@ -153,7 +153,7 @@ STYLE = b"""
  * one thing that is easy to get wrong about this feature, whether a pause is
  * being counted, is visible without hovering or opening anything.
  */
-.focus-studied { font-size: 10px; font-weight: bold; letter-spacing: 0.04em; }
+.focus-studied { font-size: 12px; font-weight: bold; letter-spacing: 0.04em; }
 .studied-working { color: #4ade80; }
 .studied-resting { color: rgba(250, 250, 250, 0.35); }
 .studied-off     { color: rgba(250, 250, 250, 0.28); }
@@ -177,21 +177,23 @@ STYLE = b"""
  * for the rest, and washed out for a figure nothing is reporting, which must
  * never look like a real zero.
  */
-.focus-task-label { font-size: 9px; color: rgba(250, 250, 250, 0.75); }
-.focus-task-figure { font-size: 9px; color: rgba(250, 250, 250, 0.55); }
-.focus-pct { font-size: 8px; color: rgba(250, 250, 250, 0.65); }
-.focus-pct-left { font-size: 8px; color: rgba(250, 250, 250, 0.40); }
-progressbar.focus-strip trough, progressbar.focus-strip progress { min-height: 3px; }
+.focus-task-label { font-size: 11px; color: rgba(250, 250, 250, 0.75); }
+.focus-task-figure { font-size: 11px; color: rgba(250, 250, 250, 0.55); }
+.focus-pct { font-size: 10px; color: rgba(250, 250, 250, 0.65); }
+.focus-pct-left { font-size: 10px; color: rgba(250, 250, 250, 0.40); }
+progressbar.focus-strip trough, progressbar.focus-strip progress { min-height: 7px; }
 progressbar.bar-day progress     { background-color: #4ade80; }
+progressbar.bar-desk progress    { background-color: #a78bfa; }
 progressbar.bar-current progress { background-color: #38bdf8; }
 progressbar.bar-done progress    { background-color: #22c55e; }
 progressbar.bar-next progress    { background-color: #f59e0b; }
 progressbar.bar-open progress    { background-color: rgba(250, 250, 250, 0.35); }
 progressbar.bar-unknown progress { background-color: rgba(250, 250, 250, 0.15); }
 
-.focus-note { font-size: 9px; color: rgba(250, 250, 250, 0.55); }
-.focus-settings-label { font-size: 10px; color: rgba(250, 250, 250, 0.8); }
-.focus-settings button { font-size: 10px; padding: 1px 6px; }
+.focus-holding { font-size: 10px; color: rgba(250, 250, 250, 0.45); }
+.focus-note { font-size: 10px; color: rgba(250, 250, 250, 0.55); }
+.focus-settings-label { font-size: 11px; color: rgba(250, 250, 250, 0.8); }
+.focus-settings button { font-size: 11px; padding: 1px 6px; }
 .focus-sep { background: rgba(255, 255, 255, 0.12); min-height: 1px; }
 
 .focus-control {
@@ -207,8 +209,8 @@ progressbar.bar-unknown progress { background-color: rgba(250, 250, 250, 0.15); 
 .focus-control:hover { background: rgba(255, 255, 255, 0.18); }
 .focus-control:disabled { color: rgba(250, 250, 250, 0.25); }
 
-progressbar trough { min-height: 4px; background-color: rgba(255, 255, 255, 0.08); }
-progressbar progress { min-height: 4px; border-radius: 2px; }
+progressbar trough { min-height: 7px; background-color: rgba(255, 255, 255, 0.08); }
+progressbar progress { min-height: 7px; border-radius: 2px; }
 .accent-focus progress { background-color: #f97316; }
 .accent-break progress { background-color: #22c55e; }
 .accent-idle progress  { background-color: rgba(255, 255, 255, 0.18); }
@@ -233,14 +235,14 @@ def _save_position(x: int, y: int) -> None:
 
 #: How wide the card is, in pixels. Fixed so the window does not move under
 #: the pointer when a figure gains a digit.
-CARD_WIDTH = 250
+CARD_WIDTH = 320
 
 #: How much text a wrapped label may claim before it wraps. In characters
 #: because that is the unit GTK measures a label's natural width in.
-NOTE_WIDTH_CHARS = 34
+NOTE_WIDTH_CHARS = 38
 
 
-BAR_CLASSES = ("bar-day", "bar-current", "bar-done", "bar-next", "bar-open",
+BAR_CLASSES = ("bar-day", "bar-desk", "bar-current", "bar-done", "bar-next", "bar-open",
                "bar-unknown")
 
 
@@ -413,7 +415,7 @@ class Overlay(Gtk.Window):
 
         self.bar = Gtk.ProgressBar()
         self.bar.set_show_text(False)
-        self.bar.set_size_request(-1, 3)
+        self.bar.set_size_request(-1, 7)
 
         # The day gets the same strip as a task, rather than the bare 2px bar
         # it had. It was the one bar with no figures at all, which made it the
@@ -443,6 +445,9 @@ class Overlay(Gtk.Window):
         # putting them here rather than behind the settings toggle is that the
         # thing you need at a glance is which task is starving, and a figure
         # you have to open something to see is a figure you will not look at.
+        self.desk_strip = BarStrip()
+        box.pack_start(self.desk_strip.box, False, False, 0)
+
         self.task_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         self.task_strips: list[BarStrip] = []
         self._task_labels: tuple[str, ...] = ()
@@ -458,6 +463,15 @@ class Overlay(Gtk.Window):
         self.note.set_max_width_chars(NOTE_WIDTH_CHARS)
         self.note.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
         box.pack_start(self.note, False, False, 0)
+
+        # What is actually being held, in the window rather than only in the
+        # tooltip. "Is it working" is the question this app exists to answer
+        # and it was hidden behind a hover.
+        self.holding = Gtk.Label(label="", xalign=0)
+        self.holding.get_style_context().add_class("focus-holding")
+        self.holding.set_ellipsize(Pango.EllipsizeMode.END)
+        self.holding.set_max_width_chars(NOTE_WIDTH_CHARS)
+        box.pack_start(self.holding, False, False, 0)
 
         box.pack_start(self._settings_panel(), False, False, 0)
         # Both, and from the start. Setting only the opacity leaves an
@@ -949,6 +963,22 @@ class Overlay(Gtk.Window):
         self.note.set_text(board.note)
         self.note.set_visible(bool(board.note))
 
+    def apply_desk(self, row) -> None:
+        """
+        How much of this session you were really here for, or nothing at all
+        before any focus time has passed.
+        """
+        if row is None:
+            self.desk_strip.box.hide()
+            return
+        self.desk_strip.apply(row)
+        self.desk_strip.show()
+
+    def apply_holding(self, state) -> None:
+        self.holding.set_text(f"Holding {state.holding}" if state.visible else "")
+        self.holding.set_tooltip_text(state.holding)
+        self.holding.set_visible(state.visible)
+
     def apply_day(self, row) -> None:
         """The day's strip, drawn exactly like a task's."""
         self.day_strip.apply(row)
@@ -1013,7 +1043,9 @@ class Overlay(Gtk.Window):
         board = bars_for(self.days.get(), live)
         self.apply_badge(studied_badge(live))
         self.apply_day(board.day)
+        self.apply_desk(board.desk)
         self.apply_tasks(board)
+        self.apply_holding(state)
         self.apply_controls(session, wall_ms, boot_ms)
         wanted = tick_interval(state.visible)
         if wanted != self._interval:
