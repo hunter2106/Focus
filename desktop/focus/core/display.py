@@ -174,12 +174,35 @@ BAR_UNKNOWN = "unknown"
 
 @dataclass(frozen=True)
 class BarRow:
-    """One progress bar: a name, the figures under it, and how full it is."""
+    """One progress bar: a name, the figures around it, and how full it is."""
 
     label: str
     detail: str
     fraction: float
     state: str
+
+    #: "5 h 59 min left", or empty when there is nothing left to say.
+    remaining: str = ""
+
+    #: False when nothing reported, so the percentages read "?" rather than
+    #: 0.00%. Zero and unknown are different claims and a bar that showed
+    #: 0.00% for both would be making the wrong one.
+    measured: bool = True
+
+    @property
+    def done_percent(self) -> str:
+        """
+        Derived from the fraction, never stored beside it.
+
+        Two decimals because that is what was asked for, and because on a six
+        hour day one percent is three and a half minutes: a whole number would
+        sit still for minutes at a time and look stuck.
+        """
+        return f"{self.fraction * 100:.2f}%" if self.measured else "?"
+
+    @property
+    def left_percent(self) -> str:
+        return f"{(1 - self.fraction) * 100:.2f}%" if self.measured else "?"
 
 
 @dataclass(frozen=True)
@@ -223,6 +246,7 @@ def bars_for(day: Day, live: Live) -> BarBoard:
                 detail=format_worked(worked_today),
                 fraction=0.0,
                 state=BAR_UNKNOWN,
+                measured=False,
             ),
             note="No tasks set, so there is nothing to divide the day into.",
         )
@@ -231,12 +255,10 @@ def bars_for(day: Day, live: Live) -> BarBoard:
     day_left = max(0, total - worked_today)
     day_row = BarRow(
         label="Today",
-        detail=(
-            f"{format_worked(worked_today)} of {format_worked(total)}"
-            + (f", {format_worked(day_left)} left" if day_left else ", done")
-        ),
+        detail=f"{format_worked(worked_today)} / {format_worked(total)}",
         fraction=min(1.0, worked_today / total) if total > 0 else 0.0,
         state=BAR_DAY,
+        remaining=f"{format_worked(day_left)} left" if day_left else "done",
     )
 
     rows = progress_for(day, times)
@@ -274,7 +296,18 @@ def bars_for(day: Day, live: Live) -> BarBoard:
             state = BAR_NEXT if next_up is not None and next_up.name == row.name else BAR_OPEN
             detail = f"{format_worked(row.worked_ms)} / {format_worked(row.allocated_ms)}"
         bars.append(
-            BarRow(label=row.name, detail=detail, fraction=row.fraction, state=state)
+            BarRow(
+                label=row.name,
+                detail=detail,
+                fraction=row.fraction,
+                state=state,
+                remaining=(
+                    ""
+                    if state == BAR_UNKNOWN
+                    else ("done" if row.done else f"{format_worked(row.remaining_ms)} left")
+                ),
+                measured=state != BAR_UNKNOWN,
+            )
         )
 
     note = ""

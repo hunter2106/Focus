@@ -167,9 +167,8 @@ STYLE = b"""
  * The thin one is the only figure here that does not reset when a session
  * ends, which is the whole point of a daily target.
  */
-.focus-day trough, .focus-day progress { min-height: 2px; }
-.focus-day progress { background-color: #4ade80; }
-.focus-day-unknown progress { background-color: rgba(250, 250, 250, 0.18); }
+/* The day's strip is drawn by the same rules as a task's; only its state
+   class differs, and that lives with the others above. */
 
 /*
  * One bar per task, under the day's. Named states rather than colours in the
@@ -180,7 +179,10 @@ STYLE = b"""
  */
 .focus-task-label { font-size: 9px; color: rgba(250, 250, 250, 0.75); }
 .focus-task-figure { font-size: 9px; color: rgba(250, 250, 250, 0.55); }
+.focus-pct { font-size: 8px; color: rgba(250, 250, 250, 0.65); }
+.focus-pct-left { font-size: 8px; color: rgba(250, 250, 250, 0.40); }
 progressbar.focus-strip trough, progressbar.focus-strip progress { min-height: 3px; }
+progressbar.bar-day progress     { background-color: #4ade80; }
 progressbar.bar-current progress { background-color: #38bdf8; }
 progressbar.bar-done progress    { background-color: #22c55e; }
 progressbar.bar-next progress    { background-color: #f59e0b; }
@@ -238,7 +240,8 @@ CARD_WIDTH = 250
 NOTE_WIDTH_CHARS = 34
 
 
-BAR_CLASSES = ("bar-current", "bar-done", "bar-next", "bar-open", "bar-unknown")
+BAR_CLASSES = ("bar-day", "bar-current", "bar-done", "bar-next", "bar-open",
+               "bar-unknown")
 
 
 class BarStrip:
@@ -253,11 +256,11 @@ class BarStrip:
     def __init__(self):
         self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
 
-        # Two columns, because one was unreadable. The name and the figure
-        # ran together into "DSA: segment trees and range queries of 6 h, not
-        # re..." and the ellipsis ate the only part that changes. The name
-        # shrinks, the figure never does.
-        row_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        # Three rows. The name and the figure ran together on one line once,
+        # ellipsized into "DSA: segment trees and range queries of 6 h, not
+        # re...", so the only part that changes was the part cut off. Now the
+        # name shrinks and nothing else does.
+        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self.label = Gtk.Label(xalign=0)
         self.label.get_style_context().add_class("focus-task-label")
         self.label.set_ellipsize(Pango.EllipsizeMode.END)
@@ -266,20 +269,42 @@ class BarStrip:
         self.label.set_max_width_chars(NOTE_WIDTH_CHARS)
         self.figure = Gtk.Label(xalign=1)
         self.figure.get_style_context().add_class("focus-task-figure")
-        row_box.pack_start(self.label, True, True, 0)
-        row_box.pack_end(self.figure, False, False, 0)
+        top.pack_start(self.label, True, True, 0)
+        top.pack_end(self.figure, False, False, 0)
 
+        # The bar between its two percentages: done on the left, left to do on
+        # the right, which is the order they are read in.
+        middle = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        middle.set_margin_top(3)
+        middle.set_margin_bottom(1)
+        self.done = Gtk.Label(xalign=0)
+        self.done.get_style_context().add_class("focus-pct")
+        self.left = Gtk.Label(xalign=1)
+        self.left.get_style_context().add_class("focus-pct-left")
         self.bar = Gtk.ProgressBar()
         self.bar.set_show_text(False)
+        self.bar.set_valign(Gtk.Align.CENTER)
         self.bar.get_style_context().add_class("focus-strip")
-        self.box.pack_start(row_box, False, False, 0)
-        self.box.pack_start(self.bar, False, False, 0)
+        middle.pack_start(self.done, False, False, 0)
+        middle.pack_start(self.bar, True, True, 0)
+        middle.pack_end(self.left, False, False, 0)
+
+        self.remaining = Gtk.Label(xalign=1)
+        self.remaining.get_style_context().add_class("focus-task-figure")
+
+        self.box.pack_start(top, False, False, 0)
+        self.box.pack_start(middle, False, False, 0)
+        self.box.pack_start(self.remaining, False, False, 0)
         self._state = ""
 
     def apply(self, row) -> None:
         self.label.set_text(row.label)
         self.label.set_tooltip_text(row.label)
         self.figure.set_text(row.detail)
+        self.done.set_text(row.done_percent)
+        self.left.set_text(row.left_percent)
+        self.remaining.set_text(row.remaining)
+        self.remaining.set_visible(bool(row.remaining))
         self.bar.set_fraction(max(0.0, min(1.0, row.fraction)))
         wanted = f"bar-{row.state}"
         if wanted != self._state:
@@ -390,14 +415,14 @@ class Overlay(Gtk.Window):
         self.bar.set_show_text(False)
         self.bar.set_size_request(-1, 3)
 
-        self.day_bar = Gtk.ProgressBar()
-        self.day_bar.set_show_text(False)
-        self.day_bar.set_size_request(-1, 2)
-        self.day_bar.get_style_context().add_class("focus-day")
-        self._day_state = ""
+        # The day gets the same strip as a task, rather than the bare 2px bar
+        # it had. It was the one bar with no figures at all, which made it the
+        # one you could not read, and it is the one that matters most: the
+        # others reset with the session and this does not.
+        self.day_strip = BarStrip()
 
         for widget in (self.label, self.clock, self.detail, self.studied,
-                       self.bar, self.day_bar):
+                       self.bar, self.day_strip.box):
             box.pack_start(widget, False, False, 0)
 
         # The controls row is always allocated, and only its opacity and
@@ -925,18 +950,9 @@ class Overlay(Gtk.Window):
         self.note.set_visible(bool(board.note))
 
     def apply_day(self, row) -> None:
-        """
-        The day's bar. Washed out when nothing is reporting which task you are
-        on, so an unknown figure cannot be mistaken for a real zero.
-        """
-        self.day_bar.set_fraction(max(0.0, min(1.0, row.fraction)))
-        wanted = "focus-day-unknown" if row.state == BAR_UNKNOWN else ""
-        if wanted != self._day_state:
-            context = self.day_bar.get_style_context()
-            context.remove_class("focus-day-unknown")
-            if wanted:
-                context.add_class(wanted)
-            self._day_state = wanted
+        """The day's strip, drawn exactly like a task's."""
+        self.day_strip.apply(row)
+        self.day_strip.show()
 
     def apply_badge(self, badge: Badge) -> None:
         """Show the tracked time, and whether it is counting at this moment."""

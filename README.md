@@ -114,12 +114,30 @@ always the one you had not opened. `focus` and `focus-overlay` are now two
 names for the same program, because the autostart entry and a year of muscle
 memory both use the second one and an alias costs four lines of shell.
 
-Shrunk it carries the countdown, play, stop, the cog, the phase bar, the day
-bar and one bar per task. A task strip is two columns, the name on the left
-and the figure on the right. One column read
-`DSA: segment trees and range queries of 6 h, not re...`, where the ellipsis
-ate the only part that changes; the name shrinks now and the figure never
-does. The whole name is on the strip's tooltip.
+Shrunk it carries the countdown, play, stop, the cog, the phase bar, and a
+strip for the day and for each task. A strip is three rows:
+
+```
+DSA: segment trees and ra…           1 min / 6 h
+  0.34% [==============================] 99.66%
+                                  5 h 58 min left
+```
+
+The name shrinks and nothing else does; the whole name is on the tooltip. It
+was one line once, `DSA: segment trees and range queries of 6 h, not re...`,
+where the ellipsis ate the only part that changes.
+
+The percentages are derived from the fraction rather than stored beside it,
+so they cannot disagree with the bar or with each other. Two decimals because
+one percent of a six hour day is three and a half minutes, and a whole number
+would sit still for minutes at a time and look stuck. An unreported figure
+shows `?` on both sides rather than `0.00%`, since zero and unknown are
+different claims.
+
+The day is drawn with the same strip as a task. It used to be a bare 2px bar
+with no figures at all, which made the one bar that matters most the only one
+you could not read: the task bars reset with the session and the day's does
+not.
 
 Behind the cog, as well as the plan controls, is a numbered button per task
 for saying which one you are on, matching the bars above it. Selecting is
@@ -786,7 +804,7 @@ sizes itself.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 801 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 814 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked
