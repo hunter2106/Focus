@@ -786,7 +786,7 @@ clone builds without touching any shell profile:
 
 ```
 cd android
-./gw :app:testDebugUnitTest     # 171 unit tests
+./gw :app:testDebugUnitTest     # 186 unit tests
 ./gw :app:assembleDebug         # app/build/outputs/apk/debug/app-debug.apk
 ./gw :app:lintDebug
 ```
@@ -813,7 +813,7 @@ Two things worth remembering about this combination:
 ### The phone
 
 `core/` is pure Kotlin with no Android imports, so it is tested on the JVM with
-no device and no emulator. 171 tests cover the plan shape, phase boundaries,
+no device and no emulator. 186 tests cover the plan shape, phase boundaries,
 clock tampering, settings clamping, the lockout case, time formatting, what the
 block screen should do before anything has loaded, how the timer screen sizes
 itself, and the day's task split.
@@ -880,6 +880,41 @@ A send that fails is dropped without a word. The daemon may be restarting, or
 may be a build that has never heard of the endpoint, and neither is a reason
 to interrupt a countdown. Only one send is ever in flight, so a wedged daemon
 cannot collect a thread every fifteen seconds.
+
+#### Reaching the PC, and why it need not stay reached
+
+Every way to reach the PC is tried at once and the first to answer wins.
+`core/Endpoints.kt` decides which addresses exist and in what order; the
+racing is three lines in the data layer. The order is a latency ranking, not a
+preference:
+
+| order | how | why there |
+| --- | --- | --- |
+| 1 | USB | a port the PC forwards over the cable, so no network is involved at all |
+| 2 | saved | known address, costs one connect attempt |
+| 3 | discovered | costs seconds of mDNS first |
+| 4 | cloud | the only one that leaves the building |
+
+USB is first because it is the only one that works with no signal of any kind,
+and when wifi is present it is still the fastest, because no router is in the
+path. A PC that is both saved and discovered is raced once, by address, so one
+machine is never two candidates.
+
+**But staying connected is not what keeps you blocked.** A session here is two
+numbers, the plan and when it started, and everything else is derived from
+them. Once the phone has adopted a session it writes those two numbers into its
+own store and enforces from there. Wifi dying, leaving the house, the laptop
+sleeping: none of them unblock anything. A connection is needed for exactly two
+moments, agreeing at the start and showing the bars.
+
+That is why there is no Bluetooth. RFCOMM between Android and BlueZ is real
+work, it is fragile, and it would buy nothing that the cable and the network
+do not already cover for those two moments.
+
+`whyNothingToTry` names the reasons that remain, because they are real and
+retrying forever while calling it connecting would be a lie: a phone with no
+cable, no shared network and no rendezvous has no path, and so does a phone
+that was never paired.
 
 #### The phone's bars
 
