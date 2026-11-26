@@ -491,3 +491,66 @@ class ReadingTheUsersOwnFile(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheFixtureBothLanguagesAreTestedOn(unittest.TestCase):
+    """
+    The contract between this file and the phone's Tasks.kt.
+
+    The same arithmetic exists twice, in two languages, and two
+    implementations of one calculation drift. Neither side checks the other
+    directly, because they cannot run in the same process; they both check
+    this fixture instead. A change here turns this test red until the fixture
+    is regenerated, and regenerating it turns the Kotlin test red until that
+    side is changed to match. Drift therefore cannot be silent, which is the
+    only property worth having.
+    """
+
+    @staticmethod
+    def _fixture():
+        import json
+        import pathlib
+
+        path = (pathlib.Path(__file__).resolve().parent.parent.parent
+                / "android" / "app" / "src" / "test" / "resources"
+                / "allocations.json")
+        return path, json.loads(path.read_text())
+
+    def test_it_exists_and_is_not_empty(self):
+        _, data = self._fixture()
+        self.assertGreater(len(data["cases"]), 300)
+
+    def test_every_case_matches_what_this_file_computes(self):
+        path, data = self._fixture()
+        for case in data["cases"]:
+            self.assertEqual(
+                list(allocations_ms(case["count"], case["minutes"])),
+                case["shares"],
+                f"{case['count']} tasks over {case['minutes']} min disagrees with "
+                f"{path.name}. Regenerate it with tools/write_allocations.py "
+                f"and update the Kotlin side to match.",
+            )
+
+    def test_it_covers_every_task_count(self):
+        _, data = self._fixture()
+        self.assertEqual(
+            sorted({case["count"] for case in data["cases"]}),
+            list(range(1, MAX_TASKS + 1)),
+        )
+
+    def test_it_covers_the_cases_where_the_remainder_matters(self):
+        """
+        A fixture sampled only at round hours would divide evenly every time
+        and prove nothing about largest remainder, which is the part most
+        likely to be transcribed wrongly into another language.
+        """
+        _, data = self._fixture()
+        awkward = [
+            case for case in data["cases"]
+            if (case["minutes"] * MINUTE_MS) % (case["count"] * (case["count"] + 1) // 2)
+        ]
+        self.assertGreater(len(awkward), 20, "the sample misses the hard cases")
+
+    def test_the_minute_it_states_is_the_one_in_use(self):
+        _, data = self._fixture()
+        self.assertEqual(data["minute_ms"], MINUTE_MS)

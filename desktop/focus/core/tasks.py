@@ -134,8 +134,16 @@ def allocations_ms(count: int, daily_minutes: int) -> tuple[int, ...]:
     Milliseconds for each priority, highest first, summing to exactly the day.
 
     Largest remainder, not rounding. The leftover goes to the largest
-    remainders, ties broken towards the higher priority, so the answer is the
-    same every time rather than depending on dictionary order.
+    remainders, ties broken towards the higher priority.
+
+    That tie break is unreachable today, which was measured rather than
+    assumed: across every legal total and task count, no remainder tie ever
+    straddles the cut, so the order of equal remainders never decides
+    anything. It stays because it costs a sort key and because the thing
+    making it unreachable is the particular set of divisors MAX_TASKS
+    produces, which a later change could alter without anyone thinking about
+    this function. A test cannot pin it, and a test that claimed to would be
+    claiming something false.
 
     Rounding each share instead would give the same answer today. That was
     checked rather than assumed: across every legal total and every task count

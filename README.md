@@ -786,7 +786,7 @@ clone builds without touching any shell profile:
 
 ```
 cd android
-./gw :app:testDebugUnitTest     # 114 unit tests
+./gw :app:testDebugUnitTest     # 144 unit tests
 ./gw :app:assembleDebug         # app/build/outputs/apk/debug/app-debug.apk
 ./gw :app:lintDebug
 ```
@@ -813,16 +813,35 @@ Two things worth remembering about this combination:
 ### The phone
 
 `core/` is pure Kotlin with no Android imports, so it is tested on the JVM with
-no device and no emulator. 114 tests cover the plan shape, phase boundaries,
+no device and no emulator. 144 tests cover the plan shape, phase boundaries,
 clock tampering, settings clamping, the lockout case, time formatting, what the
-block screen should do before anything has loaded, and how the timer screen
-sizes itself.
+block screen should do before anything has loaded, how the timer screen sizes
+itself, and the day's task split.
+
+#### Two implementations of one calculation
+
+The day's hours divide by the same rule on both devices, so the rule exists
+twice: `core/tasks.py` and `core/Tasks.kt`. Two implementations of one
+calculation drift, and neither can call the other to find out.
+
+They are both tested against one generated file,
+`android/app/src/test/resources/allocations.json`, written by
+`tools/write_allocations.py` from the Python. The Python's test asserts the
+fixture matches what Python computes; the Kotlin's asserts it matches what
+Kotlin computes. Change either side and one of those goes red, so drift
+cannot be silent, which is the only property worth having here.
+
+The sample is 372 cases and deliberately weighted to the small end of the
+range, where the remainders are: the divisor for six tasks is 21 and sixty
+thousand does not divide by it. A fixture sampled at round hours would divide
+evenly every time and prove nothing about the part most likely to be
+transcribed wrongly.
 
 ### The PC
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 834 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 839 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked
