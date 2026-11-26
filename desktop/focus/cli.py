@@ -206,10 +206,12 @@ def cmd_start(args) -> int:
         return 1
 
     allowlist = _read_allowlist(args)
+    day = _read_day(args)
     settings = _settings_from(args)
     state = StoredState(
         session=Session(settings, SessionStart(wall_ms=now_wall_ms(), boot_ms=now_boot_ms())),
         allowlist=allowlist,
+        day=day,
     )
     store.save(state)
     plan = settings.build_plan()

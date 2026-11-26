@@ -29,6 +29,17 @@ data class RemoteSession(
     val phaseIndex: Int,
     val totalPhases: Int,
     val remainingMs: Long,
+
+    /**
+     * The day's tasks as the PC had them when the session started.
+     *
+     * Empty when the PC sent none, which an older build will, so an empty
+     * day means "no tasks to show" rather than "could not read the payload".
+     * The allocations are not sent and are not stored: they are worked out
+     * here from the tasks and the total, by the same rule, checked against
+     * the same fixture.
+     */
+    val day: Day = Day(),
 ) {
     /**
      * Whether a session is actually running there.
@@ -193,6 +204,7 @@ fun parseSessionPayload(json: String): RemoteSession? {
 
     val phase = root.optJSONObject("phase")
     return RemoteSession(
+        day = parseDay(root.optJSONObject("day")),
         settings = settings,
         startWallMs = startWallMs,
         task = allowlist?.optString("task", "").orEmpty(),
@@ -203,6 +215,53 @@ fun parseSessionPayload(json: String): RemoteSession? {
         remainingMs = phase?.optLong("remaining_ms", 0L) ?: 0L,
     )
 }
+
+/**
+ * The day's tasks from a payload, or an empty day.
+ *
+ * Never throws and never refuses the whole payload. A session with tasks this
+ * build cannot read is still a session that has to be enforced, so a bad day
+ * costs the bars and nothing else. That is the opposite of the rule for the
+ * session itself, which is all or nothing, and deliberately so: the session
+ * decides whether apps are frozen and the bars decide what a progress bar
+ * looks like.
+ */
+fun parseDay(json: JSONObject?): Day {
+    if (json == null) return Day()
+    val tasks = mutableListOf<Task>()
+    val array = json.optJSONArray("tasks")
+    if (array != null) {
+        for (index in 0 until array.length()) {
+            val entry = array.optJSONObject(index) ?: continue
+            // Not filtered here. sanitized() below drops unnamed tasks,
+            // trims the rest, removes duplicates and caps the list, and a
+            // second copy of the first of those rules was a line no test
+            // could ever fail on: removing it changed nothing, because the
+            // real guard is downstream.
+            val name = entry.optString("name", "")
+            val sites = entry.optJSONObject("sites")
+            tasks.add(
+                Task(
+                    name = name,
+                    domains = stringsFrom(sites?.optJSONArray("domains")),
+                    urls = stringsFrom(sites?.optJSONArray("urls")),
+                )
+            )
+        }
+    }
+    val minutes = json.optInt("daily_minutes", DEFAULT_DAILY_MINUTES)
+    return Day(tasks, clampDailyMinutes(minutes)).sanitized()
+}
+
+private fun stringsFrom(array: org.json.JSONArray?): List<String> {
+    if (array == null) return emptyList()
+    return buildList {
+        for (index in 0 until array.length()) {
+            array.optString(index, "").trim().takeIf { it.isNotEmpty() }?.let { add(it) }
+        }
+    }
+}
+
 
 /**
  * A field that is genuinely a whole number, or null.

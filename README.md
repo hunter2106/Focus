@@ -786,7 +786,7 @@ clone builds without touching any shell profile:
 
 ```
 cd android
-./gw :app:testDebugUnitTest     # 144 unit tests
+./gw :app:testDebugUnitTest     # 153 unit tests
 ./gw :app:assembleDebug         # app/build/outputs/apk/debug/app-debug.apk
 ./gw :app:lintDebug
 ```
@@ -813,10 +813,34 @@ Two things worth remembering about this combination:
 ### The phone
 
 `core/` is pure Kotlin with no Android imports, so it is tested on the JVM with
-no device and no emulator. 144 tests cover the plan shape, phase boundaries,
+no device and no emulator. 153 tests cover the plan shape, phase boundaries,
 clock tampering, settings clamping, the lockout case, time formatting, what the
 block screen should do before anything has loaded, how the timer screen sizes
 itself, and the day's task split.
+
+#### How the day reaches the phone
+
+It travels with the session rather than being read from a file, for the same
+reason the allowlist already does: a file re-read each tick is a file you can
+edit mid session, and the phone cannot read it at all. `focusctl start` puts
+the day into the session, the daemon serves it on `/session`, and the phone
+parses it.
+
+Only the tasks and the day's total cross the wire. The allocations are not
+sent, because they are derived from those two by a rule both sides implement,
+and sending them as well would be the same fact written down twice and free
+to disagree. A test asserts they are absent from the payload.
+
+A day that cannot be read costs the bars and nothing else. That is the
+opposite of the rule for the session itself, which is refused outright unless
+it parses in full, and the difference is deliberate: the session decides
+whether your apps are frozen, and the bars decide what a progress bar looks
+like. A phone that threw away a session it still has to enforce, because the
+task names were malformed, would be enforcing nothing.
+
+There is no version bump for any of this. The key is absent in every session
+written before it existed, and an absent day reads as a day with no tasks, so
+an older session still runs.
 
 #### Two implementations of one calculation
 
@@ -841,7 +865,7 @@ transcribed wrongly.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 839 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 847 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked

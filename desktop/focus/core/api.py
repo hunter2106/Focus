@@ -169,6 +169,11 @@ def session_payload(
             "start_wall_ms": state.session.start.wall_ms,
         },
         "allowlist": state.allowlist.to_dict(),
+        # The tasks and the day's total, so the phone can draw the same bars
+        # without reading a file on a machine it is not on. The allocations
+        # are not sent: they are derived from these two, and sending them
+        # would be the one thing this design exists to avoid.
+        "day": state.day.to_dict(),
         "phase": phase_payload(state.session, now_wall_ms, now_boot_ms),
     }
 

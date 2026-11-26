@@ -688,3 +688,102 @@ class RemoteStateTest {
         assertEquals(RemoteState.Unknown, remoteStateOf(ApiResult.Unauthorised))
     }
 }
+
+/**
+ * The day crossing the wire.
+ *
+ * The rule here is the opposite of the one for the session, and on purpose:
+ * a session that cannot be read in full is refused outright, because it
+ * decides whether apps are frozen. A day that cannot be read costs the bars
+ * and nothing else, so it degrades to no tasks rather than rejecting a
+ * session the phone still has to enforce.
+ */
+class SyncDayTest {
+
+    private fun payload(day: String?): String {
+        val dayPart = if (day == null) "" else ""","day":$day"""
+        return """
+            {"protocol":1,
+             "session":{"settings":{"focus_minutes":25},"start_wall_ms":1000},
+             "allowlist":{"task":"x","sites":{"domains":[],"urls":[]},"freeze":[]},
+             "phase":{"kind":"focus","index":0,"total":7,"remaining_ms":1000}
+             $dayPart}
+        """.trimIndent()
+    }
+
+    @Test
+    fun `the tasks arrive in priority order`() {
+        val remote = parseSessionPayload(payload(
+            """{"daily_minutes":360,"tasks":[{"name":"prep"},{"name":"guide"},{"name":"ref"}]}"""
+        ))
+        assertEquals(listOf("prep", "guide", "ref"), remote?.day?.tasks?.map { it.name })
+    }
+
+    @Test
+    fun `the allocations are worked out here, not sent`() {
+        val remote = parseSessionPayload(payload(
+            """{"daily_minutes":360,"tasks":[{"name":"a"},{"name":"b"},{"name":"c"}]}"""
+        ))
+        assertEquals(
+            listOf(3L * 60 * MINUTE_MS, 2L * 60 * MINUTE_MS, 1L * 60 * MINUTE_MS),
+            remote?.day?.allocations(),
+        )
+    }
+
+    @Test
+    fun `a task brings its sites with it`() {
+        val remote = parseSessionPayload(payload(
+            """{"daily_minutes":360,"tasks":[{"name":"a","sites":{"domains":["x.com"],"urls":["https://y.com/z"]}}]}"""
+        ))
+        val task = remote?.day?.tasks?.first()
+        assertEquals(listOf("x.com"), task?.domains)
+        assertEquals(listOf("https://y.com/z"), task?.urls)
+    }
+
+    @Test
+    fun `an older pc that sends no day is still a session`() {
+        val remote = parseSessionPayload(payload(null))
+        assertNotNull(remote)
+        assertEquals(emptyList<Task>(), remote?.day?.tasks)
+        assertTrue(remote!!.isRunning)
+    }
+
+    @Test
+    fun `a day that cannot be read costs the bars and not the session`() {
+        for (junk in listOf("5", "\"text\"", "[]", """{"tasks":"no"}""", """{"tasks":[1,2]}""")) {
+            val remote = parseSessionPayload(payload(junk))
+            assertNotNull("junk day rejected the whole session: $junk", remote)
+            assertEquals(emptyList<Task>(), remote?.day?.tasks)
+        }
+    }
+
+    @Test
+    fun `unnamed tasks are dropped rather than shown blank`() {
+        val remote = parseSessionPayload(payload(
+            """{"daily_minutes":360,"tasks":[{"name":"a"},{"name":"  "},{}]}"""
+        ))
+        assertEquals(listOf("a"), remote?.day?.tasks?.map { it.name })
+    }
+
+    @Test
+    fun `a silly daily total is clamped rather than believed`() {
+        val remote = parseSessionPayload(payload(
+            """{"daily_minutes":99999,"tasks":[{"name":"a"}]}"""
+        ))
+        assertEquals(DAILY_RANGE.last, remote?.day?.dailyMinutes)
+    }
+
+    @Test
+    fun `a missing total falls back to the default`() {
+        val remote = parseSessionPayload(payload("""{"tasks":[{"name":"a"}]}"""))
+        assertEquals(DEFAULT_DAILY_MINUTES, remote?.day?.dailyMinutes)
+    }
+
+    @Test
+    fun `more tasks than a day may hold are capped`() {
+        val many = (1..20).joinToString(",") { """{"name":"t$it"}""" }
+        val remote = parseSessionPayload(payload("""{"daily_minutes":360,"tasks":[$many]}"""))
+        assertEquals(MAX_TASKS, remote?.day?.tasks?.size)
+    }
+}
+

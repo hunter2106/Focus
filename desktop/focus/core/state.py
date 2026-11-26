@@ -15,10 +15,11 @@ daemon working.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from .allowlist import Allowlist
+from .tasks import Day
 from .plan import FocusSettings, Session, SessionStart
 
 VERSION = 1
@@ -28,6 +29,13 @@ VERSION = 1
 class StoredState:
     session: Session
     allowlist: Allowlist
+
+    #: The day's tasks as they were when the session started, so the phone
+    #: and the timer agree about them without either re-reading a file the
+    #: user can edit mid session. The same reasoning the allowlist already
+    #: follows: decided once, at the start, literally rather than by
+    #: convention.
+    day: Day = field(default_factory=Day)
 
 
 def encode(state: StoredState) -> dict:
@@ -39,6 +47,7 @@ def encode(state: StoredState) -> dict:
             "boot_ms": int(state.session.start.boot_ms),
         },
         "allowlist": state.allowlist.to_dict(),
+        "day": state.day.to_dict(),
     }
 
 
@@ -74,7 +83,12 @@ def decode(raw: Any) -> StoredState | None:
     except (TypeError, ValueError):
         return None
 
+    # Absent in every file written before the day existed, and Day.from_dict
+    # never raises, so an older session reads as a session with no tasks
+    # rather than as no session at all. That is why there is no version bump:
+    # refusing to read yesterday's session would stop the daemon enforcing it.
     return StoredState(
         session=Session(settings=settings, start=SessionStart(wall_ms=wall_ms, boot_ms=boot_ms)),
         allowlist=allowlist,
+        day=Day.from_dict(raw.get("day")),
     )
