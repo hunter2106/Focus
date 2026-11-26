@@ -985,3 +985,74 @@ class TheStripPutsItsFiguresOnScreen(unittest.TestCase):
     def test_the_figure_does_not_shrink(self):
         strip = self.overlay_module.BarStrip()
         self.assertEqual(strip.figure.get_ellipsize(), 0)
+
+
+class TheWindowShowsTheNewDetail(unittest.TestCase):
+    """
+    The widget side of the desk strip and the holding line, because the pure
+    side being right has twice now not been enough.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from focus import overlay
+        except (ImportError, ValueError) as error:
+            raise unittest.SkipTest(f"GTK unavailable: {error}")
+        cls.overlay_module = overlay
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+
+        from focus.store import SessionStore
+
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.window = self.overlay_module.Overlay(
+            SessionStore(Path(directory.name) / "session.json")
+        )
+        self.addCleanup(self.window.destroy)
+
+    def _desk(self, worked, watched, elapsed):
+        from focus.core.activity import Live, Studied
+        from focus.core.display import desk_row
+
+        return desk_row(Live(True, True, Studied(worked, watched, elapsed), worked))
+
+    def test_the_desk_strip_reaches_the_screen(self):
+        self.window.apply_desk(self._desk(300_000, 600_000, 600_000))
+        self.assertEqual(self.window.desk_strip.label.get_text(), "At the desk")
+        self.assertEqual(self.window.desk_strip.figure.get_text(), "5 min / 10 min")
+        self.assertEqual(self.window.desk_strip.done.get_text(), "50.00%")
+
+    def test_no_desk_strip_before_any_focus_time(self):
+        self.window.apply_desk(None)
+        self.assertFalse(self.window.desk_strip.box.get_visible())
+
+    def test_the_holding_line_names_what_is_held(self):
+        from focus.core.display import overlay_state
+        from focus.core.plan import FocusSettings, Session, SessionStart
+
+        start = SessionStart(1_700_000_000_000, 0)
+        session = Session(FocusSettings(focus_minutes=25), start)
+        state = overlay_state(session, start.wall_ms, start.boot_ms,
+                              blocking=("discord", "slack"))
+        self.window.apply_holding(state)
+        self.assertEqual(self.window.holding.get_text(), "Holding discord, slack")
+        self.assertTrue(self.window.holding.get_visible())
+
+    def test_the_holding_line_is_hidden_with_no_session(self):
+        from focus.core.display import overlay_state
+
+        self.window.apply_holding(overlay_state(None, 1, 1))
+        self.assertFalse(self.window.holding.get_visible())
+
+    def test_the_bars_are_thicker_than_they_were(self):
+        style = self.overlay_module.STYLE.decode()
+        line = [l for l in style.splitlines() if "focus-strip trough" in l][0]
+        height = int(line.split("min-height:")[1].split("px")[0].strip())
+        self.assertGreaterEqual(height, 6, "the bars were asked to be bigger")
+
+    def test_the_card_grew_with_the_text(self):
+        self.assertGreaterEqual(self.overlay_module.CARD_WIDTH, 300)

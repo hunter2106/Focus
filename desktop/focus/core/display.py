@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from .activity import Live, format_worked
 from .tasks import Day, behind, progress_for
-from .format import format_clock, format_span
+from .format import format_clock, format_span, format_time_of_day
 from .plan import PhaseKind, Session
 
 PHASE_LABELS = {
@@ -60,6 +60,14 @@ class OverlayState:
     #: am I finished", which is a different question and the one you ask when
     #: deciding whether to start something else.
     session_remaining_ms: int = 0
+
+    #: The same instant as a wall clock time, "07:42". A duration answers how
+    #: long and a time answers when, and the second is the one you compare
+    #: against everything else in your day without doing arithmetic.
+    finish_at: str = ""
+
+    #: What is being held right now, in words, or "nothing".
+    holding: str = "nothing"
 
     @property
     def tooltip(self) -> str:
@@ -112,11 +120,14 @@ def overlay_state(
         detail=(
             f"{snapshot.human_index} of {snapshot.total_phases}"
             f" \u00b7 {format_span(session_remaining_ms)} left"
+            f" \u00b7 ends {format_time_of_day(now_wall_ms + session_remaining_ms)}"
         ),
         accent=accent,
         progress=snapshot.fraction_done,
         blocking=blocking if snapshot.kind.is_focus else (),
         session_remaining_ms=session_remaining_ms,
+        finish_at=format_time_of_day(now_wall_ms + session_remaining_ms),
+        holding=", ".join(blocking) if (blocking and snapshot.kind.is_focus) else "nothing",
     )
 
 
@@ -165,6 +176,7 @@ def studied_badge(live: Live) -> Badge:
 # What a bar is doing, as named states so the palette stays in the window
 # files with the rest of the CSS.
 BAR_DAY = "day"
+BAR_DESK = "desk"
 BAR_DONE = "done"
 BAR_CURRENT = "current"
 BAR_NEXT = "next"
@@ -219,9 +231,40 @@ class BarBoard:
     tasks: tuple[BarRow, ...] = ()
     note: str = ""
 
+    #: How much of this session's focus time you were actually at the desk,
+    #: or None outside a focus block. A separate row rather than a line of
+    #: prose, because it is the same shape of fact as the others: a part, a
+    #: whole and a bar between them.
+    desk: BarRow | None = None
+
     @property
     def any_tasks(self) -> bool:
         return bool(self.tasks)
+
+
+def desk_row(live: Live) -> BarRow | None:
+    """
+    How much of this session's focus time you were really here for.
+
+    None before any focus time has passed, because "0 of 0, 0%" is not a
+    fact about you, it is a fact about the session having just started.
+    """
+    studied = live.studied
+    if studied is None or studied.focus_elapsed_ms <= 0:
+        return None
+    return BarRow(
+        label="At the desk",
+        detail=f"{format_worked(studied.worked_ms)} / {format_worked(studied.focus_elapsed_ms)}",
+        fraction=studied.share,
+        state=BAR_DESK,
+        # Only worth saying once it is a minute or more. Below that it is the
+        # sampling interval rather than you having gone anywhere.
+        remaining=(
+            f"{format_worked(studied.unwatched_ms)} not watched"
+            if studied.unwatched_ms >= 60_000
+            else ""
+        ),
+    )
 
 
 def bars_for(day: Day, live: Live) -> BarBoard:
@@ -249,6 +292,7 @@ def bars_for(day: Day, live: Live) -> BarBoard:
                 measured=False,
             ),
             note="No tasks set, so there is nothing to divide the day into.",
+            desk=desk_row(live),
         )
 
     total = day.total_ms
@@ -323,7 +367,7 @@ def bars_for(day: Day, live: Live) -> BarBoard:
     elif worked_today > attributed and attributed > 0:
         note = f"{format_worked(worked_today - attributed)} worked on nothing recognised."
 
-    return BarBoard(day=day_row, tasks=tuple(bars), note=note)
+    return BarBoard(day=day_row, tasks=tuple(bars), note=note, desk=desk_row(live))
 
 
 @dataclass(frozen=True)

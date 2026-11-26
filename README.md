@@ -139,6 +139,24 @@ with no figures at all, which made the one bar that matters most the only one
 you could not read: the task bars reset with the session and the day's does
 not.
 
+A third strip, **At the desk**, says how much of this session's focus time
+you were really here for, against how much of it has passed. There is no such
+strip before any focus time has gone by, because "0 of 0, 0%" is a fact about
+the session having just started rather than a fact about you. Time the tracker
+could not see at all is named separately, and only once it reaches a minute,
+below which it is the sampling interval rather than you having left the room.
+
+Under the clock, the session line says which phase, how long the whole plan
+has left, and the wall clock time it ends at: `1 of 7 · 1 h 54 min left ·
+ends 08:22`. A duration answers how long and a time answers when, and the
+second is the one you compare against the rest of your day without doing
+arithmetic in your head.
+
+Below the bars, a line names what is actually being held. That was in the
+tooltip only, which hid the answer to the question the whole project exists
+to answer behind a hover. During a break it reads `Holding nothing`, because
+during a break nothing is held.
+
 Behind the cog, as well as the plan controls, is a numbered button per task
 for saying which one you are on, matching the bars above it. Selecting is
 there; adding is not. A task is a name and a list of sites, the sites are the
@@ -804,7 +822,7 @@ sizes itself.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 814 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 834 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked

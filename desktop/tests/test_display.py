@@ -604,3 +604,122 @@ class TheProgressBars(unittest.TestCase):
                 for row in rows:
                     self.assertGreaterEqual(row.fraction, 0.0)
                     self.assertLessEqual(row.fraction, 1.0)
+
+
+class TheDeskRow(unittest.TestCase):
+    """
+    How much of a session's focus time you were really here for, as a bar
+    rather than a sentence. It is the same shape of fact as the others: a
+    part, a whole, and a bar between them.
+    """
+
+    def _live(self, worked, watched, elapsed):
+        from focus.core.activity import Live, Studied
+
+        return Live(tracking=True, working=True,
+                    studied=Studied(worked, watched, elapsed),
+                    worked_today_ms=worked)
+
+    def test_it_reports_worked_against_focus_time_so_far(self):
+        from focus.core.display import desk_row
+
+        row = desk_row(self._live(5 * MINUTE_MS, 10 * MINUTE_MS, 10 * MINUTE_MS))
+        self.assertEqual(row.detail, "5 min / 10 min")
+        self.assertEqual(row.done_percent, "50.00%")
+        self.assertEqual(row.left_percent, "50.00%")
+
+    def test_there_is_none_before_any_focus_time(self):
+        """
+        "0 of 0, 0%" is a fact about the session having just started, not
+        about you, so there is no row at all rather than an accusing zero.
+        """
+        from focus.core.display import desk_row
+
+        self.assertIsNone(desk_row(self._live(0, 0, 0)))
+
+    def test_there_is_none_without_tracking(self):
+        from focus.core.activity import Live
+        from focus.core.display import desk_row
+
+        self.assertIsNone(desk_row(Live(False, False, None, 0)))
+
+    def test_unwatched_time_is_called_out(self):
+        from focus.core.display import desk_row
+
+        row = desk_row(self._live(5 * MINUTE_MS, 6 * MINUTE_MS, 20 * MINUTE_MS))
+        self.assertEqual(row.remaining, "14 min not watched")
+
+    def test_a_few_seconds_unwatched_is_not_worth_saying(self):
+        """
+        Below a minute that is the sampling interval, not you having left.
+        """
+        from focus.core.display import desk_row
+
+        row = desk_row(self._live(5 * MINUTE_MS, 10 * MINUTE_MS - 2000, 10 * MINUTE_MS))
+        self.assertEqual(row.remaining, "")
+
+    def test_the_board_carries_it(self):
+        from focus.core.display import bars_for
+        from focus.core.tasks import Day, Task
+
+        day = Day(tasks=(Task("a"),), daily_minutes=360)
+        board = bars_for(day, self._live(5 * MINUTE_MS, 10 * MINUTE_MS, 10 * MINUTE_MS))
+        self.assertIsNotNone(board.desk)
+        self.assertEqual(board.desk.label, "At the desk")
+
+    def test_an_empty_day_still_carries_it(self):
+        from focus.core.display import bars_for
+        from focus.core.tasks import Day
+
+        board = bars_for(Day(), self._live(5 * MINUTE_MS, 10 * MINUTE_MS, 10 * MINUTE_MS))
+        self.assertIsNotNone(board.desk)
+
+
+class WhenTheSessionEnds(unittest.TestCase):
+    """A duration says how long; a time says when, without arithmetic."""
+
+    def _state(self, elapsed_ms=0):
+        session = Session(FocusSettings(focus_minutes=25, focus_blocks_per_set=4), START)
+        return overlay_state(session, START.wall_ms + elapsed_ms,
+                             START.boot_ms + elapsed_ms)
+
+    def test_it_is_the_remaining_time_as_a_clock(self):
+        from focus.core.format import format_time_of_day
+
+        state = self._state()
+        expected = format_time_of_day(START.wall_ms + state.session_remaining_ms)
+        self.assertEqual(state.finish_at, expected)
+
+    def test_it_moves_only_as_the_plan_slips(self):
+        """
+        Ten minutes later, ten minutes less remaining, so the same finishing
+        time. The clock on the wall does not care how long you have been
+        watching it.
+        """
+        self.assertEqual(self._state(0).finish_at, self._state(10 * MINUTE_MS).finish_at)
+
+    def test_the_detail_line_carries_it(self):
+        self.assertIn("ends", self._state().detail)
+
+    def test_there_is_none_without_a_session(self):
+        self.assertEqual(overlay_state(None, 1, 1).finish_at, "")
+
+
+class WhatIsBeingHeld(unittest.TestCase):
+    def test_it_names_them_during_focus(self):
+        session = Session(FocusSettings(focus_minutes=25), START)
+        state = overlay_state(session, START.wall_ms, START.boot_ms,
+                              blocking=("discord", "slack"))
+        self.assertEqual(state.holding, "discord, slack")
+
+    def test_nothing_is_held_during_a_break(self):
+        session = Session(FocusSettings(focus_minutes=25, focus_blocks_per_set=4), START)
+        during_break = 26 * MINUTE_MS
+        state = overlay_state(session, START.wall_ms + during_break,
+                              START.boot_ms + during_break, blocking=("discord",))
+        self.assertEqual(state.holding, "nothing")
+
+    def test_an_empty_list_says_nothing_rather_than_being_blank(self):
+        session = Session(FocusSettings(focus_minutes=25), START)
+        state = overlay_state(session, START.wall_ms, START.boot_ms)
+        self.assertEqual(state.holding, "nothing")

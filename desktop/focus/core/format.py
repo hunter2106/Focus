@@ -36,3 +36,16 @@ def format_span(ms: int) -> str:
     if hours > 0:
         return f"{hours} h"
     return f"{minutes} min"
+
+
+def format_time_of_day(wall_ms: int) -> str:
+    """
+    A wall clock time, as 24 hour HH:MM, in whatever zone the machine is in.
+
+    Takes the milliseconds rather than reading a clock, so this file stays a
+    function over values and a test can pin a time without pretending to be
+    in a particular minute of a particular day.
+    """
+    import datetime
+
+    return datetime.datetime.fromtimestamp(max(0, int(wall_ms)) / 1000).strftime("%H:%M")
