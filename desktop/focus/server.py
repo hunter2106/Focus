@@ -101,16 +101,27 @@ class SessionServer:
         self._lock = threading.Lock()
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
+        self._report = None
 
     def respond_to(self, request: Request) -> tuple[int, dict]:
         """The whole request path, minus the socket. Used directly by tests."""
+        with self._lock:
+            report = self._report
         outcome = handle(
             request=request,
             state=self.session_store.load(),
             now_wall_ms=now_wall_ms(),
             now_boot_ms=now_boot_ms(),
             token=self.token_store.read(),
+            report=report,
         )
+        if outcome.report is not None:
+            # In memory and nowhere else, on purpose. These are a cache of a
+            # file that already exists in the user's home: writing a second
+            # copy as root would make two answers to one question, and the
+            # root owned one would be the stale one every time.
+            with self._lock:
+                self._report = outcome.report
         if outcome.start is not None:
             with self._lock:
                 # Checked again under the lock, since the decision was made

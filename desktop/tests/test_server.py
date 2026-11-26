@@ -239,3 +239,87 @@ class ServingBothAddressFamilies(unittest.TestCase):
         server.start()
         self.addCleanup(server.stop)
         self.assertEqual(server._server.address_family, socket.AF_INET)
+
+
+class TheServerRemembersWhatWasReported(Harness):
+    """
+    The glue between the pure handler and what the phone is told.
+
+    handle() decides and the server keeps, which is the shape everything
+    else in this file follows. Nothing tested the keeping, so a server that
+    threw every report away passed the whole suite while the phone's bars
+    stayed empty for ever.
+    """
+
+    def _start_a_session(self):
+        from focus.core.allowlist import Allowlist
+        from focus.core.plan import FocusSettings, Session, SessionStart
+        from focus.core.state import StoredState
+        from focus.core.tasks import Day, Task
+        from focus.daemon import now_boot_ms, now_wall_ms
+
+        self.sessions.save(StoredState(
+            session=Session(FocusSettings(focus_minutes=180),
+                            SessionStart(wall_ms=now_wall_ms(), boot_ms=now_boot_ms())),
+            allowlist=Allowlist(task="x"),
+            day=Day(tasks=(Task("prep"),), daily_minutes=360),
+        ))
+
+    def _report(self, worked_ms=60_000, by_task=None):
+        import json
+
+        from focus.tracking import day_start_wall_ms
+        from focus.daemon import now_wall_ms
+
+        body = json.dumps({
+            "day_start_wall_ms": day_start_wall_ms(now_wall_ms()),
+            "worked_ms": worked_ms,
+            "by_task": by_task if by_task is not None else {"prep": worked_ms},
+        }).encode()
+        return self.server.respond_to(
+            Request("POST", "/progress", body=body, client="127.0.0.1")
+        )
+
+    def test_a_report_is_accepted(self):
+        self._start_a_session()
+        status, payload = self._report()
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["accepted"])
+
+    def test_and_comes_back_on_the_next_read(self):
+        self._start_a_session()
+        self._report(worked_ms=90_000)
+        status, payload = self.server.respond_to(
+            Request("GET", "/session", client="127.0.0.1")
+        )
+        self.assertEqual(status, 200)
+        self.assertIsNotNone(payload["progress"], "the server forgot the report")
+        self.assertEqual(payload["progress"]["worked_ms"], 90_000)
+        self.assertEqual(payload["progress"]["by_task"], {"prep": 90_000})
+
+    def test_a_later_report_replaces_the_earlier_one(self):
+        self._start_a_session()
+        self._report(worked_ms=60_000)
+        self._report(worked_ms=120_000)
+        _, payload = self.server.respond_to(
+            Request("GET", "/session", client="127.0.0.1")
+        )
+        self.assertEqual(payload["progress"]["worked_ms"], 120_000)
+
+    def test_nothing_reported_yet_reads_as_nothing(self):
+        self._start_a_session()
+        _, payload = self.server.respond_to(
+            Request("GET", "/session", client="127.0.0.1")
+        )
+        self.assertIsNone(payload["progress"])
+
+    def test_a_refused_report_does_not_erase_what_was_known(self):
+        self._start_a_session()
+        self._report(worked_ms=60_000)
+        self.server.respond_to(
+            Request("POST", "/progress", body=b"junk", client="127.0.0.1")
+        )
+        _, payload = self.server.respond_to(
+            Request("GET", "/session", client="127.0.0.1")
+        )
+        self.assertEqual(payload["progress"]["worked_ms"], 60_000)
