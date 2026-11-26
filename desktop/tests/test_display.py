@@ -723,3 +723,78 @@ class WhatIsBeingHeld(unittest.TestCase):
         session = Session(FocusSettings(focus_minutes=25), START)
         state = overlay_state(session, START.wall_ms, START.boot_ms)
         self.assertEqual(state.holding, "nothing")
+
+
+class TheBarWordingBothDevicesShare(unittest.TestCase):
+    """
+    The contract with the phone's barsFor.
+
+    The wording is meant to be identical on both devices: a figure that reads
+    one way on the laptop and another on the phone is two facts, not one.
+    Same arrangement as allocations.json, for the same reason.
+
+    Only the comparable part is in the fixture. The phone knows less: no
+    selected task, no tracking of its own, so the current state, the desk row
+    and the note have no counterpart there and are deliberately left out.
+    """
+
+    @staticmethod
+    def _fixture():
+        import json
+        import pathlib
+
+        path = (pathlib.Path(__file__).resolve().parent.parent.parent
+                / "android" / "app" / "src" / "test" / "resources" / "bars.json")
+        return json.loads(path.read_text())
+
+    def _live(self, case):
+        from focus.core.activity import Live
+
+        return Live(
+            tracking=True, working=True, studied=None,
+            worked_today_ms=case["worked_ms"],
+            today_by_task=tuple(sorted(case["by_task"].items())),
+        )
+
+    def _row(self, bar):
+        return {
+            "label": bar.label,
+            "detail": bar.detail,
+            "remaining": bar.remaining,
+            "done_percent": bar.done_percent,
+            "left_percent": bar.left_percent,
+            "measured": bar.measured,
+        }
+
+    def test_every_case_matches_what_this_file_says(self):
+        from focus.core.display import bars_for
+        from focus.core.tasks import Day, Task
+
+        data = self._fixture()
+        self.assertGreater(len(data["cases"]), 8)
+        for case in data["cases"]:
+            day = Day(
+                tasks=tuple(Task(n) for n in case["tasks"]),
+                daily_minutes=case["daily_minutes"],
+            )
+            board = bars_for(day, self._live(case))
+            self.assertEqual(
+                self._row(board.day), case["day"],
+                f"the day row for {case['tasks']} disagrees with bars.json. "
+                "Regenerate it with tools/write_bars.py and update the Kotlin.",
+            )
+            self.assertEqual(
+                [self._row(b) for b in board.tasks], case["rows"],
+                f"the task rows for {case['tasks']} disagree with bars.json.",
+            )
+
+    def test_it_covers_the_states_worth_wording(self):
+        """
+        A fixture of nothing but half finished bars would pin one sentence
+        and leave "done" and "?" free to drift.
+        """
+        data = self._fixture()
+        details = [r["detail"] for c in data["cases"] for r in c["rows"]]
+        self.assertTrue(any(d == "done" for d in details), "no finished task")
+        self.assertTrue(any(d.startswith("? /") for d in details), "no unknown task")
+        self.assertTrue(any("min /" in d for d in details), "no part way task")
