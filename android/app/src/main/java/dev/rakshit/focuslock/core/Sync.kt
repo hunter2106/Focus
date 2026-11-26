@@ -40,6 +40,16 @@ data class RemoteSession(
      * the same fixture.
      */
     val day: Day = Day(),
+
+    /**
+     * Today's figures from the PC, or null when it sent none.
+     *
+     * Null covers a PC too old to know about them, a timer that is not
+     * running there, and a report the PC judged stale. All three mean the
+     * same thing to a bar: the number is not known, which is a different
+     * claim from zero and must be drawn differently.
+     */
+    val progress: ReportedProgress? = null,
 ) {
     /**
      * Whether a session is actually running there.
@@ -205,6 +215,7 @@ fun parseSessionPayload(json: String): RemoteSession? {
     val phase = root.optJSONObject("phase")
     return RemoteSession(
         day = parseDay(root.optJSONObject("day")),
+        progress = parseProgress(root.optJSONObject("progress")),
         settings = settings,
         startWallMs = startWallMs,
         task = allowlist?.optString("task", "").orEmpty(),
@@ -251,6 +262,38 @@ fun parseDay(json: JSONObject?): Day {
     }
     val minutes = json.optInt("daily_minutes", DEFAULT_DAILY_MINUTES)
     return Day(tasks, clampDailyMinutes(minutes)).sanitized()
+}
+
+/**
+ * Today's figures from a payload, or null.
+ *
+ * Null rather than zeroes for anything unreadable, for the same reason the
+ * bars distinguish the two: a malformed report means the figure is unknown,
+ * and a zero would be a claim about the person reading it.
+ *
+ * A report claiming more task time than time worked is refused whole rather
+ * than trimmed, because there is no honest way to tell which of the two
+ * numbers is the wrong one.
+ */
+fun parseProgress(json: JSONObject?): ReportedProgress? {
+    if (json == null) return null
+    val dayStart = json.wholeNumberOrNull("day_start_wall_ms") ?: return null
+    val worked = (json.wholeNumberOrNull("worked_ms") ?: return null).coerceAtLeast(0L)
+    val reported = json.wholeNumberOrNull("reported_wall_ms") ?: return null
+
+    val byTask = mutableMapOf<String, Long>()
+    val tasks = json.optJSONObject("by_task")
+    if (tasks != null) {
+        for (name in tasks.keys()) {
+            val trimmed = name.trim()
+            if (trimmed.isEmpty()) continue
+            val ms = tasks.wholeNumberOrNull(name) ?: continue
+            if (ms > 0L) byTask[trimmed] = ms
+        }
+    }
+    if (byTask.values.sum() > worked) return null
+
+    return ReportedProgress(dayStart, worked, byTask, reported)
 }
 
 private fun stringsFrom(array: org.json.JSONArray?): List<String> {
