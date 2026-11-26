@@ -236,3 +236,111 @@ class TheApiToken(unittest.TestCase):
         if os.geteuid() == 0:
             self.skipTest("running as root, where it is writable by design")
         self.assertFalse(TokenStore().writable())
+
+
+class TheDayTravelsWithTheSession(unittest.TestCase):
+    """
+    The tasks are part of the session, not re-read from a file.
+
+    The same reasoning the allowlist already follows: a file the daemon read
+    every tick would be a file you could edit mid session, and the phone
+    cannot read it at all. Carrying it makes "decided once, at the start"
+    literal rather than a convention someone could forget.
+    """
+
+    def _state(self, day=None):
+        from focus.core.allowlist import Allowlist
+        from focus.core.plan import FocusSettings, Session, SessionStart
+        from focus.core.state import StoredState
+        from focus.core.tasks import Day, Task
+
+        return StoredState(
+            session=Session(FocusSettings(), SessionStart(wall_ms=1000, boot_ms=2000)),
+            allowlist=Allowlist(task="x"),
+            day=day if day is not None else Day(
+                tasks=(Task("prep", domains=("leetcode.com",)), Task("guide")),
+                daily_minutes=360,
+            ),
+        )
+
+    def test_a_round_trip_keeps_the_tasks(self):
+        from focus.core.state import decode, encode
+
+        again = decode(encode(self._state()))
+        self.assertIsNotNone(again)
+        self.assertEqual([t.name for t in again.day.tasks], ["prep", "guide"])
+        self.assertEqual(again.day.tasks[0].domains, ("leetcode.com",))
+        self.assertEqual(again.day.daily_minutes, 360)
+
+    def test_the_allocations_survive_by_being_derived(self):
+        from focus.core.state import decode, encode
+
+        again = decode(encode(self._state()))
+        self.assertEqual(again.day.allocations(), self._state().day.allocations())
+
+    def test_an_older_session_without_a_day_still_reads(self):
+        """
+        No version bump, on purpose. Refusing to read yesterday's session
+        would stop the daemon enforcing it, which is worse than reading it
+        with no tasks.
+        """
+        from focus.core.state import decode, encode
+
+        raw = encode(self._state())
+        del raw["day"]
+        again = decode(raw)
+        self.assertIsNotNone(again)
+        self.assertEqual(again.day.tasks, ())
+
+    def test_a_malformed_day_is_no_tasks_rather_than_no_session(self):
+        from focus.core.state import decode, encode
+
+        for junk in ("nonsense", 5, [], {"tasks": "no"}):
+            raw = encode(self._state())
+            raw["day"] = junk
+            again = decode(raw)
+            self.assertIsNotNone(again, junk)
+            self.assertEqual(again.day.tasks, ())
+
+    def test_a_state_with_no_day_at_all_is_allowed(self):
+        from focus.core.tasks import Day
+
+        self.assertEqual(self._state(day=Day()).day.tasks, ())
+
+
+class TheApiSendsTheDay(unittest.TestCase):
+    def _payload(self):
+        from focus.core.allowlist import Allowlist
+        from focus.core.api import session_payload
+        from focus.core.plan import FocusSettings, Session, SessionStart
+        from focus.core.state import StoredState
+        from focus.core.tasks import Day, Task
+
+        state = StoredState(
+            session=Session(FocusSettings(), SessionStart(wall_ms=1000, boot_ms=0)),
+            allowlist=Allowlist(task="x"),
+            day=Day(tasks=(Task("prep"), Task("guide"), Task("ref")), daily_minutes=360),
+        )
+        return session_payload(state, 1000, 0)
+
+    def test_the_tasks_and_the_total_cross_the_wire(self):
+        day = self._payload()["day"]
+        self.assertEqual([t["name"] for t in day["tasks"]], ["prep", "guide", "ref"])
+        self.assertEqual(day["daily_minutes"], 360)
+
+    def test_the_allocations_do_not(self):
+        """
+        They are derived from the two figures above. Sending them as well
+        would be the one thing this whole design exists to avoid: the same
+        fact written down twice, free to disagree.
+        """
+        import json
+
+        text = json.dumps(self._payload())
+        self.assertNotIn("allocation", text)
+        self.assertNotIn("10800000", text)
+
+    def test_no_session_sends_no_day(self):
+        from focus.core.api import session_payload
+
+        self.assertNotIn("day", session_payload(None, 1, 1))
