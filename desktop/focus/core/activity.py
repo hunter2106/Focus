@@ -245,6 +245,78 @@ def _decode_by_task(raw: Any, worked_ms: int) -> tuple[tuple[str, int], ...]:
     return tuple(sorted(found.items()))
 
 
+#: How long a report of today's figures stays believable, in milliseconds.
+#: The timer sends one every fifteen seconds, so two minutes is eight missed
+#: sends: comfortably past a slow tick and well short of looking current an
+#: hour after the laptop was shut.
+REPORT_STALE_MS = 120_000
+
+
+@dataclass(frozen=True)
+class ReportedProgress:
+    """
+    Today's figures as one device told another, with when it said so.
+
+    The hours live in a file in the user's home, which the daemon runs as
+    root and has no business reading, and which the phone cannot reach at
+    all. So the process that owns them, the floating timer, says them out
+    loud and the daemon repeats them.
+
+    The timestamp and the day boundary both travel, because a figure is only
+    an answer to "how much today" if the receiver can tell it is still today
+    and still recent. Neither can be worked out from the numbers themselves.
+    """
+
+    day_start_wall_ms: int
+    worked_ms: int
+    by_task: tuple[tuple[str, int], ...] = ()
+    reported_wall_ms: int = 0
+
+    @property
+    def task_times(self) -> dict[str, int]:
+        return {name: ms for name, ms in self.by_task}
+
+    def fresh(self, now_wall_ms: int, stale_ms: int = REPORT_STALE_MS) -> bool:
+        """
+        Whether this is still worth showing.
+
+        Stale and from-the-future both read as not fresh. A report from ahead
+        of the clock is a machine whose time moved, not a very recent one.
+        """
+        age = now_wall_ms - self.reported_wall_ms
+        return 0 <= age <= stale_ms
+
+    def covers(self, day_start_wall_ms: int) -> bool:
+        """Whether it is about the day the receiver is currently in."""
+        return self.day_start_wall_ms == day_start_wall_ms
+
+    def to_dict(self) -> dict:
+        return {
+            "day_start_wall_ms": int(self.day_start_wall_ms),
+            "worked_ms": int(self.worked_ms),
+            "by_task": {name: int(ms) for name, ms in self.by_task},
+            "reported_wall_ms": int(self.reported_wall_ms),
+        }
+
+    @staticmethod
+    def from_dict(raw: Any) -> "ReportedProgress | None":
+        """Never raises. Anything unreadable is no report at all."""
+        if not isinstance(raw, Mapping):
+            return None
+        try:
+            day_start = int(raw["day_start_wall_ms"])
+            worked = max(0, int(raw.get("worked_ms", 0)))
+            reported = int(raw.get("reported_wall_ms", 0))
+        except (KeyError, TypeError, ValueError):
+            return None
+        return ReportedProgress(
+            day_start_wall_ms=day_start,
+            worked_ms=worked,
+            by_task=_decode_by_task(raw.get("by_task"), worked),
+            reported_wall_ms=reported,
+        )
+
+
 VERSION = 1
 
 # Enough to cover several weeks of sessions, and bounded so the file cannot

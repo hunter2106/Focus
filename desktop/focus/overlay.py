@@ -63,6 +63,7 @@ from .core.target import (  # noqa: E402
     plan_for_target,
     preset_label,
 )
+from .reporting import ProgressReporter  # noqa: E402
 from .single import OVERLAY_INSTANCE, claim  # noqa: E402
 from .daemon import now_boot_ms, now_wall_ms  # noqa: E402
 from .store import SessionStore  # noqa: E402
@@ -338,6 +339,10 @@ class Overlay(Gtk.Window):
         self.days = DayCache()
         self.active = ActiveStore()
         self.choices = ChoiceStore()
+        # The timer is the only process that may add the hours up, so it is
+        # also the only one that may say what they are. Anything else saying
+        # so would be a second answer to one question.
+        self.reporter = ProgressReporter()
         self._badge_state = ""
         self._shown = False
         self._accent_class = ""
@@ -1046,6 +1051,12 @@ class Overlay(Gtk.Window):
         self.apply_desk(board.desk)
         self.apply_tasks(board)
         self.apply_holding(state)
+        self.reporter.report(
+            now_wall_ms=wall_ms,
+            day_start_wall_ms=day_start_wall_ms(wall_ms),
+            worked_ms=live.worked_today_ms,
+            by_task=live.today_by_task,
+        )
         self.apply_controls(session, wall_ms, boot_ms)
         wanted = tick_interval(state.visible)
         if wanted != self._interval:

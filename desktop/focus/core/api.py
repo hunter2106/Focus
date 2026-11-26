@@ -46,6 +46,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
+from .activity import ReportedProgress
 from .allowlist import Allowlist
 from .plan import FocusSettings, Session, SessionStart
 from .state import StoredState
@@ -78,6 +79,11 @@ class Outcome:
     status: int
     payload: dict[str, Any] = field(default_factory=dict)
     start: StoredState | None = None
+
+    #: Today's figures to remember, when the request was one reporting them.
+    #: An outcome rather than a write, so handle() stays a function and the
+    #: server keeps the only mutable thing in the process.
+    report: ReportedProgress | None = None
 
     @property
     def ok(self) -> bool:
@@ -118,6 +124,13 @@ def needs_token(method: str, path: str, from_loopback: bool) -> bool:
         return False
     if from_loopback and method == "GET" and path == "/session":
         return False
+    if from_loopback and path == "/progress":
+        # Whatever the method, because the route itself refuses anything that
+        # is not loopback, so this cannot widen what is reachable. Exempting
+        # only POST made a local GET answer 401 while a local POST worked,
+        # which tells a caller on this machine that it is unauthenticated
+        # when the truth is that it used the wrong verb.
+        return False
     return True
 
 
@@ -150,7 +163,10 @@ def phase_payload(session: Session, now_wall_ms: int, now_boot_ms: int) -> dict 
 
 
 def session_payload(
-    state: StoredState | None, now_wall_ms: int, now_boot_ms: int
+    state: StoredState | None,
+    now_wall_ms: int,
+    now_boot_ms: int,
+    report: ReportedProgress | None = None,
 ) -> dict[str, Any]:
     """
     The session as it travels.
@@ -162,6 +178,14 @@ def session_payload(
     """
     if state is None:
         return {"protocol": PROTOCOL, "session": None, "phase": None}
+    # Sent only while it is both recent and about today. A figure that fails
+    # either test is worse than no figure: the phone would draw a bar from
+    # yesterday's hours and have no way to tell.
+    progress = (
+        report.to_dict()
+        if report is not None and report.fresh(now_wall_ms)
+        else None
+    )
     return {
         "protocol": PROTOCOL,
         "session": {
@@ -174,8 +198,28 @@ def session_payload(
         # are not sent: they are derived from these two, and sending them
         # would be the one thing this design exists to avoid.
         "day": state.day.to_dict(),
+        "progress": progress,
         "phase": phase_payload(state.session, now_wall_ms, now_boot_ms),
     }
+
+
+def parse_report(body: bytes, now_wall_ms: int) -> ReportedProgress | None:
+    """
+    Today's figures from a request body, or None.
+
+    The time of the report is taken here rather than from the body. A sender
+    with a wrong clock would otherwise be able to make its figures look fresh
+    for ever, or stale on arrival, and the freshness rule exists precisely to
+    notice a sender that has stopped.
+    """
+    try:
+        raw = json.loads(body or b"{}")
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None
+    if not isinstance(raw, dict):
+        return None
+    reported = ReportedProgress.from_dict(dict(raw, reported_wall_ms=now_wall_ms))
+    return reported
 
 
 def parse_start(body: bytes, now_wall_ms: int, now_boot_ms: int) -> StoredState | None:
@@ -212,6 +256,7 @@ def handle(
     now_wall_ms: int,
     now_boot_ms: int,
     token: str,
+    report: ReportedProgress | None = None,
 ) -> Outcome:
     """
     The whole decision.
@@ -233,6 +278,22 @@ def handle(
         request.token, token
     ):
         return Outcome(401, {"error": "a valid token is required"})
+
+    if path == "/progress":
+        # Loopback only, whatever token is presented. The figures are the
+        # user's own hours, which anything on this machine can already read
+        # out of the activity file, so a token buys nothing here; but there
+        # is no reason for a paired phone to be able to tell this daemon how
+        # long its owner has worked, so it is refused rather than merely
+        # unauthenticated.
+        if not request.from_loopback:
+            return Outcome(403, {"error": "only this machine may report progress"})
+        if request.method != "POST":
+            return Outcome(405, {"error": "method not allowed", "allowed": ["POST"]})
+        reported = parse_report(request.body, now_wall_ms)
+        if reported is None:
+            return Outcome(400, {"error": "could not read the reported progress"})
+        return Outcome(200, {"accepted": True}, report=reported)
 
     if path == "/health":
         if request.method != "GET":
@@ -256,7 +317,7 @@ def handle(
         )
 
     if request.method == "GET":
-        return Outcome(200, session_payload(state, now_wall_ms, now_boot_ms))
+        return Outcome(200, session_payload(state, now_wall_ms, now_boot_ms, report))
 
     running = state is not None and state.session.snapshot(now_wall_ms, now_boot_ms) is not None
     if running:

@@ -842,6 +842,36 @@ There is no version bump for any of this. The key is absent in every session
 written before it existed, and an absent day reads as a day with no tasks, so
 an older session still runs.
 
+#### How the worked minutes reach the phone
+
+The hours live in `~/.local/state/focus/activity.json`. The daemon runs as
+root from boot and has no business reading there, and the phone cannot reach
+the file at all. So the process that owns them says them out loud: the
+floating timer posts today's figures to `POST /progress` every fifteen
+seconds, the daemon keeps them **in memory**, and serves them on `/session`.
+
+In memory and nowhere else, deliberately. Writing a root owned copy would
+make two answers to one question, and the root owned one would be the stale
+one every time.
+
+Two rules keep a figure from outliving its meaning. The daemon stamps the
+arrival time rather than trusting the sender's, so a timer with a wrong clock
+cannot make its numbers look fresh for ever; and anything older than two
+minutes is simply not sent on, because a bar drawn from an hour ago with no
+way to tell is worse than no bar. The day boundary travels too, so the phone
+can tell today's figures from yesterday's.
+
+`/progress` is loopback only, whatever token is presented. The figures are
+the user's own hours, which anything on this machine can already read out of
+the activity file, so a token buys nothing; but there is no reason for a
+paired phone to tell this daemon how long its owner has worked, so it is
+refused with 403 rather than merely unauthenticated.
+
+A send that fails is dropped without a word. The daemon may be restarting, or
+may be a build that has never heard of the endpoint, and neither is a reason
+to interrupt a countdown. Only one send is ever in flight, so a wedged daemon
+cannot collect a thread every fifteen seconds.
+
 #### Two implementations of one calculation
 
 The day's hours divide by the same rule on both devices, so the rule exists
@@ -865,7 +895,7 @@ transcribed wrongly.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 847 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 878 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked
