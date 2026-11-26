@@ -505,15 +505,72 @@ class TheProgressBars(unittest.TestCase):
         from focus.core.display import bars_for
 
         board = bars_for(self.day, self._live(45 * 60_000))
-        self.assertIn("45 min of 6 h", board.day.detail)
-        self.assertIn("5 h 15 min left", board.day.detail)
+        self.assertEqual(board.day.detail, "45 min / 6 h")
+        self.assertEqual(board.day.remaining, "5 h 15 min left")
 
     def test_a_finished_day_says_done_rather_than_nothing_left(self):
         from focus.core.display import bars_for
 
         board = bars_for(self.day, self._live(360 * 60_000))
-        self.assertIn("done", board.day.detail)
-        self.assertNotIn("left", board.day.detail)
+        self.assertEqual(board.day.remaining, "done")
+
+    def test_every_row_carries_both_percentages(self):
+        from focus.core.display import bars_for
+
+        board = bars_for(self.day, self._live(
+            180 * 60_000, (("prep", 90 * 60_000),), chosen="prep"))
+        self.assertEqual(board.day.done_percent, "50.00%")
+        self.assertEqual(board.day.left_percent, "50.00%")
+        self.assertEqual(board.tasks[0].done_percent, "50.00%")
+        self.assertEqual(board.tasks[0].left_percent, "50.00%")
+
+    def test_the_percentages_have_two_decimals(self):
+        """
+        One percent of a six hour day is three and a half minutes, so a whole
+        number would sit still for minutes at a time and look stuck.
+        """
+        from focus.core.display import bars_for
+
+        board = bars_for(self.day, self._live(60_000, (("prep", 60_000),), chosen="prep"))
+        self.assertEqual(board.day.done_percent, "0.28%")
+        self.assertEqual(board.day.left_percent, "99.72%")
+
+    def test_they_always_add_to_a_hundred(self):
+        from focus.core.display import bars_for
+
+        for worked in (0, 1, 60_000, 95 * 60_000, 359 * 60_000, 360 * 60_000):
+            board = bars_for(self.day, self._live(worked))
+            done = float(board.day.done_percent.rstrip("%"))
+            left = float(board.day.left_percent.rstrip("%"))
+            self.assertAlmostEqual(done + left, 100.0, places=2)
+
+    def test_an_unreported_task_shows_no_percentage_at_all(self):
+        """
+        Not 0.00%. Zero and unknown are different claims, and a bar showing
+        0.00% for both would be making the wrong one.
+        """
+        from focus.core.display import bars_for
+
+        board = bars_for(self.day, self._live(45 * 60_000))
+        self.assertEqual(board.tasks[0].done_percent, "?")
+        self.assertEqual(board.tasks[0].left_percent, "?")
+        self.assertEqual(board.tasks[0].remaining, "")
+
+    def test_each_task_says_its_own_time_left(self):
+        from focus.core.display import bars_for
+
+        board = bars_for(self.day, self._live(
+            120 * 60_000, (("prep", 60 * 60_000), ("guide", 60 * 60_000)),
+            chosen="prep"))
+        self.assertEqual(board.tasks[0].remaining, "2 h left")
+        self.assertEqual(board.tasks[1].remaining, "1 h left")
+
+    def test_a_finished_task_says_done_rather_than_a_time(self):
+        from focus.core.display import bars_for
+
+        board = bars_for(self.day, self._live(
+            180 * 60_000, (("prep", 180 * 60_000),)))
+        self.assertEqual(board.tasks[0].remaining, "done")
 
     def test_the_day_bar_stops_at_full(self):
         from focus.core.display import bars_for

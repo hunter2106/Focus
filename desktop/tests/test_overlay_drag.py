@@ -509,9 +509,17 @@ class TheOneWindow(unittest.TestCase):
         labels = [child.get_label() for child in self.window.controls.get_children()]
         self.assertEqual(labels, ["▶", "■", "⚙"])
 
-    def test_shrunk_it_has_the_phase_bar_and_the_day_bar(self):
+    def test_shrunk_it_has_the_phase_bar_and_the_day_strip(self):
         self.assertIsNotNone(self.window.bar)
-        self.assertIsNotNone(self.window.day_bar)
+        self.assertIsNotNone(self.window.day_strip)
+
+    def test_the_day_is_drawn_exactly_like_a_task(self):
+        """
+        It used to be a bare 2px bar with no figures at all, which made the
+        one bar that matters most the only one you could not read: the others
+        reset with the session and this one does not.
+        """
+        self.assertIsInstance(self.window.day_strip, self.overlay_module.BarStrip)
 
     def test_shrunk_it_has_room_for_one_bar_per_task(self):
         self.assertIsNotNone(self.window.task_box)
@@ -898,11 +906,14 @@ class TheSettingsPanel(unittest.TestCase):
         self.assertFalse(self.window.task_hint.get_visible())
 
 
-class TheTaskStripReadsAsTwoColumns(unittest.TestCase):
+class TheStripPutsItsFiguresOnScreen(unittest.TestCase):
     """
-    The name and the figure ran together into one ellipsized line, so the
-    only part that changes was the part cut off. They are separate now: the
-    name shrinks, the figure never does.
+    The widget half of the bars, which nothing covered.
+
+    Every figure here is tested as a value in test_display.py, and three
+    reintroduced bugs still passed because no test checked that apply() ever
+    puts those values into a label. That is the same seam that hid the
+    read_only_live bug: the pure side was right and nothing read it.
     """
 
     @classmethod
@@ -929,6 +940,47 @@ class TheTaskStripReadsAsTwoColumns(unittest.TestCase):
         strip.apply(BarRow(label="a very long task name indeed",
                            detail="0s / 1 h", fraction=0.0, state="open"))
         self.assertEqual(strip.label.get_tooltip_text(), "a very long task name indeed")
+
+    def _applied(self, **extra):
+        from focus.core.display import BarRow
+
+        strip = self.overlay_module.BarStrip()
+        row = BarRow(label="prep", detail="1 h / 3 h", fraction=0.3333,
+                     state="current", remaining="2 h left")
+        import dataclasses
+
+        strip.apply(dataclasses.replace(row, **extra))
+        return strip
+
+    def test_both_percentages_reach_the_screen(self):
+        strip = self._applied()
+        self.assertEqual(strip.done.get_text(), "33.33%")
+        self.assertEqual(strip.left.get_text(), "66.67%")
+
+    def test_the_time_left_reaches_the_screen(self):
+        self.assertEqual(self._applied().remaining.get_text(), "2 h left")
+
+    def test_an_empty_time_left_hides_its_label(self):
+        strip = self._applied(remaining="")
+        self.assertFalse(strip.remaining.get_visible())
+
+    def test_an_unreported_row_shows_question_marks_not_zeroes(self):
+        strip = self._applied(state="unknown", measured=False, remaining="")
+        self.assertEqual(strip.done.get_text(), "?")
+        self.assertEqual(strip.left.get_text(), "?")
+
+    def test_the_bar_is_not_pressed_against_the_text(self):
+        """
+        The row holding the bar carries the gap, not the labels, so the bar
+        and both percentages move together and cannot drift apart.
+        """
+        strip = self.overlay_module.BarStrip()
+        middle = strip.bar.get_parent()
+        self.assertGreater(middle.get_margin_top(), 0)
+
+    def test_the_fraction_reaches_the_bar(self):
+        strip = self._applied(fraction=0.5)
+        self.assertAlmostEqual(strip.bar.get_fraction(), 0.5)
 
     def test_the_figure_does_not_shrink(self):
         strip = self.overlay_module.BarStrip()
