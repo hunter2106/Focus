@@ -749,3 +749,187 @@ class TheCardFitsItsText(unittest.TestCase):
         for strip in self.window.task_strips:
             self.assertEqual(strip.label.get_max_width_chars(),
                              self.overlay_module.NOTE_WIDTH_CHARS)
+
+
+class TheSettingsPanel(unittest.TestCase):
+    """
+    The cog, and what is behind it.
+
+    It opened nothing at all once: no_show_all does not merely stop the
+    window's show_all from reaching into a widget, it stops show_all on that
+    widget as well, so the panel became visible with every child still hidden
+    and the window grew by a few pixels showing nothing.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from focus import overlay
+        except (ImportError, ValueError) as error:
+            raise unittest.SkipTest(f"GTK unavailable: {error}")
+        cls.overlay_module = overlay
+
+    def setUp(self):
+        import json
+        import os
+        import tempfile
+        from pathlib import Path
+
+        from focus.store import SessionStore
+
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        (self.root / "focus").mkdir()
+        (self.root / "focus" / "allowlist.json").write_text(json.dumps({
+            "daily_minutes": 360,
+            "tasks": [{"name": "first task"}, {"name": "second task"},
+                      {"name": "third task"}],
+        }))
+        state = self.root / "state"
+        state.mkdir()
+        self._environment = dict(os.environ)
+        self.addCleanup(lambda: (os.environ.clear(), os.environ.update(self._environment)))
+        os.environ["XDG_CONFIG_HOME"] = str(self.root)
+        os.environ["XDG_STATE_HOME"] = str(state)
+
+        self.window = self.overlay_module.Overlay(
+            SessionStore(self.root / "session.json")
+        )
+        self.addCleanup(self.window.destroy)
+
+    def _open(self):
+        self.window._on_settings(None)
+
+    # -- the bug ---------------------------------------------------------
+
+    def test_opening_it_shows_its_children_not_just_itself(self):
+        self._open()
+        self.assertTrue(self.window.settings.get_visible())
+        shown = [c.get_visible() for c in self.window.settings.get_children()]
+        self.assertTrue(any(shown), "the panel opened with every child hidden")
+        self.assertGreater(sum(shown), 3, f"only {sum(shown)} children shown")
+
+    def test_closing_it_hides_it_again(self):
+        self._open()
+        self.window._on_settings(None)
+        self.assertFalse(self.window.settings.get_visible())
+
+    def test_a_closed_panel_stays_closed_when_the_window_shows_itself(self):
+        """
+        apply() calls show_all on the window when a session starts, so the
+        panel has to go back to refusing show_all when it closes. Without
+        that it springs open by itself every time you press play.
+        """
+        self._open()
+        self.window._on_settings(None)
+        self.window.show_all()
+        self.assertFalse(self.window.settings.get_visible())
+
+    def test_it_can_be_opened_twice(self):
+        self._open()
+        self.window._on_settings(None)
+        self._open()
+        self.assertTrue(self.window.settings.get_visible())
+        self.assertTrue(any(c.get_visible() for c in self.window.settings.get_children()))
+
+    # -- picking a task --------------------------------------------------
+
+    def test_it_offers_one_button_per_task_and_none(self):
+        self._open()
+        labels = [c.get_label() for c in self.window.task_row.get_children()]
+        self.assertEqual(labels, ["On", "1", "2", "3", "None"])
+
+    def test_the_numbers_match_the_bars_and_carry_the_name(self):
+        self._open()
+        buttons = self.window.task_row.get_children()[1:4]
+        self.assertEqual([b.get_tooltip_text() for b in buttons],
+                         ["first task", "second task", "third task"])
+
+    def test_nothing_is_picked_to_begin_with(self):
+        self._open()
+        self.assertTrue(self.window.none_button.get_active())
+
+    def test_picking_one_writes_the_choice(self):
+        self._open()
+        self.window.task_buttons["second task"].set_active(True)
+        chosen = self.window.choices.load()
+        self.assertIsNotNone(chosen)
+        self.assertEqual(chosen.name, "second task")
+
+    def test_picking_one_deselects_none(self):
+        self._open()
+        self.window.task_buttons["second task"].set_active(True)
+        self.assertFalse(self.window.none_button.get_active())
+
+    def test_picking_another_moves_the_choice(self):
+        self._open()
+        self.window.task_buttons["first task"].set_active(True)
+        self.window.task_buttons["third task"].set_active(True)
+        self.assertEqual(self.window.choices.load().name, "third task")
+        self.assertFalse(self.window.task_buttons["first task"].get_active())
+
+    def test_none_clears_it(self):
+        self._open()
+        self.window.task_buttons["first task"].set_active(True)
+        self.window.none_button.set_active(True)
+        self.assertIsNone(self.window.choices.load())
+
+    def test_an_existing_choice_shows_as_selected_when_it_opens(self):
+        from focus.core.tasks import Chosen
+        from focus.daemon import now_wall_ms
+
+        self.window.choices.save(Chosen(name="third task", set_wall_ms=now_wall_ms()))
+        self._open()
+        self.assertTrue(self.window.task_buttons["third task"].get_active())
+        self.assertFalse(self.window.none_button.get_active())
+
+    def test_with_no_tasks_it_says_where_to_add_them(self):
+        import json
+
+        (self.root / "focus" / "allowlist.json").write_text(json.dumps({"freeze": []}))
+        self._open()
+        self.assertTrue(self.window.task_hint.get_visible())
+        self.assertIn("allowlist.json", self.window.task_hint.get_text())
+        self.assertEqual(self.window.task_buttons, {})
+
+    def test_the_hint_is_hidden_when_there_are_tasks(self):
+        self._open()
+        self.assertFalse(self.window.task_hint.get_visible())
+
+
+class TheTaskStripReadsAsTwoColumns(unittest.TestCase):
+    """
+    The name and the figure ran together into one ellipsized line, so the
+    only part that changes was the part cut off. They are separate now: the
+    name shrinks, the figure never does.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from focus import overlay
+        except (ImportError, ValueError) as error:
+            raise unittest.SkipTest(f"GTK unavailable: {error}")
+        cls.overlay_module = overlay
+
+    def test_the_name_and_the_figure_are_different_widgets(self):
+        from focus.core.display import BarRow
+
+        strip = self.overlay_module.BarStrip()
+        strip.apply(BarRow(label="DSA: segment trees and range queries",
+                           detail="? / 6 h", fraction=0.0, state="unknown"))
+        self.assertEqual(strip.label.get_text(), "DSA: segment trees and range queries")
+        self.assertEqual(strip.figure.get_text(), "? / 6 h")
+
+    def test_the_whole_name_is_on_the_tooltip(self):
+        from focus.core.display import BarRow
+
+        strip = self.overlay_module.BarStrip()
+        strip.apply(BarRow(label="a very long task name indeed",
+                           detail="0s / 1 h", fraction=0.0, state="open"))
+        self.assertEqual(strip.label.get_tooltip_text(), "a very long task name indeed")
+
+    def test_the_figure_does_not_shrink(self):
+        strip = self.overlay_module.BarStrip()
+        self.assertEqual(strip.figure.get_ellipsize(), 0)

@@ -461,7 +461,7 @@ class TheReadOnlyViewSeesTheSameFigures(AttributionCase):
         live = read_only_live(self.store, self.session(), now + 60_000, now + 60_000)
         board = bars_for(self.day, live)
         self.assertNotIn(BAR_UNKNOWN, [r.state for r in board.tasks])
-        self.assertIn("1 h of 3 h", board.tasks[0].detail)
+        self.assertEqual(board.tasks[0].detail, "1 h / 3 h")
         self.assertNotIn("Nothing is reporting", board.note)
 
     def test_read_only_live_resolves_the_chosen_task(self):
