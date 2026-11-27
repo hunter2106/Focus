@@ -63,6 +63,7 @@ from .core.target import (  # noqa: E402
     plan_for_target,
     preset_label,
 )
+from .bridge import CableBridge  # noqa: E402
 from .reporting import ProgressReporter  # noqa: E402
 from .single import OVERLAY_INSTANCE, claim  # noqa: E402
 from .daemon import now_boot_ms, now_wall_ms  # noqa: E402
@@ -343,6 +344,10 @@ class Overlay(Gtk.Window):
         # also the only one that may say what they are. Anything else saying
         # so would be a second answer to one question.
         self.reporter = ProgressReporter()
+        # Keeps a port forwarded to whatever phone is on the cable, so the
+        # phone has a way to reach this machine that needs no network at all.
+        # Checked on a slow tick: a cable is plugged in at human speed.
+        self.cable = CableBridge()
         self._badge_state = ""
         self._shown = False
         self._accent_class = ""
@@ -1057,6 +1062,7 @@ class Overlay(Gtk.Window):
             worked_ms=live.worked_today_ms,
             by_task=live.today_by_task,
         )
+        self.cable.check(wall_ms)
         self.apply_controls(session, wall_ms, boot_ms)
         wanted = tick_interval(state.visible)
         if wanted != self._interval:
