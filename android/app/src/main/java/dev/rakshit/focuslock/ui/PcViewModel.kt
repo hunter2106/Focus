@@ -155,6 +155,24 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * The same ask, on a timer, while the app is in front of you.
+     *
+     * Skipped while a check is already in flight, so a slow reply cannot
+     * pile requests up behind it, and skipped entirely when unpaired, where
+     * the answer would be the same sentence every few seconds.
+     *
+     * Deliberately the same call rather than a quieter one. A poll that hid
+     * its failures would leave the screen showing figures from ten minutes
+     * ago with nothing to say they were stale, which is the one outcome
+     * worth avoiding.
+     */
+    fun poll() {
+        val state = _state.value
+        if (state.busy || !state.pairing.isPaired) return
+        check()
+    }
+
     /** Asks the PC what it is doing, and works out what that means. */
     fun check() {
         val pairing = _state.value.pairing

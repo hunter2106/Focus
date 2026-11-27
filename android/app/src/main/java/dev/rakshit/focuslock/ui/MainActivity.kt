@@ -23,7 +23,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.runtime.LaunchedEffect
 import dev.rakshit.focuslock.R
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,6 +48,16 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/**
+ * How often to ask the PC while the app is open.
+ *
+ * The PC's timer reports its figures every fifteen seconds and the daemon
+ * keeps them for two minutes, so asking faster than this would mostly fetch
+ * the same numbers. Slower and the two devices stop feeling like one thing,
+ * which is the whole point of asking at all.
+ */
+private const val REFRESH_EVERY_MS = 10_000L
+
 private enum class Tab(val labelRes: Int, val iconRes: Int) {
     TIMER(R.string.tab_timer, R.drawable.ic_timer),
     APPS(R.string.tab_apps, R.drawable.ic_apps),
@@ -53,6 +69,21 @@ private enum class Tab(val labelRes: Int, val iconRes: Int) {
 private fun FocusApp() {
     var tab by rememberSaveable { mutableStateOf(Tab.TIMER) }
     val tabs = remember { Tab.entries }
+
+    // Asking the PC on a timer, here rather than inside the PC tab, because
+    // the bars live on the Timer tab now and a refresh that only ran while
+    // you were looking at the other tab would be the one place you never
+    // look. Tied to the lifecycle, so a phone in your pocket asks nothing.
+    val model: PcViewModel = viewModel()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                model.poll()
+                delay(REFRESH_EVERY_MS)
+            }
+        }
+    }
 
     Scaffold(
         topBar = {

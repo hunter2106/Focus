@@ -981,6 +981,22 @@ sleep.
 Pairing stays on its own tab, because pairing is a thing you do once and the
 session is a thing you look at.
 
+The phone asks the PC every ten seconds while the app is in front of you. The
+loop lives above the tabs rather than inside the PC one, because the bars are
+on the Timer tab now and a refresh that only ran while you were looking
+somewhere else would be the one place you never look. It is tied to the
+lifecycle, so a phone in your pocket asks nothing.
+
+Ten seconds because the PC's timer reports its figures every fifteen and the
+daemon keeps them for two minutes: asking faster mostly fetches the same
+numbers, and asking slower stops the two devices feeling like one thing.
+
+A poll is skipped while a check is already in flight, so a slow reply cannot
+pile requests up behind it, and skipped entirely when unpaired, where the
+answer would be the same sentence every few seconds. It is otherwise the
+same call, not a quieter one: a poll that hid its failures would leave
+figures from ten minutes ago on screen with nothing to say they were stale.
+
 #### The phone's bars
 
 `core/Bars.kt` decides what every bar says and the Compose file draws it,
