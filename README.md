@@ -786,7 +786,7 @@ clone builds without touching any shell profile:
 
 ```
 cd android
-./gw :app:testDebugUnitTest     # 201 unit tests
+./gw :app:testDebugUnitTest     # 210 unit tests
 ./gw :app:assembleDebug         # app/build/outputs/apk/debug/app-debug.apk
 ./gw :app:lintDebug
 ```
@@ -813,7 +813,7 @@ Two things worth remembering about this combination:
 ### The phone
 
 `core/` is pure Kotlin with no Android imports, so it is tested on the JVM with
-no device and no emulator. 201 tests cover the plan shape, phase boundaries,
+no device and no emulator. 210 tests cover the plan shape, phase boundaries,
 clock tampering, settings clamping, the lockout case, time formatting, what the
 block screen should do before anything has loaded, how the timer screen sizes
 itself, and the day's task split.
@@ -960,6 +960,26 @@ check that only asked PATH would have concluded there is no cable path.
 An unauthorised phone, the state while the debugging prompt is still on
 screen, is not forwarded to. Forwarding to it fails in a way that reads as a
 bug rather than as a dialog waiting to be tapped.
+
+#### One view, not a PC tab
+
+The day's bars are on the Timer tab on the phone, the same facts the floating
+timer shows on the laptop. They were behind a separate tab because that tab
+grew as a pairing screen, and a session you have to go and look at on another
+screen is one you do not look at.
+
+The phone keeps what the PC last told it, so the bars survive the laptop
+sleeping. They are written only from an answer: a failed check tells you
+nothing new about the day, and overwriting what was known with nothing would
+make the bars vanish every time wifi hiccuped.
+
+Storage goes through the same parser the wire does. One reader for both means
+a day that arrives fine cannot fail to come back out of storage, which is
+exactly the sort of bug that only appears once the other machine has gone to
+sleep.
+
+Pairing stays on its own tab, because pairing is a thing you do once and the
+session is a thing you look at.
 
 #### The phone's bars
 
