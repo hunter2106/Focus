@@ -34,6 +34,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.rakshit.focuslock.R
 import dev.rakshit.focuslock.core.SyncAction
 import dev.rakshit.focuslock.core.barsFor
+import dev.rakshit.focuslock.core.describeReach
 import dev.rakshit.focuslock.core.formatClock
 import dev.rakshit.focuslock.service.Permissions
 
@@ -203,7 +204,12 @@ fun PcScreen() {
                 }
 
                 if (state.message.isNotBlank()) {
-                    Text(text = state.message, style = MaterialTheme.typography.bodyMedium)
+                    val how = state.reachedBy
+                    Text(
+                        text = if (how == null) state.message
+                        else "${state.message} (${describeReach(how)})",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

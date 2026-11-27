@@ -111,3 +111,19 @@ fun whyNothingToTry(candidates: List<Endpoint>, hasPairing: Boolean): String = w
     !hasPairing -> "Not paired with a PC yet."
     else -> "No way to reach your PC: no cable, and nothing found on this network."
 }
+
+/**
+ * How a connection got through, in words, for the line under the status.
+ *
+ * Worth showing rather than hiding. When the phone is on the train and still
+ * reaching the PC, the only thing that explains it is the cable, and a user
+ * who cannot see which path worked has no way to tell a working setup from a
+ * lucky one.
+ */
+fun describeReach(how: Reach): String = when (how) {
+    Reach.USB -> "over the cable"
+    Reach.SAVED -> "over wifi"
+    Reach.DISCOVERED -> "found on this network"
+    Reach.CLOUD -> "over the internet"
+}
+

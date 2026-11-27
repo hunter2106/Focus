@@ -6,7 +6,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.rakshit.focuslock.core.ApiResult
 import dev.rakshit.focuslock.core.LocalSession
+import dev.rakshit.focuslock.core.DEFAULT_PC_PORT
+import dev.rakshit.focuslock.core.Reach
 import dev.rakshit.focuslock.core.RemoteSession
+import dev.rakshit.focuslock.core.candidates
+import dev.rakshit.focuslock.core.raceToReach
+import dev.rakshit.focuslock.core.whyNothingToTry
 import dev.rakshit.focuslock.core.RemoteState
 import dev.rakshit.focuslock.core.remoteStateOf
 import dev.rakshit.focuslock.core.SyncAction
@@ -32,6 +37,15 @@ data class PcUiState(
     val pairing: Pairing = Pairing(),
     val busy: Boolean = false,
     val remote: RemoteState = RemoteState.Unknown,
+
+    /**
+     * Which way the last successful ask got through, or null.
+     *
+     * Shown because a user who cannot see which path worked has no way to
+     * tell a setup that works from one that is working by luck. On a train
+     * with the cable in, this is the only thing that explains it.
+     */
+    val reachedBy: Reach? = null,
     val action: SyncAction = SyncAction.NOTHING,
     val message: String = "",
     val asked: Boolean = false,
@@ -148,13 +162,32 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
             say("Paste the token first.")
             return
         }
-        if (!pairing.hasAddress) {
-            say("Find your PC, or type its address.")
-            return
-        }
+        // No check for a saved address any more. The cable is an address in
+        // its own right: a port forwarded to this phone answers on its own
+        // loopback, so a PC that has never been found on wifi is still
+        // reachable. Refusing to try would make the one path that always
+        // works the one path that is never tried.
         _state.value = _state.value.copy(busy = true)
         viewModelScope.launch {
-            when (val result = api(pairing).session()) {
+            val endpoints = candidates(
+                usbPort = DEFAULT_PC_PORT,
+                savedHost = pairing.host,
+                savedPort = pairing.port,
+            )
+            val nothingToTry = whyNothingToTry(endpoints, pairing.isPaired)
+            if (nothingToTry.isNotEmpty()) {
+                _state.value = _state.value.copy(
+                    remote = RemoteState.Unknown, action = SyncAction.NOTHING, busy = false,
+                )
+                say(nothingToTry)
+                return@launch
+            }
+
+            val reached = raceToReach(endpoints) { endpoint ->
+                FocusApi(endpoint.host, endpoint.port, pairing.token).session()
+            }
+            _state.value = _state.value.copy(reachedBy = reached?.endpoint?.how)
+            when (val result = reached?.result ?: ApiResult.Failed("nothing to try")) {
                 is ApiResult.Ok, is ApiResult.Conflict -> describe(remoteStateOf(result))
                 ApiResult.Unauthorised -> {
                     _state.value = _state.value.copy(

@@ -786,7 +786,7 @@ clone builds without touching any shell profile:
 
 ```
 cd android
-./gw :app:testDebugUnitTest     # 197 unit tests
+./gw :app:testDebugUnitTest     # 201 unit tests
 ./gw :app:assembleDebug         # app/build/outputs/apk/debug/app-debug.apk
 ./gw :app:lintDebug
 ```
@@ -813,7 +813,7 @@ Two things worth remembering about this combination:
 ### The phone
 
 `core/` is pure Kotlin with no Android imports, so it is tested on the JVM with
-no device and no emulator. 197 tests cover the plan shape, phase boundaries,
+no device and no emulator. 201 tests cover the plan shape, phase boundaries,
 clock tampering, settings clamping, the lockout case, time formatting, what the
 block screen should do before anything has loaded, how the timer screen sizes
 itself, and the day's task split.
@@ -924,6 +924,15 @@ moments, agreeing at the start and showing the bars.
 That is why there is no Bluetooth. RFCOMM between Android and BlueZ is real
 work, it is fragile, and it would buy nothing that the cable and the network
 do not already cover for those two moments.
+
+The cable counts as an address in its own right, so a PC that has never been
+found on wifi is still reachable. The check that used to refuse to try
+without a saved address is gone: it made the one path that always works the
+one path that was never tried.
+
+The line under the status says which way it got through, because a user who
+cannot see that has no way to tell a setup that works from one working by
+luck. On a train with the cable in, it is the only thing that explains it.
 
 `whyNothingToTry` names the reasons that remain, because they are real and
 retrying forever while calling it connecting would be a lie: a phone with no

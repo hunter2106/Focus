@@ -127,4 +127,39 @@ class EndpointsTest {
         val found = candidates(savedHost = "192.168.1.28")
         assertEquals("", whyNothingToTry(found, hasPairing = true))
     }
+
+    // -- what the user is told about how it connected ------------------
+
+    @Test
+    fun `every way of connecting has words for it`() {
+        for (how in Reach.values()) {
+            assertTrue("$how has no description", describeReach(how).isNotBlank())
+        }
+    }
+
+    @Test
+    fun `the cable is named as the cable`() {
+        assertTrue(describeReach(Reach.USB).contains("cable"))
+    }
+
+    @Test
+    fun `wifi and the cable do not read the same`() {
+        assertTrue(describeReach(Reach.USB) != describeReach(Reach.SAVED))
+    }
+
+    // -- the cable is an address even with nothing saved ---------------
+
+    @Test
+    fun `a paired pc with no saved address is still reachable by cable`() {
+        """
+        The guard this replaced refused to try at all without a saved
+        address, which made the one path that always works the one path
+        that was never tried.
+        """
+        val found = candidates(usbPort = DEFAULT_PC_PORT, savedHost = "", savedPort = 0)
+        assertEquals(1, found.size)
+        assertEquals(Reach.USB, found.first().how)
+        assertEquals("", whyNothingToTry(found, hasPairing = true))
+    }
 }
+
