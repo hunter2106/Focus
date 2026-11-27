@@ -187,6 +187,13 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
                 FocusApi(endpoint.host, endpoint.port, pairing.token).session()
             }
             _state.value = _state.value.copy(reachedBy = reached?.endpoint?.how)
+            // Kept so the Timer tab can draw the bars with the PC asleep,
+            // and only from an answer: a failure tells us nothing new about
+            // the day, and overwriting what we knew with nothing would make
+            // the bars vanish every time wifi hiccuped.
+            (reached?.result as? ApiResult.Ok)?.session?.let { session ->
+                store.rememberRemote(session.day, session.progress)
+            }
             when (val result = reached?.result ?: ApiResult.Failed("nothing to try")) {
                 is ApiResult.Ok, is ApiResult.Conflict -> describe(remoteStateOf(result))
                 ApiResult.Unauthorised -> {

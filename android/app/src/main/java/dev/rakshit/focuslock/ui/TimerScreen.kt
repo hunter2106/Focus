@@ -44,6 +44,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.rakshit.focuslock.R
 import dev.rakshit.focuslock.core.FocusSettings
+import dev.rakshit.focuslock.core.barsFor
+import dev.rakshit.focuslock.core.Day
 import dev.rakshit.focuslock.core.PhaseKind
 import dev.rakshit.focuslock.core.TimerLayout
 import dev.rakshit.focuslock.core.timerMetrics
@@ -64,6 +66,8 @@ fun TimerScreen() {
     val settings by store.settings.collectAsStateWithLifecycle(FocusSettings())
     val session by store.activeSession.collectAsStateWithLifecycle(null)
     val blocked by store.blockedPackages.collectAsStateWithLifecycle(emptySet())
+    val day by store.day.collectAsStateWithLifecycle(Day())
+    val progress by store.progress.collectAsStateWithLifecycle(null)
     val snapshot by rememberPhaseSnapshot(session)
 
     var readiness by remember { mutableStateOf(Readiness.unknown()) }
@@ -112,6 +116,21 @@ fun TimerScreen() {
             WarningCard(stringResource(R.string.warning_setup_incomplete))
         } else if (blocked.isEmpty()) {
             WarningCard(stringResource(R.string.warning_no_apps_blocked))
+        }
+
+        // The day's bars, here rather than on a tab of their own. They are
+        // the same facts whichever device you are holding, and a session you
+        // have to go and look at on another screen is one you do not look
+        // at. Drawn from what the PC last said, so they survive it sleeping.
+        if (day.tasks.isNotEmpty() || progress != null) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    TaskBars(barsFor(day, progress))
+                }
+            }
         }
 
         PlanCard(settings = settings, enabled = !running) { change ->

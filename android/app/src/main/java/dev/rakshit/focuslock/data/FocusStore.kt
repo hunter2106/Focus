@@ -10,6 +10,12 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.rakshit.focuslock.core.FocusSettings
+import dev.rakshit.focuslock.core.progressToJson
+import dev.rakshit.focuslock.core.progressFromJson
+import dev.rakshit.focuslock.core.dayToJson
+import dev.rakshit.focuslock.core.dayFromJson
+import dev.rakshit.focuslock.core.ReportedProgress
+import dev.rakshit.focuslock.core.Day
 import dev.rakshit.focuslock.core.SessionStart
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -71,6 +77,13 @@ class FocusStore(context: Context) {
         val pairToken = stringPreferencesKey("pair_token")
         val pairHost = stringPreferencesKey("pair_host")
         val pairPort = intPreferencesKey("pair_port")
+
+        // The day and today's figures as the PC last reported them. Kept so
+        // the bars survive the laptop sleeping: the phone draws from what it
+        // was last told rather than from nothing, and the figures carry when
+        // they were said so a stale one can be shown as stale.
+        val dayJson = stringPreferencesKey("remote_day_json")
+        val progressJson = stringPreferencesKey("remote_progress_json")
     }
 
     val settings: Flow<FocusSettings> = dataStore.data.map { it.readSettings() }
@@ -82,6 +95,13 @@ class FocusStore(context: Context) {
 
     /** [activeSession], but a reader can tell "not read yet" from "no session". */
     val pairing: Flow<Pairing> = dataStore.data.map { it.readPairing() }
+
+    /** The day's tasks as the PC last described them, or an empty day. */
+    val day: Flow<Day> = dataStore.data.map { dayFromJson(it[Keys.dayJson]) }
+
+    /** Today's figures as the PC last reported them, or null. */
+    val progress: Flow<ReportedProgress?> =
+        dataStore.data.map { progressFromJson(it[Keys.progressJson]) }
 
     val sessionState: Flow<SessionState> =
         dataStore.data.map { SessionState.Loaded(it.readSession()) }
@@ -144,6 +164,24 @@ class FocusStore(context: Context) {
             prefs[Keys.sessionLongBreak] = frozen.longBreakMinutes
             prefs[Keys.sessionBlocks] = frozen.focusBlocksPerSet
             prefs[Keys.sessionSets] = frozen.sets
+        }
+    }
+
+    /**
+     * Remember what the PC said, so the bars work with it asleep.
+     *
+     * A day with no tasks is still written, because the PC having no tasks
+     * is a fact worth keeping: not writing it would leave yesterday's list
+     * on screen after it was cleared on the other machine.
+     */
+    suspend fun rememberRemote(day: Day, progress: ReportedProgress?) {
+        dataStore.edit { prefs ->
+            prefs[Keys.dayJson] = dayToJson(day)
+            if (progress == null) {
+                prefs.remove(Keys.progressJson)
+            } else {
+                prefs[Keys.progressJson] = progressToJson(progress)
+            }
         }
     }
 

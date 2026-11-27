@@ -228,6 +228,59 @@ fun parseSessionPayload(json: String): RemoteSession? {
 }
 
 /**
+ * A day as json, so the phone can keep it and draw bars with the PC asleep.
+ *
+ * The same shape the PC sends, so one parser reads both and a round trip
+ * cannot drift from what arrives over the wire. The allocations are not
+ * written: they are derived, and writing them would be the one thing the
+ * whole design avoids.
+ */
+fun dayToJson(day: Day): String {
+    val tasks = org.json.JSONArray()
+    for (task in day.tasks) {
+        val sites = JSONObject()
+            .put("domains", org.json.JSONArray(task.domains))
+            .put("urls", org.json.JSONArray(task.urls))
+        tasks.put(JSONObject().put("name", task.name).put("sites", sites))
+    }
+    return JSONObject()
+        .put("daily_minutes", day.dailyMinutes)
+        .put("tasks", tasks)
+        .toString()
+}
+
+/** Today's figures as json, in the shape [parseProgress] reads. */
+fun progressToJson(progress: ReportedProgress): String {
+    val byTask = JSONObject()
+    for ((name, ms) in progress.byTask) byTask.put(name, ms)
+    return JSONObject()
+        .put("day_start_wall_ms", progress.dayStartWallMs)
+        .put("worked_ms", progress.workedMs)
+        .put("by_task", byTask)
+        .put("reported_wall_ms", progress.reportedWallMs)
+        .toString()
+}
+
+/** A day from stored json, or an empty one. Never raises. */
+fun dayFromJson(text: String?): Day =
+    if (text.isNullOrBlank()) Day()
+    else try {
+        parseDay(JSONObject(text))
+    } catch (error: Exception) {
+        Day()
+    }
+
+/** Today's figures from stored json, or null. Never raises. */
+fun progressFromJson(text: String?): ReportedProgress? =
+    if (text.isNullOrBlank()) null
+    else try {
+        parseProgress(JSONObject(text))
+    } catch (error: Exception) {
+        null
+    }
+
+
+/**
  * The day's tasks from a payload, or an empty day.
  *
  * Never throws and never refuses the whole payload. A session with tasks this

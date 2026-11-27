@@ -883,3 +883,92 @@ class SyncProgressTest {
     }
 }
 
+/**
+ * Keeping what the PC said, so the bars survive it sleeping.
+ *
+ * The round trip goes through the same parser the wire uses, which is the
+ * point: one reader for both means a stored day and a received day cannot
+ * drift into meaning different things.
+ */
+class StoredDayTest {
+
+    private val day = Day(
+        tasks = listOf(
+            Task("prep", domains = listOf("leetcode.com"), urls = listOf("https://claude.ai/chat/a")),
+            Task("guide"),
+        ),
+        dailyMinutes = 420,
+    )
+
+    @Test
+    fun `a day survives being written and read`() {
+        val again = dayFromJson(dayToJson(day))
+        assertEquals(day.tasks.map { it.name }, again.tasks.map { it.name })
+        assertEquals(listOf("leetcode.com"), again.tasks.first().domains)
+        assertEquals(listOf("https://claude.ai/chat/a"), again.tasks.first().urls)
+        assertEquals(420, again.dailyMinutes)
+    }
+
+    @Test
+    fun `the allocations survive by being derived rather than written`() {
+        assertEquals(day.allocations(), dayFromJson(dayToJson(day)).allocations())
+        assertFalse("an allocation was written down", dayToJson(day).contains("allocation"))
+    }
+
+    @Test
+    fun `an empty day round trips as empty`() {
+        assertEquals(emptyList<Task>(), dayFromJson(dayToJson(Day())).tasks)
+    }
+
+    @Test
+    fun `nothing stored is an empty day rather than a crash`() {
+        for (text in listOf(null, "", "   ", "{not json", "[]", "5")) {
+            assertEquals(emptyList<Task>(), dayFromJson(text).tasks)
+        }
+    }
+
+    @Test
+    fun `todays figures survive the round trip`() {
+        val progress = ReportedProgress(
+            dayStartWallMs = 500,
+            workedMs = 90_000,
+            byTask = mapOf("prep" to 60_000L, "guide" to 30_000L),
+            reportedWallMs = 10_000,
+        )
+        val again = progressFromJson(progressToJson(progress))
+        assertEquals(progress, again)
+    }
+
+    @Test
+    fun `when it was said survives, so a stale figure can be known to be stale`() {
+        val progress = ReportedProgress(500, 1000, emptyMap(), 123_456)
+        assertEquals(123_456L, progressFromJson(progressToJson(progress))?.reportedWallMs)
+    }
+
+    @Test
+    fun `nothing stored is no figures rather than zeroes`() {
+        for (text in listOf(null, "", "{not json", "[]")) {
+            assertNull(progressFromJson(text))
+        }
+    }
+
+    @Test
+    fun `a stored lie is refused on the way back in too`() {
+        val lie = """{"day_start_wall_ms":1,"worked_ms":100,
+                      "by_task":{"prep":99999},"reported_wall_ms":1}"""
+        assertNull(progressFromJson(lie))
+    }
+
+    @Test
+    fun `what is written is what the wire parser reads`() {
+        /**
+         * One reader for both. If these ever diverge, a day that arrives
+         * fine would fail to come back out of storage, which is the sort of
+         * bug that only shows up after the laptop goes to sleep.
+         */
+        val fromStorage = dayFromJson(dayToJson(day))
+        val fromWire = parseDay(JSONObject(dayToJson(day)))
+        assertEquals(fromWire, fromStorage)
+    }
+}
+
