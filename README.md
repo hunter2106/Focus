@@ -930,6 +930,28 @@ retrying forever while calling it connecting would be a lie: a phone with no
 cable, no shared network and no rendezvous has no path, and so does a phone
 that was never paired.
 
+#### Making the cable path exist
+
+`adb reverse` points a port on the phone back at this machine, so the phone
+asks its own loopback and the packets go down the USB cable. The timer keeps
+that forward up, checking every thirty seconds, because a cable is plugged in
+at human speed and asking adb every tick would be a subprocess a second for a
+cable that has not moved.
+
+The forward is not remembered here. adb already knows whether it is set up,
+so asking it is cheaper than keeping a copy and being wrong after a replug.
+
+The prerequisite is real: this needs adb present and USB debugging turned on,
+which is a developer setting rather than something a phone has by default.
+Nothing breaks without it; the race simply has one fewer address. adb is
+looked for on PATH and then where Android Studio puts it, because on this
+machine it is in `~/Android/Sdk/platform-tools` and not on PATH at all, so a
+check that only asked PATH would have concluded there is no cable path.
+
+An unauthorised phone, the state while the debugging prompt is still on
+screen, is not forwarded to. Forwarding to it fails in a way that reads as a
+bug rather than as a dialog waiting to be tapped.
+
 #### The phone's bars
 
 `core/Bars.kt` decides what every bar says and the Compose file draws it,
@@ -977,7 +999,7 @@ transcribed wrongly.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 880 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 914 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked
