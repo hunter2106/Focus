@@ -786,7 +786,7 @@ clone builds without touching any shell profile:
 
 ```
 cd android
-./gw :app:testDebugUnitTest     # 186 unit tests
+./gw :app:testDebugUnitTest     # 197 unit tests
 ./gw :app:assembleDebug         # app/build/outputs/apk/debug/app-debug.apk
 ./gw :app:lintDebug
 ```
@@ -813,7 +813,7 @@ Two things worth remembering about this combination:
 ### The phone
 
 `core/` is pure Kotlin with no Android imports, so it is tested on the JVM with
-no device and no emulator. 186 tests cover the plan shape, phase boundaries,
+no device and no emulator. 197 tests cover the plan shape, phase boundaries,
 clock tampering, settings clamping, the lockout case, time formatting, what the
 block screen should do before anything has loaded, how the timer screen sizes
 itself, and the day's task split.
@@ -899,6 +899,20 @@ USB is first because it is the only one that works with no signal of any kind,
 and when wifi is present it is still the fastest, because no router is in the
 path. A PC that is both saved and discovered is raced once, by address, so one
 machine is never two candidates.
+
+The order does two things, and neither is breaking ties. It decides which
+addresses are tried at all, and it decides **which failure is reported when
+they all fail**, so the message is about your cable or your wifi rather than
+about whichever timeout happened to expire last. In the race itself the first
+answer wins outright; there is no preference applied afterwards.
+
+A refusal counts as an answer. A rejected token means the PC is right there
+and the pairing is stale, so racing on would waste time and then report the
+wrong problem entirely. Sequential attempts were the alternative and are
+worse in the case that actually happens: a phone that has left the house
+still has the home address saved, and that fails by timeout rather than by
+refusal, so trying one at a time pays the full timeout before reaching the
+cable that was plugged in the whole time.
 
 **But staying connected is not what keeps you blocked.** A session here is two
 numbers, the plan and when it started, and everything else is derived from
