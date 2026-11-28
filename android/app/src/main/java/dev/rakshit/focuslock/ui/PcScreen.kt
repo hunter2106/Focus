@@ -225,7 +225,9 @@ fun PcScreen() {
                             Button(onClick = { model.pushLocal() }, enabled = !state.busy) {
                                 Text(stringResource(R.string.pc_push))
                             }
-                        SyncAction.IN_SYNC, SyncAction.NOTHING -> Unit
+                        // END needs no button either: by the time this is
+                        // drawn it has already happened.
+                        SyncAction.IN_SYNC, SyncAction.NOTHING, SyncAction.END -> Unit
                     }
                 }
 

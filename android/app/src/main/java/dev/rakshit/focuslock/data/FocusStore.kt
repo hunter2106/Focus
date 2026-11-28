@@ -84,6 +84,11 @@ class FocusStore(context: Context) {
         // they were said so a stale one can be shown as stale.
         val dayJson = stringPreferencesKey("remote_day_json")
         val progressJson = stringPreferencesKey("remote_progress_json")
+
+        // The start time of a session this phone and the PC were both in.
+        // Absence of a remote session means two things, ended and never
+        // existed, and this is what tells them apart.
+        val sharedStart = longPreferencesKey("shared_session_start")
     }
 
     val settings: Flow<FocusSettings> = dataStore.data.map { it.readSettings() }
@@ -183,6 +188,18 @@ class FocusStore(context: Context) {
                 prefs[Keys.progressJson] = progressToJson(progress)
             }
         }
+    }
+
+    /** The session this phone and the PC were last both in, or null. */
+    suspend fun lastSharedStartNow(): Long? =
+        dataStore.data.first()[Keys.sharedStart]
+
+    suspend fun rememberSharedSession(startWallMs: Long) {
+        dataStore.edit { it[Keys.sharedStart] = startWallMs }
+    }
+
+    suspend fun forgetSharedSession() {
+        dataStore.edit { it.remove(Keys.sharedStart) }
     }
 
     suspend fun setPairing(pairing: Pairing) {

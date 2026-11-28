@@ -126,6 +126,19 @@ enum class SyncAction {
 
     /** Both have one, and they are not the same session. */
     CONFLICT,
+
+    /**
+     * The session the two were sharing is gone from the PC, so end it here.
+     *
+     * This exists because "the PC has no session" means two different
+     * things, and treating them the same put a stopped session straight
+     * back: the phone saw no session there, still had its own copy, and
+     * offered it, so stopping on one device started it again on both.
+     *
+     * Absence is not the fact. Having once shared a session and then not
+     * finding it is the fact, and it means ended.
+     */
+    END,
 }
 
 /**
@@ -138,7 +151,8 @@ enum class SyncAction {
  * or having nothing to sync, is not an action at all.
  */
 val SyncAction.isAutomatic: Boolean
-    get() = this == SyncAction.ADOPT || this == SyncAction.PUSH
+    get() = this == SyncAction.ADOPT || this == SyncAction.PUSH ||
+        this == SyncAction.END
 
 /**
  * Whether two sessions are the one session.
@@ -169,9 +183,17 @@ fun syncAction(
     remote: RemoteState,
     nowWallMs: Long,
     nowRealtimeMs: Long,
+    lastSharedStartWallMs: Long? = null,
 ): SyncAction {
     val localRunning = local != null && local.settings.buildPlan()
         .snapshotAt(elapsedMs(local.start, nowWallMs, nowRealtimeMs)) != null
+
+    // Whether the session running here is one the PC was also running, as
+    // far as this device has ever seen. That single bit is the difference
+    // between a session this phone started alone, which is worth offering,
+    // and one the two were sharing until the PC's went away, which was
+    // ended and must not be offered back.
+    val wasShared = localRunning && lastSharedStartWallMs == local!!.start.wallMs
 
     return when {
         remote is RemoteState.Unknown -> SyncAction.NOTHING
@@ -179,6 +201,7 @@ fun syncAction(
         remote is RemoteState.Running && isSameSession(local!!, remote.session) ->
             SyncAction.IN_SYNC
         remote is RemoteState.Running -> SyncAction.CONFLICT
+        wasShared -> SyncAction.END
         localRunning -> SyncAction.PUSH
         else -> SyncAction.NOTHING
     }

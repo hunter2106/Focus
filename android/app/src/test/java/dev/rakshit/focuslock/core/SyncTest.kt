@@ -1013,8 +1013,114 @@ class AutomaticActionsTest {
     }
 
     @Test
-    fun `exactly two of the five are automatic`() {
-        assertEquals(2, SyncAction.values().count { it.isAutomatic })
+    fun `ending is automatic too, because the plan is already over elsewhere`() {
+        assertTrue(SyncAction.END.isAutomatic)
+    }
+
+    @Test
+    fun `exactly these are automatic, and nothing else quietly becomes so`() {
+        """
+        The set rather than the count. The count version of this said "two
+        of the five" and went red the moment a sixth action existed, which
+        told me the number had changed and nothing about whether the right
+        ones were automatic.
+        """
+        assertEquals(
+            setOf(SyncAction.ADOPT, SyncAction.PUSH, SyncAction.END),
+            SyncAction.values().filter { it.isAutomatic }.toSet(),
+        )
+    }
+}
+
+/**
+ * Stopping has to stick.
+ *
+ * The bug this is written against: stopping a session on one device started
+ * it again on both. The phone saw no session on the PC, still had its own
+ * copy, concluded the PC was missing out, and offered it back. The evidence
+ * on the machine was a session reading "no task named", because a pushed
+ * session carries no task list while one started with focusctl does.
+ *
+ * Absence was never the fact. Having shared a session and then not finding
+ * it is the fact, and it means ended.
+ */
+class StoppingSticksTest {
+
+    private val settings = FocusSettings(focusMinutes = 25, focusBlocksPerSet = 2)
+    private val startedAt = 1_000_000L
+    private val local = LocalSession(SessionStart(startedAt, 0), settings)
+    private val midSession = startedAt + 60_000L
+
+    private fun action(remote: RemoteState, shared: Long?) = syncAction(
+        local = local,
+        remote = remote,
+        nowWallMs = midSession,
+        nowRealtimeMs = 60_000L,
+        lastSharedStartWallMs = shared,
+    )
+
+    @Test
+    fun `a session the two were sharing, now gone from the pc, is ended here`() {
+        assertEquals(SyncAction.END, action(RemoteState.Idle, shared = startedAt))
+    }
+
+    @Test
+    fun `and it is never offered back`() {
+        assertTrue(action(RemoteState.Idle, shared = startedAt) != SyncAction.PUSH)
+    }
+
+    @Test
+    fun `a session this phone started alone is still offered`() {
+        assertEquals(SyncAction.PUSH, action(RemoteState.Idle, shared = null))
+    }
+
+    @Test
+    fun `a different session having been shared does not end this one`() {
+        """
+        The marker is the identity of the shared session, not a flag. An
+        earlier session that ended must not silently end the next one.
+        """
+        assertEquals(SyncAction.PUSH, action(RemoteState.Idle, shared = 999_999L))
+    }
+
+    @Test
+    fun `an unreachable pc ends nothing`() {
+        """
+        Silence is not an ending. A phone that cannot reach the PC still
+        enforces its own session, and treating a timeout as "the PC stopped"
+        would unblock everything the moment wifi hiccuped.
+        """
+        assertEquals(SyncAction.NOTHING, action(RemoteState.Unknown, shared = startedAt))
+    }
+
+    @Test
+    fun `still running there means in sync, not ended`() {
+        val remote = RemoteState.Running(
+            RemoteSession(
+                settings = settings,
+                startWallMs = startedAt,
+                task = "",
+                blocking = emptyList(),
+                phaseKind = PhaseKind.FOCUS,
+                phaseIndex = 0,
+                totalPhases = 3,
+                remainingMs = 60_000,
+            )
+        )
+        assertEquals(SyncAction.IN_SYNC, action(remote, shared = startedAt))
+    }
+
+    @Test
+    fun `with no session here there is nothing to end`() {
+        assertEquals(
+            SyncAction.NOTHING,
+            syncAction(null, RemoteState.Idle, midSession, 60_000L, startedAt),
+        )
+    }
+
+    @Test
+    fun `ending is automatic, because the plan is already over elsewhere`() {
+        assertTrue(SyncAction.END.isAutomatic)
     }
 }
 
