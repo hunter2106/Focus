@@ -786,7 +786,7 @@ clone builds without touching any shell profile:
 
 ```
 cd android
-./gw :app:testDebugUnitTest     # 210 unit tests
+./gw :app:testDebugUnitTest     # 216 unit tests
 ./gw :app:assembleDebug         # app/build/outputs/apk/debug/app-debug.apk
 ./gw :app:lintDebug
 ```
@@ -813,7 +813,7 @@ Two things worth remembering about this combination:
 ### The phone
 
 `core/` is pure Kotlin with no Android imports, so it is tested on the JVM with
-no device and no emulator. 210 tests cover the plan shape, phase boundaries,
+no device and no emulator. 216 tests cover the plan shape, phase boundaries,
 clock tampering, settings clamping, the lockout case, time formatting, what the
 block screen should do before anything has loaded, how the timer screen sizes
 itself, and the day's task split.
@@ -981,6 +981,18 @@ sleep.
 Pairing stays on its own tab, because pairing is a thing you do once and the
 session is a thing you look at.
 
+There is one session, not one per device. When the phone finds the PC running
+something it is not in, it takes it on; when the phone has one the PC does
+not, it offers it. Neither is a button any more. The original design said
+nothing happens automatically, which is the right default for a tool that
+freezes your applications and the wrong one for two devices meant to be one:
+a session you have to adopt by hand is a session the phone is not in, and the
+phone not being in it is the hole this exists to close.
+
+A conflict is still a button. Two different sessions running at once is the
+one case where agreeing means throwing one away, and nothing here knows which
+one you meant.
+
 The phone asks the PC every ten seconds while the app is in front of you. The
 loop lives above the tabs rather than inside the PC one, because the bars are
 on the Timer tab now and a refresh that only ran while you were looking
@@ -1044,7 +1056,7 @@ transcribed wrongly.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 914 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 915 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked

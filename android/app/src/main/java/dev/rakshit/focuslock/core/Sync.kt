@@ -129,6 +129,18 @@ enum class SyncAction {
 }
 
 /**
+ * Whether the app may do this by itself.
+ *
+ * Adopting and offering both end with the two devices running the one
+ * session, which is the whole point, so neither is worth a button. A
+ * conflict is not: two different sessions are running and agreeing means
+ * throwing one away, which nothing here knows how to choose. Being in sync,
+ * or having nothing to sync, is not an action at all.
+ */
+val SyncAction.isAutomatic: Boolean
+    get() = this == SyncAction.ADOPT || this == SyncAction.PUSH
+
+/**
  * Whether two sessions are the one session.
  *
  * Compared exactly, with no tolerance for clock skew, and that is deliberate.

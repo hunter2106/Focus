@@ -972,3 +972,49 @@ class StoredDayTest {
     }
 }
 
+/**
+ * Which decisions the app may act on without being asked.
+ *
+ * The original design said nothing happens automatically, which is right for
+ * a tool that freezes your applications and wrong for two devices meant to
+ * be one: a session you have to adopt by hand is a session the phone is not
+ * in, and the phone not being in it is the hole the feature exists to close.
+ */
+class AutomaticActionsTest {
+
+    @Test
+    fun `adopting is automatic, because it ends with one session`() {
+        assertTrue(SyncAction.ADOPT.isAutomatic)
+    }
+
+    @Test
+    fun `offering is automatic too, so starting on either device works`() {
+        assertTrue(SyncAction.PUSH.isAutomatic)
+    }
+
+    @Test
+    fun `a conflict is never automatic`() {
+        """
+        Two different sessions are running and agreeing means throwing one
+        away. Nothing here knows which one was meant, and guessing would end
+        somebody's focus block without being asked.
+        """
+        assertFalse(SyncAction.CONFLICT.isAutomatic)
+    }
+
+    @Test
+    fun `being in sync is not an action`() {
+        assertFalse(SyncAction.IN_SYNC.isAutomatic)
+    }
+
+    @Test
+    fun `having nothing to do is not an action`() {
+        assertFalse(SyncAction.NOTHING.isAutomatic)
+    }
+
+    @Test
+    fun `exactly two of the five are automatic`() {
+        assertEquals(2, SyncAction.values().count { it.isAutomatic })
+    }
+}
+

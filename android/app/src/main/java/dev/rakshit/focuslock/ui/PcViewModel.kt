@@ -10,6 +10,7 @@ import dev.rakshit.focuslock.core.DEFAULT_PC_PORT
 import dev.rakshit.focuslock.core.Reach
 import dev.rakshit.focuslock.core.RemoteSession
 import dev.rakshit.focuslock.core.candidates
+import dev.rakshit.focuslock.core.isAutomatic
 import dev.rakshit.focuslock.core.raceToReach
 import dev.rakshit.focuslock.core.whyNothingToTry
 import dev.rakshit.focuslock.core.RemoteState
@@ -173,8 +174,30 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
         check()
     }
 
-    /** Asks the PC what it is doing, and works out what that means. */
-    fun check() {
+    /**
+     * Asks the PC what it is doing, and then makes the two agree.
+     *
+     * Acting rather than offering a button is a deliberate reversal. The
+     * original design said nothing happens automatically, which is the right
+     * default for a tool that freezes your applications; it is the wrong one
+     * for two devices that are meant to be one. A session you have to adopt
+     * by hand is a session the phone is not in, and the phone not being in it
+     * is the hole the whole feature exists to close.
+     *
+     * A conflict is still a button. Two different sessions running at once is
+     * the one case where picking for you means throwing one of them away, and
+     * nothing here knows which one you meant.
+     */
+    fun check() = refresh(andAct = true)
+
+    /**
+     * The same ask without acting on the answer.
+     *
+     * Used after adopting or pushing, which already changed what is true and
+     * only need the screen to catch up. Without this they would call check(),
+     * which would act again, which would call them.
+     */
+    private fun refresh(andAct: Boolean) {
         val pairing = _state.value.pairing
         if (!pairing.isPaired) {
             say("Paste the token first.")
@@ -227,6 +250,15 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
                     say(result.reason.replaceFirstChar { it.uppercase() } + ".")
                 }
             }
+
+            val decided = _state.value.action
+            if (andAct && decided.isAutomatic) {
+                when (decided) {
+                    SyncAction.ADOPT -> adoptRemote()
+                    SyncAction.PUSH -> pushLocal()
+                    else -> Unit
+                }
+            }
         }
     }
 
@@ -270,7 +302,7 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
                 settings = remote.settings,
             )
             say("Adopted your PC's session.")
-            check()
+            refresh(andAct = false)
         }
     }
 
@@ -306,11 +338,11 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                     say("Your PC took the session.")
-                    check()
+                    refresh(andAct = false)
                 }
                 is ApiResult.Conflict -> {
                     say("Your PC already had one, so it kept that.")
-                    check()
+                    refresh(andAct = false)
                 }
                 ApiResult.Unauthorised -> say("The PC refused the token.")
                 is ApiResult.Failed -> say(result.reason.replaceFirstChar { it.uppercase() } + ".")

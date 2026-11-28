@@ -71,9 +71,17 @@ def parse_devices(text: str) -> tuple[str, ...]:
     accepted the debugging prompt, and forwarding to it fails in a way that
     reads as a bug rather than as a prompt waiting on screen.
 
-    The same phone often appears twice, once over USB and once over wireless
-    debugging, with different serials. Both are returned: either will carry
-    the forward, and the caller takes the first that works.
+    Only devices on a real cable. adb reports a USB transport with a "usb:"
+    field on the line; a wireless debugging entry has none.
+
+    That filter is the difference between a true claim and a false one. A
+    forward set up over wireless debugging works perfectly well, but it
+    travels over the same wifi the ordinary path already uses, so calling it
+    "over the cable" on screen would be a lie, and it would buy nothing: if
+    wifi is up, the saved address was already going to answer.
+
+    The same phone often appears twice, once per transport, so filtering also
+    stops one phone being raced as two.
     """
     found = []
     for line in (text or "").splitlines():
@@ -87,6 +95,8 @@ def parse_devices(text: str) -> tuple[str, ...]:
             continue
         serial, state = match.group(1), match.group(2).lower()
         if state != "device" or state in NOT_READY:
+            continue
+        if "usb:" not in stripped:
             continue
         found.append(serial)
     return tuple(found)
