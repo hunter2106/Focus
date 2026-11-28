@@ -150,12 +150,46 @@ class OverRealHttp(Harness):
         self.assertEqual(payload["allowlist"]["task"], "over the wire")
         self.assertTrue(payload["phase"]["is_focus"])
 
-    def test_there_is_no_way_to_end_it_over_the_wire(self):
+    def test_it_can_be_ended_over_the_wire(self):
+        # The whole of stopping is clearing the file, so this is the test
+        # that matters: not the status, the session actually being gone. The
+        # daemon releases whatever it was holding on its next tick, the same
+        # way it does for sudo focusctl stop.
         self._call("POST", "/session", {}, token=self.token)
-        status, payload = self._call("DELETE", "/session", token=self.token)
-        self.assertEqual(status, 405)
-        self.assertIn("needs root", payload["note"])
         self.assertIsNotNone(self.sessions.load())
+
+        status, payload = self._call("DELETE", "/session", token=self.token)
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["ended"])
+        self.assertIsNone(self.sessions.load())
+
+    def test_ending_it_over_the_wire_needs_the_token(self):
+        # The negative control for the one above. Without this, the test
+        # proving a phone can stop a session would equally pass if anything
+        # on the network could.
+        self._call("POST", "/session", {}, token=self.token)
+        status, _ = self._call("DELETE", "/session")
+        self.assertEqual(status, 401)
+        self.assertIsNotNone(self.sessions.load())
+
+    def test_ending_one_that_is_not_there_is_not_an_error(self):
+        status, payload = self._call("DELETE", "/session", token=self.token)
+        self.assertEqual(status, 200)
+        self.assertFalse(payload["ended"])
+
+    def test_a_session_started_over_the_wire_keeps_its_tasks(self):
+        # A phone started session used to arrive with no task list, so the
+        # bars on both devices read "no tasks set" until the next one started
+        # from the PC.
+        self._call(
+            "POST", "/session",
+            {"day": {"daily_minutes": 360, "tasks": [{"name": "Fullstack prep"}]}},
+            token=self.token,
+        )
+        status, payload = self._call("GET", "/session", token=self.token)
+        self.assertEqual(status, 200)
+        self.assertEqual([t["name"] for t in payload["day"]["tasks"]], ["Fullstack prep"])
+        self.assertEqual(self.sessions.load().day.daily_minutes, 360)
 
     def test_an_oversized_body_is_not_read_into_memory(self):
         status, _ = self._call("POST", "/session", {"filler": "x" * 200_000}, token=self.token)

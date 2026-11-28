@@ -20,10 +20,21 @@ on the PC. On the machine itself, the reader is already the person who owns
 the session. Over a network it is whoever is on the wifi, and the session
 names what you are working on.
 
-There is no DELETE. Ending a session early is the one thing that must stay
-expensive, and on the PC that means sudo. A phone on the same network must not
-be a way around it, so the verb simply does not exist rather than being
-refused: a route that is not there cannot be mis-implemented later.
+DELETE ends a session. For a long time the verb did not exist, so that
+ending early stayed expensive: on the PC it means sudo, and a phone on the
+same network was not going to be the way around it.
+
+What that cost was a phone whose End session button could not work. It ended
+the phone's own copy, the PC never heard about it, and ten seconds later the
+phone found the session still running there and adopted it straight back. A
+button that undoes itself is worse than either answer, and the two devices
+are meant to be one session, so the verb exists now.
+
+It buys parity rather than an open door. It still needs the token, which only
+a paired device holds and which is root owned here, so nothing running as you
+on this machine can end a session without sudo any more than before. The cost
+is worth saying plainly: a paired phone is now a second stop button, and
+there is no password on it.
 
 Authentication happens before routing. With routing first, an unauthenticated
 caller can map which paths exist by watching 404 against 401, so everything
@@ -50,6 +61,7 @@ from .activity import ReportedProgress
 from .allowlist import Allowlist
 from .plan import FocusSettings, Session, SessionStart
 from .state import StoredState
+from .tasks import Day
 
 PROTOCOL = 1
 
@@ -79,6 +91,13 @@ class Outcome:
     status: int
     payload: dict[str, Any] = field(default_factory=dict)
     start: StoredState | None = None
+
+    #: Whether the server should clear the running session.
+    #:
+    #: An intent rather than a write, like start, so handle() stays a
+    #: function and the session file is touched in exactly one place, under
+    #: the lock that stops two requests racing over it.
+    stop: bool = False
 
     #: Today's figures to remember, when the request was one reporting them.
     #: An outcome rather than a write, so handle() stays a function and the
@@ -247,6 +266,17 @@ def parse_start(body: bytes, now_wall_ms: int, now_boot_ms: int) -> StoredState 
             start=SessionStart(wall_ms=int(now_wall_ms), boot_ms=int(now_boot_ms)),
         ),
         allowlist=allowlist,
+        # The day the caller sent, which in practice is this PC's own task
+        # list coming back from the phone that was given it. The daemon runs
+        # as root and cannot read your config: sudo focusctl resolves it
+        # through SUDO_USER, and a service started at boot has no such thing.
+        #
+        # Without this a phone started session arrived with no tasks, so the
+        # bars on both devices read "no tasks set" until the next session
+        # started from the PC. Taking the caller's word for it is safe in a
+        # way it would not be for the freeze list: the day decides what the
+        # bars say, and the allowlist above decides what gets held.
+        day=Day.from_dict(raw.get("day")),
     )
 
 
@@ -303,21 +333,34 @@ def handle(
     if path != "/session":
         return Outcome(404, {"error": "not found"})
 
-    if request.method not in ("GET", "POST"):
-        # Named rather than silent, so a client sending DELETE learns that
-        # ending a session is not something this API does, instead of
-        # assuming the route is missing and trying something else.
+    if request.method not in ("GET", "POST", "DELETE"):
         return Outcome(
             405,
-            {
-                "error": "method not allowed",
-                "allowed": ["GET", "POST"],
-                "note": "a session can be started here but not ended; ending needs root on the host",
-            },
+            {"error": "method not allowed", "allowed": ["GET", "POST", "DELETE"]},
         )
 
     if request.method == "GET":
         return Outcome(200, session_payload(state, now_wall_ms, now_boot_ms, report))
+
+    if request.method == "DELETE":
+        # The body is the same shape a GET would now return, which is to say
+        # no session at all, so the caller can read the answer with the
+        # parser it already has instead of a second one that only ever sees
+        # one reply.
+        #
+        # Idempotent, and it still says which of the two happened. Ending a
+        # session twice, or ending one the PC had already finished, is what
+        # the caller asked for either way, so neither is an error; but
+        # "there was nothing to end" and "a session was ended" are different
+        # facts and there is no reason to hide which.
+        #
+        # A finished session that has not been cleared yet is cleared too.
+        # That is what focusctl stop does and for the same reason: the file
+        # on disk is what makes the daemon hold apps, so leaving it behind is
+        # not the harmless tidiness it looks like.
+        answer = dict(session_payload(None, now_wall_ms, now_boot_ms))
+        answer["ended"] = state is not None
+        return Outcome(200, answer, stop=state is not None)
 
     running = state is not None and state.session.snapshot(now_wall_ms, now_boot_ms) is not None
     if running:

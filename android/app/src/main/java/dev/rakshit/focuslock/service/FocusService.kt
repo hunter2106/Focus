@@ -19,6 +19,7 @@ import dev.rakshit.focuslock.core.buildPlan
 import dev.rakshit.focuslock.core.elapsedMs
 import dev.rakshit.focuslock.data.FocusStore
 import dev.rakshit.focuslock.data.Graph
+import dev.rakshit.focuslock.data.endOnPc
 import dev.rakshit.focuslock.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +41,7 @@ class FocusService : Service() {
         private const val CHANNEL_EVENTS = "focus_events"
         private const val ID_SESSION = 1
         private const val ID_COMPLETE = 2
+        private const val ID_NOT_ENDED = 3
 
         const val ACTION_START = "dev.rakshit.focuslock.action.START"
         const val ACTION_END = "dev.rakshit.focuslock.action.END"
@@ -125,11 +127,38 @@ class FocusService : Service() {
         scheduleBoundaryAlarm(snapshot.remainingMs)
     }
 
+    /**
+     * Ends the session here, and on the PC when you asked for it to end.
+     *
+     * The two cases are genuinely different. A plan that has run out ends
+     * itself on both devices without anyone being told, because both are
+     * running the same plan from the same start time and both reach the end
+     * of it. Tapping End is a decision, and a decision made on one device
+     * has to travel, or it is not a decision about the session at all: the
+     * phone used to end its own copy, the PC would carry on, and ten seconds
+     * later the phone adopted the still running session straight back.
+     *
+     * The shared marker goes either way. It records that these two devices
+     * were in one session, and once that session is over it is a fact about
+     * nothing.
+     */
     private suspend fun endSession(completed: Boolean) {
         store.clearSession()
+        store.forgetSharedSession()
         cancelBoundaryAlarm()
         if (completed) {
             notificationManager().notify(ID_COMPLETE, completionNotification())
+        } else {
+            val pairing = store.pairingNow()
+            // Only when there is a PC to tell. An unpaired phone ending its
+            // own session is not half of anything.
+            if (pairing.isPaired && !endOnPc(pairing)) {
+                // Said out loud rather than swallowed. The session is still
+                // running on the PC, so the next poll will adopt it back,
+                // and a button that silently undoes itself is the thing
+                // this whole change exists to stop.
+                notificationManager().notify(ID_NOT_ENDED, notEndedNotification())
+            }
         }
         stopEverything()
     }
@@ -226,6 +255,19 @@ class FocusService : Service() {
             .setSmallIcon(R.drawable.ic_stat_focus)
             .setContentTitle(getString(R.string.notification_complete_title))
             .setContentText(getString(R.string.notification_complete_text))
+            .setAutoCancel(true)
+            .setContentIntent(openAppIntent())
+            .build()
+
+    private fun notEndedNotification(): Notification =
+        NotificationCompat.Builder(this, CHANNEL_EVENTS)
+            .setSmallIcon(R.drawable.ic_stat_focus)
+            .setContentTitle(getString(R.string.notification_not_ended_title))
+            .setContentText(getString(R.string.notification_not_ended_text))
+            .setStyle(
+                NotificationCompat.BigTextStyle()
+                    .bigText(getString(R.string.notification_not_ended_text)),
+            )
             .setAutoCancel(true)
             .setContentIntent(openAppIntent())
             .build()

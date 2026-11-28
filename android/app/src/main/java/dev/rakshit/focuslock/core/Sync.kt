@@ -500,7 +500,12 @@ fun looksLikeNoSession(body: String): Boolean {
 }
 
 /** The body to send when offering this phone's session to the PC. */
-fun startRequestBody(settings: FocusSettings, task: String, blocking: Collection<String>): String {
+fun startRequestBody(
+    settings: FocusSettings,
+    task: String,
+    blocking: Collection<String>,
+    day: Day = Day(),
+): String {
     val s = settings.sanitized()
     val settingsJson = JSONObject()
         .put("focus_minutes", s.focusMinutes)
@@ -514,6 +519,14 @@ fun startRequestBody(settings: FocusSettings, task: String, blocking: Collection
     return JSONObject()
         .put("settings", settingsJson)
         .put("allowlist", allowlistJson)
+        // The day goes with it, always, even when it is empty. The daemon
+        // runs as root and cannot read the config in your home: sudo
+        // focusctl resolves that through SUDO_USER and a service started at
+        // boot has no such thing. So a session started from the phone
+        // carries the task list the phone was given by the PC in the first
+        // place, and without it the bars on both devices read "no tasks
+        // set" until the next session started from the PC.
+        .put("day", JSONObject(dayToJson(day)))
         .toString()
 }
 

@@ -110,19 +110,102 @@ class Routing(unittest.TestCase):
     def test_a_query_string_is_ignored(self):
         self.assertEqual(ask("GET", "/session?since=5", state=running()).status, 200)
 
-    def test_there_is_no_way_to_end_a_session_over_the_network(self):
-        # The barrier the whole design rests on. A phone on the same wifi must
-        # not be a route around sudo.
-        for method in ("DELETE", "PUT", "PATCH"):
+    def test_the_only_verbs_on_a_session_are_the_three(self):
+        for method in ("PUT", "PATCH", "HEAD"):
             outcome = ask(method, "/session", state=running())
             with self.subTest(method=method):
                 self.assertEqual(outcome.status, 405)
-                self.assertEqual(outcome.payload["allowed"], ["GET", "POST"])
-                self.assertIn("needs root", outcome.payload["note"])
+                self.assertEqual(outcome.payload["allowed"], ["GET", "POST", "DELETE"])
                 self.assertIsNone(outcome.start)
+                self.assertFalse(outcome.stop)
 
     def test_health_only_answers_get(self):
         self.assertEqual(handle(Request("POST", "/health"), None, NOW, BOOT, TOKEN).status, 405)
+
+
+class EndingASession(unittest.TestCase):
+    """
+    DELETE, which for most of this project's life deliberately did not exist.
+
+    It exists because the phone's End session button could not work without
+    it: the phone ended its own copy, the PC never heard, and the next poll
+    adopted the still running session straight back. The tests that used to
+    live here asserted the opposite policy and were replaced rather than
+    deleted, so the change shows up as a change rather than as a gap.
+
+    What has not changed is the token. Ending still needs one, from loopback
+    as much as from the wifi, which is what keeps sudo meaning something for
+    anything running as you on this machine.
+    """
+
+    def test_a_running_session_is_ended(self):
+        outcome = ask("DELETE", "/session", state=running())
+        self.assertEqual(outcome.status, 200)
+        self.assertTrue(outcome.payload["ended"])
+        self.assertTrue(outcome.stop)
+
+    def test_the_answer_is_a_session_payload_saying_there_is_none(self):
+        # So the phone reads the reply with the parser it already has.
+        outcome = ask("DELETE", "/session", state=running())
+        self.assertEqual(outcome.payload["protocol"], PROTOCOL)
+        self.assertIsNone(outcome.payload["session"])
+        self.assertIsNone(outcome.payload["phase"])
+
+    def test_with_nothing_running_it_says_there_was_nothing_to_end(self):
+        outcome = ask("DELETE", "/session", state=None)
+        self.assertEqual(outcome.status, 200)
+        self.assertFalse(outcome.payload["ended"])
+        # Nothing to clear, so the server is not asked to write anything.
+        self.assertFalse(outcome.stop)
+
+    def test_a_finished_session_is_still_cleared(self):
+        # The file is what makes the daemon hold apps, so a finished session
+        # left on disk is not the harmless leftover it looks like. This is
+        # what sudo focusctl stop does with one too.
+        over = running(elapsed_ms=10 * 60 * 60 * 1000)
+        self.assertIsNone(over.session.snapshot(NOW, BOOT))
+        outcome = ask("DELETE", "/session", state=over)
+        self.assertTrue(outcome.payload["ended"])
+        self.assertTrue(outcome.stop)
+
+    def test_ending_twice_is_not_an_error(self):
+        first = ask("DELETE", "/session", state=running())
+        second = ask("DELETE", "/session", state=None)
+        self.assertEqual(first.status, 200)
+        self.assertEqual(second.status, 200)
+
+    def test_ending_needs_the_token(self):
+        outcome = handle(
+            Request("DELETE", "/session", token=None, client="192.168.1.26"),
+            running(), NOW, BOOT, TOKEN,
+        )
+        self.assertEqual(outcome.status, 401)
+        self.assertFalse(outcome.stop)
+
+    def test_a_wrong_token_cannot_end_it(self):
+        outcome = ask("DELETE", "/session", token="nope", state=running())
+        self.assertEqual(outcome.status, 401)
+        self.assertFalse(outcome.stop)
+
+    def test_ending_from_loopback_still_needs_the_token(self):
+        # The one that keeps sudo honest. Reading from loopback is exempt
+        # because the session file is world readable anyway; ending is not,
+        # because a process running as you cannot write that file and must
+        # not be handed a way around it.
+        outcome = handle(
+            Request("DELETE", "/session", token=None, client="127.0.0.1"),
+            running(), NOW, BOOT, TOKEN,
+        )
+        self.assertEqual(outcome.status, 401)
+        self.assertFalse(outcome.stop)
+
+    def test_nothing_else_is_ended_by_reading_or_starting(self):
+        # The negative control for the one field that now clears the session
+        # file. If stop were ever set by a GET or a POST, reading the session
+        # would end it.
+        for method, body in (("GET", b""), ("POST", b"{}")):
+            with self.subTest(method=method):
+                self.assertFalse(ask(method, "/session", body=body).stop)
 
 
 class ReadingTheSession(unittest.TestCase):
@@ -225,6 +308,49 @@ class StartingASession(unittest.TestCase):
     def test_parse_start_reads_nothing_from_an_unreadable_body(self):
         self.assertIsNone(parse_start(b"{", NOW, BOOT))
         self.assertIsNone(parse_start(b"[1,2]", NOW, BOOT))
+
+    def test_a_started_session_keeps_the_day_the_caller_sent(self):
+        # The daemon runs as root and cannot read your config: sudo focusctl
+        # resolves it through SUDO_USER and a boot time service has none. So
+        # a session started from the phone carries the task list the phone
+        # was given, and without this it arrived with none, which is why the
+        # bars on both devices read "no tasks set" afterwards.
+        body = json.dumps({
+            "day": {
+                "daily_minutes": 360,
+                "tasks": [
+                    {"name": "Fullstack interview prep"},
+                    {"name": "Javascript guide"},
+                ],
+            },
+        }).encode()
+        state = parse_start(body, NOW, BOOT)
+        self.assertEqual([task.name for task in state.day.tasks],
+                         ["Fullstack interview prep", "Javascript guide"])
+        self.assertEqual(state.day.daily_minutes, 360)
+
+    def test_the_day_comes_straight_back_in_the_reply(self):
+        # So the phone that pushed it can draw bars from the answer rather
+        # than waiting for the next poll.
+        body = json.dumps({"day": {"tasks": [{"name": "DSA"}]}}).encode()
+        outcome = ask("POST", "/session", body=body)
+        self.assertEqual(outcome.status, 200)
+        names = [task["name"] for task in outcome.payload["day"]["tasks"]]
+        self.assertEqual(names, ["DSA"])
+
+    def test_a_session_started_with_no_day_is_not_refused(self):
+        # An older phone, or one that has never been told the tasks. It still
+        # gets a session; it just has nothing to put in the bars.
+        state = parse_start(b"{}", NOW, BOOT)
+        self.assertIsNotNone(state)
+        self.assertEqual(state.day.tasks, ())
+
+    def test_an_unreadable_day_costs_the_bars_and_not_the_session(self):
+        for broken in ("not a mapping", 7, [1, 2], None):
+            with self.subTest(day=broken):
+                state = parse_start(json.dumps({"day": broken}).encode(), NOW, BOOT)
+                self.assertIsNotNone(state)
+                self.assertEqual(state.day.tasks, ())
 
 
 if __name__ == "__main__":

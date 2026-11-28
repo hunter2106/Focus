@@ -7,9 +7,10 @@ Everything about who may do what lives there, as values, with tests.
 
 Deliberately plain HTTP on the local network, and that is a real limitation
 rather than an oversight. The token travels in a header, so anyone able to
-watch the traffic on your wifi could capture it and start sessions. They could
-not end one, because the API has no way to, and starting a focus session on
-someone else's behalf is a prank rather than a breach. Signing each request
+watch the traffic on your wifi could capture it, and with it they can both
+start a session and end one. Ending used to be impossible over the network,
+which made the weak transport cheap; now that a paired phone can stop a
+session, a captured token is worth more than it was. Signing each request
 instead would be better and is not here.
 """
 
@@ -122,6 +123,14 @@ class SessionServer:
             # root owned one would be the stale one every time.
             with self._lock:
                 self._report = outcome.report
+        if outcome.stop:
+            # Clearing the file is the whole of stopping. The daemon releases
+            # whatever it was holding on its next tick, which is the same
+            # path sudo focusctl stop takes, so there is one way a session
+            # ends rather than two that have to agree.
+            with self._lock:
+                self.session_store.clear()
+            self.log("api: a paired device ended the session")
         if outcome.start is not None:
             with self._lock:
                 # Checked again under the lock, since the decision was made

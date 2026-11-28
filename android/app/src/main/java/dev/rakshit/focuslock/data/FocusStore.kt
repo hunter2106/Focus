@@ -117,6 +117,8 @@ class FocusStore(context: Context) {
 
     suspend fun pairingNow(): Pairing = dataStore.data.first().readPairing()
 
+    suspend fun dayNow(): Day = dayFromJson(dataStore.data.first()[Keys.dayJson])
+
     suspend fun blockedPackagesNow(): Set<String> =
         dataStore.data.first()[Keys.blockedPackages] ?: emptySet()
 
