@@ -34,9 +34,18 @@ List of devices attached
 
 class ReadingWhatIsPluggedIn(unittest.TestCase):
     def test_the_real_output_from_this_machine(self):
+        """
+        One phone, two transports, one answer.
+
+        adb lists the same handset twice when wireless debugging is on. Only
+        the cable counts here, which is both honest and useful: a forward
+        over wireless debugging travels on the same wifi the ordinary path
+        already uses, so it would be labelled "over the cable" on screen
+        while being nothing of the sort, and it would add no route that was
+        not already there.
+        """
         found = parse_devices(REAL)
-        self.assertEqual(len(found), 2, "the same phone twice, usb and wireless")
-        self.assertIn("ZA222Z537H", found)
+        self.assertEqual(found, ("ZA222Z537H",))
 
     def test_daemon_chatter_is_not_a_phone(self):
         self.assertEqual(parse_devices(STARTING), ())
@@ -73,8 +82,24 @@ class ReadingWhatIsPluggedIn(unittest.TestCase):
         )
 
     def test_only_the_serial_is_taken(self):
-        found = parse_devices("List of devices attached\nABC123  device  extra  words\n")
+        found = parse_devices(
+            "List of devices attached\nABC123  device usb:1-1 extra words\n"
+        )
         self.assertEqual(found, ("ABC123",))
+
+    def test_wireless_debugging_alone_is_no_cable(self):
+        """
+        The state this machine was actually in once the cable came out, and
+        the reason the filter exists: the forward would have been set up over
+        wifi and then described as a cable.
+        """
+        wireless = (
+            "List of devices attached\n"
+            "adb-ZA222Z537H-ovCR4E._adb-tls-connect._tcp device "
+            "product:cybert_g_sys model:motorola_edge_60_pro device:cybert "
+            "transport_id:1\n"
+        )
+        self.assertEqual(parse_devices(wireless), ())
 
 
 class TheCommandToRun(unittest.TestCase):
