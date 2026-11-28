@@ -30,7 +30,7 @@
     <string name="unit_minutes">min</string>
 
     <string name="end_dialog_title">End the session early?</string>
-    <string name="end_dialog_text">The blocked apps open again straight away. This is the deliberate way out, so use it when you mean it.</string>
+    <string name="end_dialog_text">This ends it on your PC too, and the blocked apps open again on both straight away. This is the deliberate way out, so use it when you mean it.</string>
     <string name="end_dialog_confirm">End it</string>
     <string name="end_dialog_keep_going">Keep going</string>
 
@@ -65,11 +65,13 @@
     <string name="channel_session">Running session</string>
     <string name="channel_session_description">The countdown for the focus session that is under way.</string>
     <string name="channel_events">Session finished</string>
-    <string name="channel_events_description">A single notice when a plan completes.</string>
+    <string name="channel_events_description">A single notice when a plan completes, or when ending one could not reach your PC.</string>
     <string name="notification_starting">Starting the session</string>
     <string name="notification_phase_of">Phase %1$d of %2$d</string>
     <string name="notification_complete_title">Session complete</string>
     <string name="notification_complete_text">The whole plan is done. Blocked apps are open again.</string>
+    <string name="notification_not_ended_title">Ended here, but not on your PC</string>
+    <string name="notification_not_ended_text">Your PC could not be reached, so its session is still running and this phone will rejoin it. Stop it on the PC with sudo focusctl stop, or try again once they are on the same wifi.</string>
 
     <string name="accessibility_description">Watches which app comes to the front during a focus phase, so the apps you picked can be held back until the break. It reads the package name of the window only, never the contents of your screen.</string>
     <string name="device_admin_label">Focus uninstall protection</string>

@@ -443,6 +443,41 @@ class StartRequestTest {
         val json = JSONObject(startRequestBody(FocusSettings(), "", emptyList()))
         assertEquals(0, json.getJSONObject("allowlist").getJSONArray("freeze").length())
     }
+
+    @Test
+    fun `it carries the day's tasks and total`() {
+        // The PC's daemon runs as root and cannot read the task list out of
+        // your home, so a session started from the phone has to bring it.
+        // Without this the bars on both devices read "no tasks set" until
+        // the next session started from the PC.
+        val day = Day(
+            tasks = listOf(Task("Fullstack interview prep"), Task("Javascript guide")),
+            dailyMinutes = 360,
+        )
+        val json = JSONObject(startRequestBody(FocusSettings(), "", emptyList(), day))
+        val sent = parseDay(json.getJSONObject("day"))
+        assertEquals(listOf("Fullstack interview prep", "Javascript guide"),
+                     sent.tasks.map { it.name })
+        assertEquals(360, sent.dailyMinutes)
+    }
+
+    @Test
+    fun `the day survives the round trip through the pc's own parser`() {
+        // The same parser that reads the PC's payload, so the two directions
+        // cannot drift into different spellings of the same thing.
+        val day = Day(tasks = listOf(Task("DSA", domains = listOf("leetcode.com"))))
+        val json = JSONObject(startRequestBody(FocusSettings(), "", emptyList(), day))
+        val sent = parseDay(json.getJSONObject("day"))
+        assertEquals(listOf("leetcode.com"), sent.tasks.first().domains)
+    }
+
+    @Test
+    fun `a day is always present even when there are no tasks`() {
+        // One shape rather than two. A caller reading the body never has to
+        // ask whether the field is there.
+        val json = JSONObject(startRequestBody(FocusSettings(), "", emptyList()))
+        assertEquals(0, parseDay(json.getJSONObject("day")).tasks.size)
+    }
 }
 
 /**

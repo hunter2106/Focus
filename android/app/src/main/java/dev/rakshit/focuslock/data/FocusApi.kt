@@ -1,6 +1,7 @@
 package dev.rakshit.focuslock.data
 
 import dev.rakshit.focuslock.core.ApiResult
+import dev.rakshit.focuslock.core.Day
 import dev.rakshit.focuslock.core.FocusSettings
 import dev.rakshit.focuslock.core.readSessionResponse
 import dev.rakshit.focuslock.core.startRequestBody
@@ -83,8 +84,9 @@ class FocusApi(
         settings: FocusSettings,
         task: String,
         blocking: Collection<String>,
+        day: Day = Day(),
     ): ApiResult = withContext(Dispatchers.IO) {
-        val body = startRequestBody(settings, task, blocking).toByteArray()
+        val body = startRequestBody(settings, task, blocking, day).toByteArray()
         val connection = try {
             open("/session", "POST").apply {
                 doOutput = true
@@ -96,6 +98,34 @@ class FocusApi(
         }
         try {
             connection.outputStream.use { it.write(body) }
+            readSessionResponse(connection.responseCode, connection.readBody())
+        } catch (error: Exception) {
+            ApiResult.Failed(describe(error))
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /**
+     * Asks the PC to end its session.
+     *
+     * The reply is a session payload saying there is no session, so it reads
+     * with the same parser a GET uses: an Ok here is the PC confirming it
+     * has nothing running, which is exactly what was asked for.
+     *
+     * For most of this project's life the PC had no such verb, deliberately,
+     * so that ending early stayed behind sudo. It has one now because the
+     * phone's End session button could not work without it: it ended the
+     * phone's own copy, the PC never heard, and the next poll adopted the
+     * still running session straight back.
+     */
+    suspend fun endSession(): ApiResult = withContext(Dispatchers.IO) {
+        val connection = try {
+            open("/session", "DELETE")
+        } catch (error: Exception) {
+            return@withContext ApiResult.Failed(describe(error))
+        }
+        try {
             readSessionResponse(connection.responseCode, connection.readBody())
         } catch (error: Exception) {
             ApiResult.Failed(describe(error))

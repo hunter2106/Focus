@@ -6,10 +6,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.rakshit.focuslock.core.ApiResult
 import dev.rakshit.focuslock.core.LocalSession
-import dev.rakshit.focuslock.core.DEFAULT_PC_PORT
 import dev.rakshit.focuslock.core.Reach
 import dev.rakshit.focuslock.core.RemoteSession
-import dev.rakshit.focuslock.core.candidates
 import dev.rakshit.focuslock.core.isAutomatic
 import dev.rakshit.focuslock.core.raceToReach
 import dev.rakshit.focuslock.core.whyNothingToTry
@@ -25,6 +23,7 @@ import dev.rakshit.focuslock.data.FoundPc
 import dev.rakshit.focuslock.data.Graph
 import dev.rakshit.focuslock.data.Pairing
 import dev.rakshit.focuslock.data.PcDiscovery
+import dev.rakshit.focuslock.data.endpoints
 import dev.rakshit.focuslock.service.Permissions
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -210,11 +209,7 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
         // works the one path that is never tried.
         _state.value = _state.value.copy(busy = true)
         viewModelScope.launch {
-            val endpoints = candidates(
-                usbPort = DEFAULT_PC_PORT,
-                savedHost = pairing.host,
-                savedPort = pairing.port,
-            )
+            val endpoints = pairing.endpoints()
             val nothingToTry = whyNothingToTry(endpoints, pairing.isPaired)
             if (nothingToTry.isNotEmpty()) {
                 _state.value = _state.value.copy(
@@ -355,7 +350,13 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             val blocked = store.blockedPackagesNow()
-            when (val result = api(pairing).startSession(local.settings, "", blocked)) {
+            // The day travels with the session. The PC cannot read the task
+            // list out of your home as root, so a pushed session used to
+            // arrive with none and both devices then drew bars saying no
+            // tasks were set. What the phone sends back is the PC's own
+            // list, which the PC gave it in the first place.
+            val day = store.dayNow()
+            when (val result = api(pairing).startSession(local.settings, "", blocked, day)) {
                 is ApiResult.Ok -> {
                     val accepted = result.session
                     if (accepted != null) {

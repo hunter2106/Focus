@@ -555,11 +555,22 @@ readable on the PC. On the machine, the reader is already whoever owns the
 session. Over a network it is whoever is on the wifi, and the session names
 what you are working on.
 
-**There is no DELETE.** Ending a session early is the one thing that must stay
-expensive, and on the PC that means sudo, so a phone on the same network must
-not be a way around it. The verb does not exist rather than being refused,
-because a route that is not there cannot be mis-implemented later. `PUT`,
-`PATCH` and `DELETE` all answer 405 with a note saying why.
+**DELETE ends a session, and for a long time it deliberately did not
+exist.** Ending early was meant to stay expensive, which on the PC means
+sudo, and a phone on the same wifi was not going to be the way around it.
+
+What that cost was a phone whose End session button could not work: it ended
+the phone's own copy, the PC never heard about it, and ten seconds later the
+phone found the session still running there and adopted it straight back. A
+button that undoes itself is worse than either answer, and the two devices
+are meant to be one session, so the verb exists now. `PUT` and `PATCH` still
+answer 405.
+
+It buys parity rather than an open door. Ending still needs the token, from
+loopback as much as from the wifi, and the token is root owned here, so
+nothing running as you on this machine can end a session without sudo any
+more than before. The cost is worth saying plainly: a paired phone is a
+second stop button, and there is no password on it.
 
 **Authentication happens before routing.** With routing first, an
 unauthenticated caller maps which paths exist by watching 404 against 401, so
@@ -570,9 +581,11 @@ line, since replacing it with a plan whose first phase is a break would end it
 early without the password.
 
 It is plain HTTP, and that is a real limitation rather than an oversight. The
-token travels in a header, so anyone watching your wifi could capture it and
-start sessions. They could not end one, because the API has no way to. Signing
-each request would be better and is not done.
+token travels in a header, so anyone watching your wifi could capture it, and
+with it they can both start a session and end one. Ending used to be
+impossible over the network, which made the weak transport cheap; now that a
+paired phone can stop a session, a captured token is worth more than it was.
+Signing each request would be better and is not done.
 
 #### The phone's half
 
@@ -669,7 +682,7 @@ sudo systemctl enable --now focus-daemon
 sudo focusctl selftest                             # prove the whole mechanism
 sudo focusctl start --focus 25
 focusctl status
-sudo focusctl stop                                 # ending early, the hard path
+sudo focusctl stop                                 # ending early on this machine
 sudo desktop/packaging/install.sh --uninstall
 ```
 
@@ -786,7 +799,7 @@ clone builds without touching any shell profile:
 
 ```
 cd android
-./gw :app:testDebugUnitTest     # 225 unit tests
+./gw :app:testDebugUnitTest     # 231 unit tests
 ./gw :app:assembleDebug         # app/build/outputs/apk/debug/app-debug.apk
 ./gw :app:lintDebug
 ```
@@ -813,7 +826,7 @@ Two things worth remembering about this combination:
 ### The phone
 
 `core/` is pure Kotlin with no Android imports, so it is tested on the JVM with
-no device and no emulator. 225 tests cover the plan shape, phase boundaries,
+no device and no emulator. 231 tests cover the plan shape, phase boundaries,
 clock tampering, settings clamping, the lockout case, time formatting, what the
 block screen should do before anything has loaded, how the timer screen sizes
 itself, and the day's task split.
@@ -1009,6 +1022,23 @@ been in, is still offered.
 An unreachable PC ends nothing. Silence is not an ending, and treating a
 timeout as one would unblock everything the moment wifi hiccuped.
 
+**Ending from the phone took a second half.** The marker above fixed stopping
+on the PC and left the other direction broken in the same shape: tapping End
+on the phone ended the phone's copy, the PC was never told, and the next poll
+adopted its still running session back. There was no verb for it, so the
+phone got one, and ending there now ends both. When the PC cannot be reached
+the phone says so in a notification rather than letting the button appear to
+have worked, because that session is still running and the phone is about to
+rejoin it.
+
+**A pushed session used to arrive with no tasks.** The daemon runs as root
+and cannot read the task list in your home: `sudo focusctl` resolves that
+through `SUDO_USER`, and a service started at boot has no such thing. So the
+day travels with a pushed session, and what the phone sends is the PC's own
+list coming back to it. Taking the caller's word for the day is safe in a way
+it would not be for the freeze list: the day decides what the bars say, the
+allowlist decides what gets held.
+
 The phone asks the PC every ten seconds while the app is in front of you. The
 loop lives above the tabs rather than inside the PC one, because the bars are
 on the Timer tab now and a refresh that only ran while you were looking
@@ -1072,7 +1102,7 @@ transcribed wrongly.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 915 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 931 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked
