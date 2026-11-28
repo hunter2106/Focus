@@ -41,6 +41,18 @@ android {
         // the suggestion is wrong here and the qualifier stays.
         disable += "ObsoleteSdkInt"
 
+        // AndroidGradlePluginVersion fails when a newer Gradle or AGP is
+        // released, which is a fact about upstream's calendar rather than
+        // about this code. It turned the build red four days after a green
+        // run with nothing changed in between, which is the definition of a
+        // check that cannot be acted on: there is no commit that fixes it
+        // and no commit that broke it.
+        //
+        // Upgrading is still worth doing, and is a deliberate change with
+        // its own testing, not something a build should demand at the moment
+        // someone else presses publish.
+        disable += "AndroidGradlePluginVersion"
+
         // InsecureBaseConfiguration is correct and is overridden knowingly.
         // The PC's session API is plain HTTP on the local network, and a
         // network security config cannot be narrowed to private address

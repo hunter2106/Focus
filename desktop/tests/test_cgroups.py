@@ -57,7 +57,19 @@ class RefusesToFreezeTheSessionItRunsIn(unittest.TestCase):
         # when something has already gone wrong, so it carries no guard. A
         # path that does not exist is a no-op rather than an error.
         cgroups.set_frozen("/focus-no-such-cgroup-exists", False)
-        cgroups.set_frozen(cgroups.self_cgroup(), False)
+
+        # Two refusals exist and only one of them is this test's business.
+        # RefusedFreeze is the policy saying no, which is what must never
+        # happen when thawing. PermissionError is the kernel saying no, which
+        # is a fact about where the test is running: on a CI runner this
+        # process sits in a root owned slice, so the write fails and the
+        # test spent four days red claiming the policy was wrong.
+        try:
+            cgroups.set_frozen(cgroups.self_cgroup(), False)
+        except cgroups.RefusedFreeze as refusal:
+            self.fail(f"thawing was refused by policy: {refusal}")
+        except PermissionError:
+            self.skipTest("this cgroup is not writable here, which is not a refusal")
 
 
 class ReadsRealState(unittest.TestCase):
