@@ -234,6 +234,16 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
             // the bars vanish every time wifi hiccuped.
             (reached?.result as? ApiResult.Ok)?.session?.let { session ->
                 store.rememberRemote(session.day, session.progress)
+                // Seeing the PC running the same session this phone is in is
+                // what makes it a shared one. Without recording that, the
+                // phone cannot later tell "the PC ended it" from "the PC
+                // never had it", and offers a stopped session straight back.
+                val here = store.activeSessionNow()
+                if (session.isRunning && here != null &&
+                    here.start.wallMs == session.startWallMs
+                ) {
+                    store.rememberSharedSession(session.startWallMs)
+                }
             }
             when (val result = reached?.result ?: ApiResult.Failed("nothing to try")) {
                 is ApiResult.Ok, is ApiResult.Conflict -> describe(remoteStateOf(result))
@@ -256,6 +266,7 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
                 when (decided) {
                     SyncAction.ADOPT -> adoptRemote()
                     SyncAction.PUSH -> pushLocal()
+                    SyncAction.END -> endLocal()
                     else -> Unit
                 }
             }
@@ -269,6 +280,7 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
             remote = remote,
             nowWallMs = System.currentTimeMillis(),
             nowRealtimeMs = SystemClock.elapsedRealtime(),
+            lastSharedStartWallMs = store.lastSharedStartNow(),
         )
         _state.value = _state.value.copy(remote = remote, action = action, busy = false, asked = true)
         _state.value = _state.value.copy(
@@ -277,6 +289,7 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
                 SyncAction.ADOPT -> "Your PC has a session running."
                 SyncAction.PUSH -> "This phone has a session your PC does not."
                 SyncAction.CONFLICT -> "Both are running different sessions."
+                SyncAction.END -> "Your PC ended the session, so this phone did too."
                 // Reached only when the PC answered, so nothing here means
                 // nothing on either side. Saying "could not read the PC"
                 // because the session was absent is what made a request that
@@ -289,6 +302,23 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Takes on the PC's session, settings and all. */
+    /**
+     * End the session here because it ended on the PC.
+     *
+     * Not a stop in its own right: the plan is already over on the other
+     * device and this is the phone catching up. The shared marker is
+     * cleared with it, so the next session starts with no history and can
+     * be offered normally.
+     */
+    private fun endLocal() {
+        viewModelScope.launch {
+            store.clearSession()
+            store.forgetSharedSession()
+            say("Your PC ended the session, so this phone did too.")
+            refresh(andAct = false)
+        }
+    }
+
     fun adoptRemote() {
         val remote = _state.value.remoteSession ?: return
         _state.value = _state.value.copy(busy = true)
@@ -301,6 +331,7 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
                 ),
                 settings = remote.settings,
             )
+            store.rememberSharedSession(remote.startWallMs)
             say("Adopted your PC's session.")
             refresh(andAct = false)
         }

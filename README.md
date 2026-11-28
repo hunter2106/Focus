@@ -786,7 +786,7 @@ clone builds without touching any shell profile:
 
 ```
 cd android
-./gw :app:testDebugUnitTest     # 216 unit tests
+./gw :app:testDebugUnitTest     # 225 unit tests
 ./gw :app:assembleDebug         # app/build/outputs/apk/debug/app-debug.apk
 ./gw :app:lintDebug
 ```
@@ -813,7 +813,7 @@ Two things worth remembering about this combination:
 ### The phone
 
 `core/` is pure Kotlin with no Android imports, so it is tested on the JVM with
-no device and no emulator. 216 tests cover the plan shape, phase boundaries,
+no device and no emulator. 225 tests cover the plan shape, phase boundaries,
 clock tampering, settings clamping, the lockout case, time formatting, what the
 block screen should do before anything has loaded, how the timer screen sizes
 itself, and the day's task split.
@@ -992,6 +992,22 @@ phone not being in it is the hole this exists to close.
 A conflict is still a button. Two different sessions running at once is the
 one case where agreeing means throwing one away, and nothing here knows which
 one you meant.
+
+**Stopping has to stick, and at first it did not.** Stopping a session on one
+device started it again on both: the phone saw no session on the PC, still
+had its own copy, concluded the PC was missing out and offered it back. The
+giveaway on the machine was a session reading `no task named`, because a
+pushed session carries no task list while one started with `focusctl` does.
+
+Absence was never the fact. "The PC has no session" means two things, never
+had one and just ended one, and only the second is a reason to stop. So the
+phone remembers the start time of a session the two were both in: finding
+that session gone is an ending, and the phone ends its own copy rather than
+offering it back. A session this phone started alone, which the PC has never
+been in, is still offered.
+
+An unreachable PC ends nothing. Silence is not an ending, and treating a
+timeout as one would unblock everything the moment wifi hiccuped.
 
 The phone asks the PC every ten seconds while the app is in front of you. The
 loop lives above the tabs rather than inside the PC one, because the bars are
