@@ -17,6 +17,7 @@ import dev.rakshit.focuslock.core.dayFromJson
 import dev.rakshit.focuslock.core.ReportedProgress
 import dev.rakshit.focuslock.core.Day
 import dev.rakshit.focuslock.core.SessionStart
+import dev.rakshit.focuslock.core.blockedFor
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -89,12 +90,42 @@ class FocusStore(context: Context) {
         // Absence of a remote session means two things, ended and never
         // existed, and this is what tells them apart.
         val sharedStart = longPreferencesKey("shared_session_start")
+
+        //: What the PC is holding, in the PC's own names.
+        //
+        // Kept in its names rather than translated on arrival, because the
+        // translation can improve between one release and the next and a
+        // list stored already translated would keep whatever the old map
+        // made of it. It is also what gets sent back when this phone offers
+        // a session, so the PC gets process names it can actually freeze.
+        val remoteFreeze = stringSetPreferencesKey("remote_freeze")
     }
 
     val settings: Flow<FocusSettings> = dataStore.data.map { it.readSettings() }
 
-    val blockedPackages: Flow<Set<String>> =
+    /** The apps you picked on this phone, and only those. */
+    val ownBlockedPackages: Flow<Set<String>> =
         dataStore.data.map { it[Keys.blockedPackages] ?: emptySet() }
+
+    /** What the PC is holding, in its own process names. */
+    val remoteFreeze: Flow<Set<String>> =
+        dataStore.data.map { it[Keys.remoteFreeze] ?: emptySet() }
+
+    /**
+     * Everything to block during a focus phase: yours and the PC's.
+     *
+     * The blocker reads this one rather than [ownBlockedPackages], so a
+     * session started on the laptop holds the same things here without
+     * anyone picking them twice. The picker screen reads the other, so the
+     * PC's list cannot end up saved as your own and outlive the session.
+     */
+    val blockedPackages: Flow<Set<String>> =
+        dataStore.data.map {
+            blockedFor(
+                own = it[Keys.blockedPackages] ?: emptySet(),
+                remoteFreeze = it[Keys.remoteFreeze] ?: emptySet(),
+            )
+        }
 
     val activeSession: Flow<ActiveSession?> = dataStore.data.map { it.readSession() }
 
@@ -119,8 +150,17 @@ class FocusStore(context: Context) {
 
     suspend fun dayNow(): Day = dayFromJson(dataStore.data.first()[Keys.dayJson])
 
-    suspend fun blockedPackagesNow(): Set<String> =
-        dataStore.data.first()[Keys.blockedPackages] ?: emptySet()
+    suspend fun blockedPackagesNow(): Set<String> {
+        val prefs = dataStore.data.first()
+        return blockedFor(
+            own = prefs[Keys.blockedPackages] ?: emptySet(),
+            remoteFreeze = prefs[Keys.remoteFreeze] ?: emptySet(),
+        )
+    }
+
+    /** What the PC is holding, to hand straight back when offering a session. */
+    suspend fun remoteFreezeNow(): Set<String> =
+        dataStore.data.first()[Keys.remoteFreeze] ?: emptySet()
 
     suspend fun updateSettings(transform: (FocusSettings) -> FocusSettings) {
         dataStore.edit { prefs ->
@@ -181,9 +221,17 @@ class FocusStore(context: Context) {
      * is a fact worth keeping: not writing it would leave yesterday's list
      * on screen after it was cleared on the other machine.
      */
-    suspend fun rememberRemote(day: Day, progress: ReportedProgress?) {
+    suspend fun rememberRemote(
+        day: Day,
+        progress: ReportedProgress?,
+        freeze: Collection<String> = emptyList(),
+    ) {
         dataStore.edit { prefs ->
             prefs[Keys.dayJson] = dayToJson(day)
+            // Written even when empty, which is the case that matters: a PC
+            // holding nothing has to clear this, or the phone keeps holding
+            // whatever the last session held.
+            prefs[Keys.remoteFreeze] = freeze.filter { it.isNotBlank() }.toSet()
             if (progress == null) {
                 prefs.remove(Keys.progressJson)
             } else {
@@ -202,6 +250,17 @@ class FocusStore(context: Context) {
 
     suspend fun forgetSharedSession() {
         dataStore.edit { it.remove(Keys.sharedStart) }
+    }
+
+    /**
+     * Drops the PC's blocklist, because the session that brought it is over.
+     *
+     * Bounded to the session on purpose. Keeping it would mean a session
+     * started here tomorrow, with the laptop shut, silently enforcing
+     * whatever the laptop was holding last week.
+     */
+    suspend fun forgetRemoteFreeze() {
+        dataStore.edit { it.remove(Keys.remoteFreeze) }
     }
 
     suspend fun setPairing(pairing: Pairing) {

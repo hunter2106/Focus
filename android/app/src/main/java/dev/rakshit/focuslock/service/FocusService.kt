@@ -145,6 +145,10 @@ class FocusService : Service() {
     private suspend fun endSession(completed: Boolean) {
         store.clearSession()
         store.forgetSharedSession()
+        // The PC's blocklist goes with the session that brought it. Keeping
+        // it would have a session started here tomorrow, with the laptop
+        // shut, enforcing whatever the laptop held last week.
+        store.forgetRemoteFreeze()
         cancelBoundaryAlarm()
         if (completed) {
             notificationManager().notify(ID_COMPLETE, completionNotification())

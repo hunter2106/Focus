@@ -228,7 +228,11 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
             // the day, and overwriting what we knew with nothing would make
             // the bars vanish every time wifi hiccuped.
             (reached?.result as? ApiResult.Ok)?.session?.let { session ->
-                store.rememberRemote(session.day, session.progress)
+                // The freeze list travels with the day. Without it the two
+                // devices enforce two different lists, which is the thing
+                // this project is against: block Slack on the laptop, pick
+                // up the phone, and Slack opens.
+                store.rememberRemote(session.day, session.progress, session.blocking)
                 // Seeing the PC running the same session this phone is in is
                 // what makes it a shared one. Without recording that, the
                 // phone cannot later tell "the PC ended it" from "the PC
@@ -309,6 +313,7 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             store.clearSession()
             store.forgetSharedSession()
+            store.forgetRemoteFreeze()
             say("Your PC ended the session, so this phone did too.")
             refresh(andAct = false)
         }
@@ -349,7 +354,12 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
                 say("There is no session on this phone to offer.")
                 return@launch
             }
-            val blocked = store.blockedPackagesNow()
+            // The PC's own names, handed straight back. Sending this
+            // phone's package names instead was quietly useless: the
+            // desktop freezer matches process names, and nothing on Linux
+            // is called com.discord, so a phone started session held
+            // nothing at all on the laptop.
+            val blocked = store.remoteFreezeNow()
             // The day travels with the session. The PC cannot read the task
             // list out of your home as root, so a pushed session used to
             // arrive with none and both devices then drew bars saying no

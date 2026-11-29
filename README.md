@@ -421,6 +421,40 @@ read is a figure you will not look at. The thin bar at the top is how far
 through the whole plan you are, breaks included; the day's total is the only
 figure here that does not reset when a session ends.
 
+#### One blocklist, named twice
+
+A desktop blocks processes and a phone blocks packages, and the two have
+nothing in common as strings: Linux sees `discord`, Android sees
+`com.discord`. Without a translation between them the two devices enforce
+two different lists, which is the thing this project is against. You block
+Slack on the laptop, pick up the phone, and Slack opens.
+
+So the freeze list travels with the session, in the PC's names, and
+`core/AppMatching.kt` translates it on the phone. The phone blocks the union
+of what you picked there and what the PC is holding: a union rather than a
+replacement, because a phone has distractions a laptop does not, and
+adopting a session should add to your list rather than throw it away. Rows
+the PC is holding show as held and cannot be switched off there, since the
+session says they are blocked and the next read would turn them back on.
+
+The map is small and deliberately not clever. Guessing from the name would
+be worse than useless: a wrong guess either fails to block something you
+asked for, or blocks something you did not, and `telegram-desktop` and
+`org.telegram.messenger` share no substring. What is handled is the four
+spellings that actually turn up in a freeze list, which are `discord`,
+`Discord`, `discord-desktop`, and the reverse domain name a flatpak or snap
+uses. A program with no phone app is dropped rather than guessed at, and
+the screen says which ones those were.
+
+The list is dropped when the session ends. Keeping it would have a session
+started on the phone tomorrow, with the laptop shut, enforcing whatever the
+laptop held last week.
+
+A phone offering a session now sends the PC's own names back rather than its
+package names. That was quietly useless before: the desktop freezer matches
+process names, nothing on Linux is called `com.discord`, so a session
+started from the phone held nothing at all on the laptop.
+
 #### The plan as blocks
 
 One bar creeping across a window says almost nothing about a two hour
@@ -848,7 +882,7 @@ clone builds without touching any shell profile:
 
 ```
 cd android
-./gw :app:testDebugUnitTest     # 231 unit tests
+./gw :app:testDebugUnitTest     # 251 unit tests
 ./gw :app:assembleDebug         # app/build/outputs/apk/debug/app-debug.apk
 ./gw :app:lintDebug
 ```
@@ -875,7 +909,7 @@ Two things worth remembering about this combination:
 ### The phone
 
 `core/` is pure Kotlin with no Android imports, so it is tested on the JVM with
-no device and no emulator. 231 tests cover the plan shape, phase boundaries,
+no device and no emulator. 251 tests cover the plan shape, phase boundaries,
 clock tampering, settings clamping, the lockout case, time formatting, what the
 block screen should do before anything has loaded, how the timer screen sizes
 itself, and the day's task split.

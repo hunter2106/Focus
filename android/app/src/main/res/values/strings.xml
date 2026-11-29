@@ -70,6 +70,9 @@
     <string name="notification_phase_of">Phase %1$d of %2$d</string>
     <string name="notification_complete_title">Session complete</string>
     <string name="notification_complete_text">The whole plan is done. Blocked apps are open again.</string>
+    <string name="warning_turn_it_on">Turn on the blocker</string>
+    <string name="apps_from_pc">%1$d of these are held because your PC is holding them. One session, one list.</string>
+    <string name="apps_held_by_pc">Held by your PC</string>
     <string name="notification_not_ended_title">Ended here, but not on your PC</string>
     <string name="notification_not_ended_text">Your PC could not be reached, so its session is still running and this phone will rejoin it. Stop it on the PC with sudo focusctl stop, or try again once they are on the same wifi.</string>
 

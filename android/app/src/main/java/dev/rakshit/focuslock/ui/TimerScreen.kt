@@ -113,7 +113,15 @@ fun TimerScreen() {
         }
 
         if (!readiness.canStart) {
-            WarningCard(stringResource(R.string.warning_setup_incomplete))
+            // With a button on it. The blocker being off is the one thing
+            // that makes this app do nothing at all, and the old card said
+            // so and then left you to find the right page of Settings
+            // yourself. One tap now.
+            WarningCard(
+                message = stringResource(R.string.warning_setup_incomplete),
+                actionLabel = stringResource(R.string.warning_turn_it_on),
+                onAction = { context.startActivity(Permissions.accessibilitySettingsIntent()) },
+            )
         } else if (blocked.isEmpty()) {
             WarningCard(stringResource(R.string.warning_no_apps_blocked))
         }
@@ -267,7 +275,11 @@ private fun PhaseRing(
 }
 
 @Composable
-private fun WarningCard(message: String) {
+private fun WarningCard(
+    message: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
@@ -275,12 +287,21 @@ private fun WarningCard(message: String) {
             contentColor = MaterialTheme.colorScheme.onErrorContainer,
         ),
     ) {
-        Text(
-            text = message,
+        Column(
             modifier = Modifier.padding(16.dp),
-            style = MaterialTheme.typography.bodyMedium,
-            textAlign = TextAlign.Start,
-        )
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Start,
+            )
+            if (actionLabel != null && onAction != null) {
+                Button(onClick = onAction, modifier = Modifier.fillMaxWidth()) {
+                    Text(actionLabel)
+                }
+            }
+        }
     }
 }
 
