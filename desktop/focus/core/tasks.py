@@ -385,24 +385,101 @@ class Chosen:
     wrong number that makes a tracker worth ignoring.
     """
 
+    #: The task's name, or empty for a deliberate "not a task" session.
+    #:
+    #: Empty is a real answer here, and that is the whole reason this type
+    #: is not just a string. There are three states, not two: nothing
+    #: chosen, chosen to be nothing, and a task. A session may not start in
+    #: the first, because starting with no task is how a day of focus turns
+    #: into a day of sitting at a timer. The second is a choice and is
+    #: allowed, which is why it has to be storable.
     name: str
     set_wall_ms: int
+
+    @property
+    def is_none(self) -> bool:
+        """Whether this is a deliberate choice of no task."""
+        return not self.name
 
     def to_dict(self) -> dict:
         return {"name": self.name, "set_wall_ms": int(self.set_wall_ms)}
 
     @staticmethod
     def from_dict(raw: Any) -> "Chosen | None":
-        """Never raises. Anything unreadable is no choice at all."""
+        """
+        Never raises. Anything unreadable is no choice at all.
+
+        An empty name is readable and means no task, deliberately. The file
+        existing at all is what separates that from having chosen nothing,
+        so the timestamp has to parse: a mapping with no usable time is
+        garbage rather than a decision.
+        """
         if not isinstance(raw, Mapping):
             return None
-        name = str(raw.get("name") or "").strip()
-        if not name:
-            return None
         try:
-            return Chosen(name=name, set_wall_ms=int(raw.get("set_wall_ms")))
+            set_wall_ms = int(raw.get("set_wall_ms"))
         except (TypeError, ValueError):
             return None
+        if set_wall_ms < 0:
+            return None
+        return Chosen(name=str(raw.get("name") or "").strip(), set_wall_ms=set_wall_ms)
+
+    @staticmethod
+    def none_at(now_wall_ms: int) -> "Chosen":
+        """A deliberate choice of no task, made now."""
+        return Chosen(name="", set_wall_ms=int(now_wall_ms))
+
+
+#: What a stored choice amounts to right now, as named states.
+#:
+#: Three rather than two, because "I have not said" and "I have said none"
+#: lead to opposite behaviour: the first refuses to start a session, the
+#: second starts one that claims no time.
+CHOICE_NOTHING = "nothing"
+CHOICE_NONE = "none"
+CHOICE_TASK = "task"
+
+
+def choice_state(
+    day: Day, chosen: Chosen | None, day_start_wall_ms: int
+) -> str:
+    """
+    Which of the three states the stored choice is in.
+
+    A choice naming a task that has since left the config reads as nothing
+    chosen rather than as a task. That is deliberate: the safe failure is
+    being asked to choose again, and the unsafe one is crediting hours to a
+    task the day no longer contains.
+
+    Yesterday's choice expires, "none" included. A standing choice should
+    survive a break and a walk to the kitchen, but not a night's sleep: the
+    point of requiring one is that you decide what today is for.
+    """
+    if chosen is None or chosen.set_wall_ms < day_start_wall_ms:
+        return CHOICE_NOTHING
+    if chosen.is_none:
+        return CHOICE_NONE
+    return CHOICE_TASK if day.task_named(chosen.name) is not None else CHOICE_NOTHING
+
+
+def may_start(day: Day, choice: str) -> bool:
+    """
+    Whether a session may begin, given what has been chosen.
+
+    A day with no tasks in it may always start. There is nothing to choose,
+    so refusing would leave the app unusable for anyone who has not written
+    a config yet, and the bars already say the list is empty.
+    """
+    if not day.tasks:
+        return True
+    return choice != CHOICE_NOTHING
+
+
+def why_not_start(day: Day, choice: str) -> str:
+    """The reason, in words, or empty when it may start."""
+    if may_start(day, choice):
+        return ""
+    return "Pick a task first, or choose None for a session that claims no time."
 
 
 def chosen_task(

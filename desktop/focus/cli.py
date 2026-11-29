@@ -23,7 +23,18 @@ from .core.holding import DEFAULT_HOLDER, is_system_holder
 from .core.plan import FocusSettings, Session, SessionStart
 from .core.state import StoredState
 from .core.target import plan_for_target, preset_label
-from .core.tasks import Chosen, Day, chosen_task, day_from_config, weights_for
+from .core.tasks import (
+    CHOICE_NONE,
+    CHOICE_NOTHING,
+    Chosen,
+    Day,
+    choice_state,
+    chosen_task,
+    day_from_config,
+    may_start,
+    weights_for,
+    why_not_start,
+)
 from .daemon import now_boot_ms, now_wall_ms
 from .store import SessionStore, TokenStore
 from .tracking import ChoiceStore, day_start_wall_ms
@@ -202,11 +213,24 @@ def cmd_start(args) -> int:
                 file=sys.stderr,
             )
             return 1
+    day = _read_day(args)
+    choice = choice_state(
+        day, ChoiceStore(args.choice).load(), day_start_wall_ms(now_wall_ms())
+    )
+    if not may_start(day, choice):
+        # The same gate the window has, for the same reason. A session with
+        # no task attached counts hours against nothing, so the bars that
+        # are supposed to say whether the day went where you meant it to
+        # stay empty and this becomes a clock.
+        print(why_not_start(day, choice), file=sys.stderr)
+        print("  focusctl on 1        the first task in your list", file=sys.stderr)
+        print("  focusctl on none     a session that claims no time", file=sys.stderr)
+        return 1
+
     if not _need_root("Starting a session"):
         return 1
 
     allowlist = _read_allowlist(args)
-    day = _read_day(args)
     settings = _settings_from(args)
     state = StoredState(
         session=Session(settings, SessionStart(wall_ms=now_wall_ms(), boot_ms=now_boot_ms())),
@@ -248,9 +272,18 @@ def cmd_on(args) -> int:
 
     reference = (getattr(args, "task", None) or "").strip()
 
-    if reference.lower() in ("none", "off", "clear"):
+    if reference.lower() in ("none", "off"):
+        # Stored, not cleared. Clearing would put this back to "nothing
+        # chosen", which refuses to start a session; choosing none is a
+        # decision and has to survive being made.
+        store.save(Chosen.none_at(now_wall_ms()))
+        print("none. Time will be counted but claimed by no task.")
+        return 0
+
+    if reference.lower() in ("clear", "reset"):
         store.clear()
-        print("cleared. Time will be counted but claimed by no task.")
+        print("cleared. Nothing is chosen, so a session will not start "
+              "until something is.")
         return 0
 
     if reference:
@@ -265,13 +298,24 @@ def cmd_on(args) -> int:
         print(f"  meant for  {format_span(day.allocation_for(found.name))} today")
         return 0
 
-    current = chosen_task(day, store.load(), day_start_wall_ms(now_wall_ms()))
+    stored = store.load()
+    day_start = day_start_wall_ms(now_wall_ms())
+    current = chosen_task(day, stored, day_start)
+    state = choice_state(day, stored, day_start)
     for index, task in enumerate(day.tasks, start=1):
         mark = "->" if current is not None and task.name == current.name else "  "
         print(f"{mark} {index}. {task.name}")
-    if current is None:
+    # Three outcomes, printed as three, because a session may start in two of
+    # them and not in the third. Printing "nothing selected" for both of the
+    # last two is what made choosing none look like a failure to choose.
+    if state == CHOICE_NONE:
         print()
-        print("Nothing selected. Pick one with: focusctl on 1")
+        print("-> none. Time is counted but claimed by no task.")
+    elif state == CHOICE_NOTHING:
+        print()
+        print("Nothing selected, so a session will not start. Pick one with:")
+        print("  focusctl on 1        the first task in your list")
+        print("  focusctl on none     a session that claims no time")
     return 0
 
 

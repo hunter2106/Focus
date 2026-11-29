@@ -11,18 +11,25 @@ import unittest
 
 from focus.core.plan import MINUTE_MS
 from focus.core.tasks import (
+    CHOICE_NONE,
+    CHOICE_NOTHING,
+    CHOICE_TASK,
     DAILY_RANGE,
     DEFAULT_DAILY_MINUTES,
     MAX_TASKS,
+    Chosen,
     Day,
     Progress,
     Task,
     allocations_ms,
     behind,
+    choice_state,
     clamp_daily_minutes,
     day_from_config,
     day_progress,
+    may_start,
     progress_for,
+    why_not_start,
     weights_for,
 )
 
@@ -554,3 +561,104 @@ class TheFixtureBothLanguagesAreTestedOn(unittest.TestCase):
     def test_the_minute_it_states_is_the_one_in_use(self):
         _, data = self._fixture()
         self.assertEqual(data["minute_ms"], MINUTE_MS)
+
+
+class ChoosingWhatTheDayIsFor(unittest.TestCase):
+    """
+    The three states a stored choice can be in, and the gate they feed.
+
+    Three rather than two is the whole point. "I have not said" and "I said
+    none" are opposite answers to whether a session may start, and they used
+    to be the same thing on disk: the file's absence. A session that starts
+    with no task counts hours against nothing, so the bars meant to tell you
+    whether the day went where you intended stay empty and the app quietly
+    becomes a clock.
+    """
+
+    DAY_START = 1_700_000_000_000
+    LATER = DAY_START + 3_600_000
+
+    def _day(self, *names):
+        return Day(tasks=tuple(Task(name=name) for name in names))
+
+    def test_no_choice_at_all_is_nothing(self):
+        self.assertEqual(
+            choice_state(self._day("DSA"), None, self.DAY_START), CHOICE_NOTHING
+        )
+
+    def test_a_named_task_in_the_day_is_a_task(self):
+        chosen = Chosen(name="DSA", set_wall_ms=self.LATER)
+        self.assertEqual(
+            choice_state(self._day("DSA"), chosen, self.DAY_START), CHOICE_TASK
+        )
+
+    def test_an_empty_name_is_a_deliberate_none(self):
+        chosen = Chosen.none_at(self.LATER)
+        self.assertTrue(chosen.is_none)
+        self.assertEqual(
+            choice_state(self._day("DSA"), chosen, self.DAY_START), CHOICE_NONE
+        )
+
+    def test_a_task_that_has_left_the_config_is_nothing(self):
+        # The safe failure is being asked to choose again. The unsafe one is
+        # crediting hours to a task the day no longer contains.
+        chosen = Chosen(name="gone", set_wall_ms=self.LATER)
+        self.assertEqual(
+            choice_state(self._day("DSA"), chosen, self.DAY_START), CHOICE_NOTHING
+        )
+
+    def test_yesterdays_choice_has_expired(self):
+        chosen = Chosen(name="DSA", set_wall_ms=self.DAY_START - 1)
+        self.assertEqual(
+            choice_state(self._day("DSA"), chosen, self.DAY_START), CHOICE_NOTHING
+        )
+
+    def test_yesterdays_none_has_expired_too(self):
+        # A standing choice should survive a break and a walk to the kitchen,
+        # but not a night's sleep: the point of requiring one is that you
+        # decide what today is for.
+        chosen = Chosen.none_at(self.DAY_START - 1)
+        self.assertEqual(
+            choice_state(self._day("DSA"), chosen, self.DAY_START), CHOICE_NOTHING
+        )
+
+    def test_a_choice_made_exactly_at_midnight_still_counts(self):
+        chosen = Chosen(name="DSA", set_wall_ms=self.DAY_START)
+        self.assertEqual(
+            choice_state(self._day("DSA"), chosen, self.DAY_START), CHOICE_TASK
+        )
+
+
+class WhetherASessionMayStart(unittest.TestCase):
+    DAY_START = 1_700_000_000_000
+
+    def _day(self, *names):
+        return Day(tasks=tuple(Task(name=name) for name in names))
+
+    def test_nothing_chosen_refuses(self):
+        day = self._day("DSA")
+        self.assertFalse(may_start(day, CHOICE_NOTHING))
+        self.assertIn("Pick a task", why_not_start(day, CHOICE_NOTHING))
+
+    def test_a_task_allows_it(self):
+        day = self._day("DSA")
+        self.assertTrue(may_start(day, CHOICE_TASK))
+        self.assertEqual(why_not_start(day, CHOICE_TASK), "")
+
+    def test_a_deliberate_none_allows_it(self):
+        day = self._day("DSA")
+        self.assertTrue(may_start(day, CHOICE_NONE))
+        self.assertEqual(why_not_start(day, CHOICE_NONE), "")
+
+    def test_a_day_with_no_tasks_may_always_start(self):
+        # Nothing to choose, so refusing would leave the app unusable for
+        # anyone who has not written a config yet.
+        self.assertTrue(may_start(Day(), CHOICE_NOTHING))
+        self.assertEqual(why_not_start(Day(), CHOICE_NOTHING), "")
+
+    def test_the_reason_names_both_ways_out(self):
+        # Telling someone a session is refused without saying that None is
+        # an option would make None undiscoverable.
+        reason = why_not_start(self._day("DSA"), CHOICE_NOTHING)
+        self.assertIn("task", reason)
+        self.assertIn("None", reason)

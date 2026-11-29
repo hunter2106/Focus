@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .activity import Live, format_worked
-from .tasks import Day, behind, progress_for
+from .tasks import Day, behind, may_start, progress_for, why_not_start
 from .format import format_clock, format_span, format_time_of_day
 from .plan import PhaseKind, Session
 
@@ -65,6 +65,13 @@ class OverlayState:
     #: long and a time answers when, and the second is the one you compare
     #: against everything else in your day without doing arithmetic.
     finish_at: str = ""
+
+    #: How far through the whole plan you are, breaks included.
+    #:
+    #: Separate from `progress`, which is this block only. The top bar draws
+    #: this and the block strip draws the other, because two bars showing the
+    #: same number is one bar's worth of information taking two bars of room.
+    session_fraction: float = 0.0
 
     #: What is being held right now, in words, or "nothing".
     holding: str = "nothing"
@@ -125,6 +132,9 @@ def overlay_state(
         accent=accent,
         progress=snapshot.fraction_done,
         blocking=blocking if snapshot.kind.is_focus else (),
+        session_fraction=(
+            min(1.0, max(0.0, done_ms / plan.total_ms)) if plan.total_ms > 0 else 0.0
+        ),
         session_remaining_ms=session_remaining_ms,
         finish_at=format_time_of_day(now_wall_ms + session_remaining_ms),
         holding=", ".join(blocking) if (blocking and snapshot.kind.is_focus) else "nothing",
@@ -370,6 +380,132 @@ def bars_for(day: Day, live: Live) -> BarBoard:
     return BarBoard(day=day_row, tasks=tuple(bars), note=note, desk=desk_row(live))
 
 
+# What one block of the plan is doing, as named states so the palette stays
+# in the window files with the rest of the CSS.
+SEGMENT_DONE = "done"
+SEGMENT_CURRENT = "current"
+SEGMENT_TODO = "todo"
+
+
+@dataclass(frozen=True)
+class Segment:
+    """
+    One phase of the plan, as something to draw a box for.
+
+    This exists because a single bar creeping from one edge of a window to
+    the other says almost nothing about a two hour session. Four blocks with
+    three breaks between them is what the plan actually is, and seeing the
+    third box fill while two sit finished behind it is the difference
+    between a timer you endure and a thing you are getting through.
+    """
+
+    kind: PhaseKind
+    state: str
+    #: How much of this block is done, 0 for a future one and 1 for a past one.
+    fraction: float
+    duration_ms: int
+    #: The phase's position in the plan, from zero, matching FocusPlan.phases.
+    index: int
+
+    @property
+    def is_focus(self) -> bool:
+        return self.kind.is_focus
+
+
+@dataclass(frozen=True)
+class SegmentBoard:
+    """The plan as boxes, plus the count that makes it feel like progress."""
+
+    segments: tuple[Segment, ...] = ()
+
+    #: Focus blocks finished, and how many there are. Breaks are not counted:
+    #: nobody is proud of having had a break, and a figure that goes up for
+    #: resting would cheapen the one that goes up for working.
+    blocks_done: int = 0
+    blocks_total: int = 0
+
+    #: Which focus block is running, from one, or zero during a break.
+    block_now: int = 0
+
+    @property
+    def any(self) -> bool:
+        return bool(self.segments)
+
+    @property
+    def caption(self) -> str:
+        """
+        One line of credit, phrased for the state it is in.
+
+        Four phrasings because they are four different moments, and one
+        generic sentence would be wrong in three of them. The finished case
+        is the point of the whole strip: it is the only line in this app that
+        exists purely to feel good.
+        """
+        if not self.segments:
+            return ""
+        if self.blocks_done >= self.blocks_total:
+            return f"All {self.blocks_total} blocks done"
+        if self.block_now:
+            return f"Block {self.block_now} of {self.blocks_total} \u00b7 {self.blocks_done} done"
+        if self.blocks_done:
+            return f"{self.blocks_done} of {self.blocks_total} done \u00b7 on a break"
+        return f"{self.blocks_total} blocks to go"
+
+
+def segments_for(
+    session: Session | None, now_wall_ms: int, now_boot_ms: int
+) -> SegmentBoard:
+    """
+    The plan as a row of boxes at this instant.
+
+    An empty board when nothing is running, rather than a row of empty
+    boxes. Before a session starts the plan is still being chosen, so
+    drawing one would be showing you a shape that is about to change.
+
+    A finished but uncleared session reports every block done, which is the
+    honest reading: the work happened, the daemon simply has not tidied up.
+    """
+    if session is None:
+        return SegmentBoard()
+
+    plan = session.settings.build_plan()
+    focus_total = sum(1 for phase in plan.phases if phase.kind.is_focus)
+    snapshot = session.snapshot(now_wall_ms, now_boot_ms)
+
+    if snapshot is None:
+        return SegmentBoard(
+            segments=tuple(
+                Segment(phase.kind, SEGMENT_DONE, 1.0, phase.duration_ms, index)
+                for index, phase in enumerate(plan.phases)
+            ),
+            blocks_done=focus_total,
+            blocks_total=focus_total,
+        )
+
+    segments = []
+    blocks_done = 0
+    block_now = 0
+    for index, phase in enumerate(plan.phases):
+        if index < snapshot.index:
+            state, fraction = SEGMENT_DONE, 1.0
+            if phase.kind.is_focus:
+                blocks_done += 1
+        elif index == snapshot.index:
+            state, fraction = SEGMENT_CURRENT, snapshot.fraction_done
+            if phase.kind.is_focus:
+                block_now = blocks_done + 1
+        else:
+            state, fraction = SEGMENT_TODO, 0.0
+        segments.append(Segment(phase.kind, state, fraction, phase.duration_ms, index))
+
+    return SegmentBoard(
+        segments=tuple(segments),
+        blocks_done=blocks_done,
+        blocks_total=focus_total,
+        block_now=block_now,
+    )
+
+
 @dataclass(frozen=True)
 class Controls:
     """
@@ -387,26 +523,46 @@ class Controls:
     start_tooltip: str
     stop_tooltip: str
 
+    #: Why start is refused, in words, or empty. Shown in the window rather
+    #: than only as a tooltip: a greyed button with no reason beside it is
+    #: the app refusing to say what it wants.
+    blocked_reason: str = ""
+
 
 def controls_for(session: Session | None, now_wall_ms: int, now_boot_ms: int,
-                 hovered: bool) -> Controls:
+                 hovered: bool, day: Day | None = None,
+                 choice: str = "") -> Controls:
     """
-    Start is offered only when nothing is running, stop only when something
-    is, and both need root, which is the point rather than an inconvenience.
+    Start is offered only when nothing is running and a task has been
+    chosen; stop only when something is. Both need root, which is the point
+    rather than an inconvenience.
+
+    The task requirement is not a formality. A session with no task attached
+    counts hours against nothing, so the bars that are supposed to tell you
+    whether the day went where you meant it to stay empty, and the app
+    quietly becomes a clock. Choosing None is still allowed, and is a
+    different act from not choosing: you said it.
 
     There is no pause. A pause reachable without a password is a way to end a
     focus phase without one, and ending a focus phase without one is the
     single thing this project exists to prevent.
     """
     running = session is not None and session.snapshot(now_wall_ms, now_boot_ms) is not None
+    allowed = may_start(day, choice) if day is not None else True
+    reason = why_not_start(day, choice) if day is not None else ""
+    if running:
+        start_tooltip = "A session is already running"
+    elif not allowed:
+        start_tooltip = reason
+    else:
+        start_tooltip = "Start a focus session (asks for your password)"
     return Controls(
         shown=hovered,
-        can_start=not running,
+        can_start=not running and allowed,
         can_stop=running,
-        start_tooltip=(
-            "A session is already running" if running else "Start a focus session (asks for your password)"
-        ),
+        start_tooltip=start_tooltip,
         stop_tooltip=(
             "End this session early (asks for your password)" if running else "Nothing to stop"
         ),
+        blocked_reason="" if running or allowed else reason,
     )

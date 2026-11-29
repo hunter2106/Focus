@@ -91,7 +91,9 @@ class DraggingTheOverlay(unittest.TestCase):
 
     def test_releasing_ends_the_drag_and_saves_where_it_was_left(self):
         saved = []
-        self.overlay_module._save_position = lambda x, y: saved.append((x, y))
+        self.overlay_module._save_layout = (
+            lambda x, y, collapsed: saved.append((x, y))
+        )
         self.window._on_press(None, press(1, 550, 430))
         self.window._on_motion(None, press(1, 800, 700))
         self.assertTrue(self.window._on_release(None, press(1, 800, 700)))
@@ -106,12 +108,37 @@ class DraggingTheOverlay(unittest.TestCase):
         self.assertFalse(self.window._on_release(None, press(3, 550, 430)))
         self.assertIsNotNone(self.window._drag)
 
-    def test_a_right_click_closes_rather_than_dragging(self):
+    def test_a_right_click_does_nothing_at_all(self):
+        """
+        Closing used to be a right click, and is now the cross in the
+        controls row.
+
+        Two reasons it had to go. It was undiscoverable, so the only way out
+        of an always on top window was one you had to be told about; and it
+        was destructive on a stray click, because a right click anywhere on
+        the card took the window away with no confirmation.
+        """
         closed = []
         self.window._on_close = lambda *_: closed.append(True)
-        self.assertTrue(self.window._on_press(None, press(3, 550, 430)))
-        self.assertEqual(closed, [True])
+        for button in (2, 3):
+            with self.subTest(button=button):
+                self.assertFalse(self.window._on_press(None, press(button, 550, 430)))
+        self.assertEqual(closed, [])
         self.assertIsNone(self.window._drag)
+
+    def test_the_close_button_is_what_closes_it(self):
+        # Gtk.main_quit rather than the method, because the handler was
+        # connected when the window was built and reassigning the attribute
+        # afterwards would leave the real one wired up: the test would pass
+        # against a button connected to nothing.
+        quits = []
+        real = self.overlay_module.Gtk.main_quit
+        self.overlay_module.Gtk.main_quit = lambda: quits.append(True)
+        self.addCleanup(
+            lambda: setattr(self.overlay_module.Gtk, "main_quit", real)
+        )
+        self.window.close_button.clicked()
+        self.assertEqual(quits, [True])
 
     def test_an_unknown_button_is_left_to_gtk(self):
         self.assertFalse(self.window._on_press(None, press(8, 550, 430)))
@@ -191,9 +218,9 @@ class HoverControls(unittest.TestCase):
         self.window._on_leave(None, self._leave(Gdk.NotifyType.INFERIOR))
         self.assertTrue(self.window._hovered)
 
-    def test_it_offers_start_stop_and_settings(self):
+    def test_it_offers_start_stop_and_close(self):
         labels = [child.get_label() for child in self.window.controls.get_children()]
-        self.assertEqual(labels, ["▶", "■", "⚙"])
+        self.assertEqual(labels, ["▶", "■", "✕"])
 
     def test_with_no_session_start_is_the_one_that_works(self):
         self.window.apply_controls()
@@ -505,9 +532,9 @@ class TheOneWindow(unittest.TestCase):
 
     # -- the shrunk view ------------------------------------------------
 
-    def test_shrunk_it_has_play_stop_and_the_cog(self):
+    def test_shrunk_it_has_play_stop_and_close(self):
         labels = [child.get_label() for child in self.window.controls.get_children()]
-        self.assertEqual(labels, ["▶", "■", "⚙"])
+        self.assertEqual(labels, ["▶", "■", "✕"])
 
     def test_shrunk_it_has_the_phase_bar_and_the_day_strip(self):
         self.assertIsNotNone(self.window.bar)
@@ -530,11 +557,27 @@ class TheOneWindow(unittest.TestCase):
 
     # -- expanding ------------------------------------------------------
 
-    def test_the_cog_expands_and_shrinks_the_same_window(self):
+    def test_the_settings_start_open_and_fold_away(self):
+        """
+        Open by default, which is the reverse of what it was.
+
+        The task picker lives in that panel and a session may not start
+        without a task, so a panel you have to find first made choosing feel
+        optional. It folds, and the fold is remembered, but it begins open.
+        """
+        self.assertFalse(self.window._collapsed)
         self.window._on_settings(None)
-        self.assertTrue(self.window.settings.get_visible())
-        self.window._on_settings(None)
+        self.assertTrue(self.window._collapsed)
         self.assertFalse(self.window.settings.get_visible())
+        self.window._on_settings(None)
+        self.assertFalse(self.window._collapsed)
+        self.assertTrue(self.window.settings.get_visible())
+
+    def test_the_fold_label_says_which_way_it_goes(self):
+        self.assertIn("Settings", self.window.settings_toggle.get_label())
+        opened = self.window.settings_toggle.get_label()
+        self.window._on_settings(None)
+        self.assertNotEqual(self.window.settings_toggle.get_label(), opened)
 
     def test_expanding_opens_no_second_window(self):
         """
@@ -807,7 +850,9 @@ class TheSettingsPanel(unittest.TestCase):
         self.addCleanup(self.window.destroy)
 
     def _open(self):
-        self.window._on_settings(None)
+        # Already open on construction; this re-reads the config as well,
+        # which the tests that rewrite it afterwards rely on.
+        self.window.set_collapsed(False)
 
     # -- the bug ---------------------------------------------------------
 
@@ -818,12 +863,12 @@ class TheSettingsPanel(unittest.TestCase):
         self.assertTrue(any(shown), "the panel opened with every child hidden")
         self.assertGreater(sum(shown), 3, f"only {sum(shown)} children shown")
 
-    def test_closing_it_hides_it_again(self):
+    def test_folding_it_hides_it_again(self):
         self._open()
         self.window._on_settings(None)
         self.assertFalse(self.window.settings.get_visible())
 
-    def test_a_closed_panel_stays_closed_when_the_window_shows_itself(self):
+    def test_a_folded_panel_stays_folded_when_the_window_shows_itself(self):
         """
         apply() calls show_all on the window when a session starts, so the
         panel has to go back to refusing show_all when it closes. Without
@@ -834,7 +879,7 @@ class TheSettingsPanel(unittest.TestCase):
         self.window.show_all()
         self.assertFalse(self.window.settings.get_visible())
 
-    def test_it_can_be_opened_twice(self):
+    def test_it_can_be_unfolded_twice(self):
         self._open()
         self.window._on_settings(None)
         self._open()
@@ -843,10 +888,38 @@ class TheSettingsPanel(unittest.TestCase):
 
     # -- picking a task --------------------------------------------------
 
-    def test_it_offers_one_button_per_task_and_none(self):
+    def test_it_offers_one_row_per_task_and_none(self):
+        """
+        Named rows rather than numbered buttons.
+
+        "On 1 2 3 None" fitted and could not be read: it said nothing about
+        what you were choosing between, and the names lived only in the
+        tooltips. A session will not start until one of these is picked, so
+        the one control that has to be understood cannot be a puzzle.
+        """
         self._open()
-        labels = [c.get_label() for c in self.window.task_row.get_children()]
-        self.assertEqual(labels, ["On", "1", "2", "3", "None"])
+        children = self.window.task_row.get_children()
+        # A caption, three tasks and None.
+        self.assertEqual(len(children), 5)
+        self.assertEqual(children[0].get_text(), "Working on")
+
+    def test_each_row_carries_the_name_and_what_it_is_worth(self):
+        self._open()
+        rows = self.window.task_row.get_children()[1:4]
+        names, figures = [], []
+        for row in rows:
+            labels = row.get_child().get_children()
+            names.append(labels[1].get_text())
+            figures.append(labels[2].get_text())
+        self.assertEqual(names, ["first task", "second task", "third task"])
+        # 3:2:1 over six hours, which is the whole point of the ordering.
+        self.assertEqual(figures, ["3 h", "2 h", "1 h"])
+
+    def test_the_none_row_says_what_it_does(self):
+        self._open()
+        labels = self.window.none_button.get_child().get_children()
+        self.assertEqual(labels[1].get_text(), "None")
+        self.assertEqual(labels[2].get_text(), "claims no time")
 
     def test_the_numbers_match_the_bars_and_carry_the_name(self):
         self._open()
@@ -854,9 +927,36 @@ class TheSettingsPanel(unittest.TestCase):
         self.assertEqual([b.get_tooltip_text() for b in buttons],
                          ["first task", "second task", "third task"])
 
-    def test_nothing_is_picked_to_begin_with(self):
+    def test_nothing_is_picked_to_begin_with_not_even_none(self):
+        """
+        None used to be on by default, which made "no task" look like a
+        selection and let a session start without anyone having decided
+        anything. Nothing selected now means nothing selected.
+        """
         self._open()
-        self.assertTrue(self.window.none_button.get_active())
+        self.assertFalse(self.window.none_button.get_active())
+        self.assertFalse(any(b.get_active() for b in self.window.task_buttons.values()))
+
+    def test_start_is_refused_until_something_is_picked(self):
+        self._open()
+        self.window.apply_controls()
+        self.assertFalse(self.window.start_button.get_sensitive())
+        self.assertTrue(self.window.blocked.get_visible())
+        self.assertIn("Pick a task", self.window.blocked.get_text())
+
+    def test_picking_a_task_allows_the_start(self):
+        self._open()
+        self.window.task_buttons["first task"].set_active(True)
+        self.window.apply_controls()
+        self.assertTrue(self.window.start_button.get_sensitive())
+        self.assertFalse(self.window.blocked.get_visible())
+
+    def test_choosing_none_allows_the_start_as_well(self):
+        # A deliberate choice, and a different act from not choosing.
+        self._open()
+        self.window.none_button.set_active(True)
+        self.window.apply_controls()
+        self.assertTrue(self.window.start_button.get_sensitive())
 
     def test_picking_one_writes_the_choice(self):
         self._open()
@@ -867,6 +967,7 @@ class TheSettingsPanel(unittest.TestCase):
 
     def test_picking_one_deselects_none(self):
         self._open()
+        self.window.none_button.set_active(True)
         self.window.task_buttons["second task"].set_active(True)
         self.assertFalse(self.window.none_button.get_active())
 
@@ -877,11 +978,18 @@ class TheSettingsPanel(unittest.TestCase):
         self.assertEqual(self.window.choices.load().name, "third task")
         self.assertFalse(self.window.task_buttons["first task"].get_active())
 
-    def test_none_clears_it(self):
+    def test_none_is_stored_rather_than_clearing_it(self):
+        """
+        The difference the whole gate rests on. Deleting the file would put
+        this back to "nothing chosen", which refuses to start; None is a
+        decision and has to survive being made.
+        """
         self._open()
         self.window.task_buttons["first task"].set_active(True)
         self.window.none_button.set_active(True)
-        self.assertIsNone(self.window.choices.load())
+        stored = self.window.choices.load()
+        self.assertIsNotNone(stored)
+        self.assertTrue(stored.is_none)
 
     def test_an_existing_choice_shows_as_selected_when_it_opens(self):
         from focus.core.tasks import Chosen

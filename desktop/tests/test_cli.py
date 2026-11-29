@@ -423,13 +423,31 @@ class PickingWhichTaskYouAreOn(unittest.TestCase):
         self.assertIn("-> 2. second", out)
         self.assertNotIn("-> 1.", out)
 
-    def test_clearing_it(self):
+    def test_choosing_none_is_a_choice_rather_than_a_clear(self):
+        """
+        The difference the start gate rests on.
+
+        Deleting the file would put this back to "nothing chosen", which
+        refuses to start a session. Choosing none is a decision and has to
+        survive being made, so it reads back as none rather than as nothing.
+        """
         self._run("2")
         code, out, _ = self._run("none")
+        self.assertEqual(code, 0)
+        self.assertIn("none", out)
+        _, shown, _ = self._run()
+        self.assertIn("claimed by no task", shown)
+        self.assertNotIn("Nothing selected", shown)
+
+    def test_clearing_it_goes_back_to_nothing_chosen(self):
+        self._run("2")
+        code, out, _ = self._run("clear")
         self.assertEqual(code, 0)
         self.assertIn("cleared", out)
         _, shown, _ = self._run()
         self.assertIn("Nothing selected", shown)
+        # And it says both ways out, so none stays discoverable.
+        self.assertIn("focusctl on none", shown)
 
     def test_a_bad_number_fails_and_lists_the_real_ones(self):
         code, _, err = self._run("9")
@@ -678,3 +696,76 @@ class FindingTheUsersOwnFiles(unittest.TestCase):
         with mock.patch.dict(os.environ, {"XDG_STATE_HOME": "/tmp/elsewhere"}, clear=True):
             self.assertEqual(cli.user_activity_path(),
                              pathlib.Path("/tmp/elsewhere/focus/activity.json"))
+
+
+class StartingNeedsATaskToBeChosen(unittest.TestCase):
+    """
+    focusctl start refuses before it even asks for root, when nothing has
+    been chosen.
+
+    The same gate the window has, and here for the same reason: a session
+    with no task attached counts hours against nothing, so the bars meant to
+    say whether the day went where you intended stay empty and the app
+    quietly becomes a clock.
+
+    The refusal is the thing being tested. It sits before the root check, so
+    these run as an ordinary user.
+    """
+
+    def setUp(self):
+        import tempfile
+
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.root = pathlib.Path(self.directory.name)
+        self.config = self.root / "allowlist.json"
+        self.config.write_text(json.dumps({
+            "daily_minutes": 360,
+            "tasks": [{"name": "first"}, {"name": "second"}],
+        }))
+        self.choice = self.root / "current.json"
+        self.session = self.root / "session.json"
+
+    def _run(self, *extra):
+        out, err = io.StringIO(), io.StringIO()
+        argv = [
+            "--session", str(self.session),
+            "--allowlist", str(self.config),
+            "--choice", str(self.choice),
+        ] + list(extra)
+        with redirect_stdout(out), redirect_stderr(err):
+            code = cli.main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_with_nothing_chosen_it_refuses(self):
+        code, _, err = self._run("start")
+        self.assertEqual(code, 1)
+        self.assertIn("Pick a task", err)
+
+    def test_the_refusal_names_both_ways_out(self):
+        _, _, err = self._run("start")
+        self.assertIn("focusctl on 1", err)
+        self.assertIn("focusctl on none", err)
+
+    def test_it_writes_no_session_when_it_refuses(self):
+        self._run("start")
+        self.assertFalse(self.session.exists())
+
+    def test_choosing_none_gets_past_the_gate(self):
+        # Past the gate, then stopped by the root check, which is the next
+        # thing in the way and not this test's business.
+        self._run("on", "none")
+        _, _, err = self._run("start")
+        self.assertNotIn("Pick a task", err)
+
+    def test_choosing_a_task_gets_past_the_gate(self):
+        self._run("on", "1")
+        _, _, err = self._run("start")
+        self.assertNotIn("Pick a task", err)
+
+    def test_a_config_with_no_tasks_is_not_gated(self):
+        # Nothing to choose, so refusing would leave the app unusable for
+        # anyone who has not written a config yet.
+        self.config.write_text(json.dumps({"freeze": []}))
+        _, _, err = self._run("start")
+        self.assertNotIn("Pick a task", err)

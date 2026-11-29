@@ -114,8 +114,8 @@ always the one you had not opened. `focus` and `focus-overlay` are now two
 names for the same program, because the autostart entry and a year of muscle
 memory both use the second one and an alias costs four lines of shell.
 
-Shrunk it carries the countdown, play, stop, the cog, the phase bar, and a
-strip for the day and for each task. A strip is three rows:
+It carries the countdown, play, stop, close, the session bar, the block
+strip, and a strip for the day and for each task. A strip is three rows:
 
 ```
 DSA: segment trees and ra…           1 min / 6 h
@@ -157,8 +157,12 @@ tooltip only, which hid the answer to the question the whole project exists
 to answer behind a hover. During a break it reads `Holding nothing`, because
 during a break nothing is held.
 
-Behind the cog, as well as the plan controls, is a numbered button per task
-for saying which one you are on, matching the bars above it. Selecting is
+Under the plan controls is one row per task for saying which one you are
+on, each with its name and the hours the split gives it. They were numbered
+buttons in a strip once, which fitted and could not be read: "On 1 2 3 None"
+says nothing about what you are choosing between, and the names lived only in
+the tooltips. A session will not start until one is picked, so the one
+control that has to be understood could not stay a puzzle. Selecting is
 there; adding is not. A task is a name and a list of sites, the sites are the
 blocking rule, and editing them in a window 250 pixels wide would be worse
 than editing the file, so the panel says where the file is instead of
@@ -173,11 +177,13 @@ first: margins push the card away from the window edge and do nothing for the
 space between the border and the text, so every label sat hard against it,
 and a wrapping label with no cap reports its whole string as its natural
 width, which pushed the card wider than the window and spilled the note out
-of the bottom. The cog expands that same window to show how long
-you want to work for, the block length, and a preview of the plan you would
-get. Nothing fades in on hover any more: the play button is the only way to
-start a session, and a control you find by waving the pointer at it is not a
-control.
+of the bottom. The settings are open by default and fold away with the
+caret under the bars: how long you want to work for, the block length, a
+preview of the plan, and the task picker. They used to be behind a cog, which
+made choosing a task feel optional, and it is not. The fold is remembered
+between runs. Nothing fades in on hover any more: the play button is the only
+way to start a session, and a control you find by waving the pointer at it is
+not a control.
 
 It forces itself onto XWayland. Wayland deliberately gives applications no control over stacking, and the
 protocol that would allow it, `wlr-layer-shell`, is a wlroots extension that
@@ -396,9 +402,9 @@ tell which of the two numbers is the wrong one.
 
 #### One window
 
-The floating timer is the whole app. Shrunk it carries play, stop, the cog,
-the countdown, and the bars; the cog expands that same window rather than
-opening another.
+The floating timer is the whole app. It carries play, stop, close, the
+countdown, the block strip and the bars, with the settings folded into the
+same window rather than opening another.
 
 Two windows showing the same countdown could disagree about it, and one of
 them was always the one you had not opened. There is only one now, so there is
@@ -408,12 +414,54 @@ app, since the play button is the only way to start anything.
 
 #### The bars
 
-The window draws the day's bar and one per task, in priority order, in the
-shrunk view. They are not behind the cog on purpose: the thing worth seeing at
-a glance is which task is starving, and a figure you must open something to
-read is a figure you will not look at. The thick bar is how far through this
-block you are; the thin one under it is the day's total, which is the only
+The window draws the day's bar and one per task, in priority order, always
+visible. They are not folded away on purpose: the thing worth seeing at a
+glance is which task is starving, and a figure you must open something to
+read is a figure you will not look at. The thin bar at the top is how far
+through the whole plan you are, breaks included; the day's total is the only
 figure here that does not reset when a session ends.
+
+#### The plan as blocks
+
+One bar creeping across a window says almost nothing about a two hour
+session. Four blocks with three breaks between them is what the plan actually
+is, so that is what is drawn: a row of boxes, each as wide as its own
+minutes, finished ones filled in the phase colour, the one you are in ringed
+and filling, the rest barely there. Under it, the only line in this app whose
+job is to feel good: `Block 3 of 4 - 2 done`.
+
+Breaks are not counted in that figure. Nobody is proud of having had a break,
+and a number that went up for resting would cheapen the one that goes up for
+working.
+
+The boxes are drawn with cairo rather than assembled from widgets. Seven
+progress bars in a box each bring their own padding and minimum size, and
+getting a five minute break to render as a sliver beside a twenty five minute
+block is a thing you can only ask for in pixels. What to draw is still
+`core/display.py`, which is pure and tested; the window only paints it.
+
+#### A session will not start without a task
+
+There are three states, not two: nothing chosen, chosen to be nothing, and a
+task. They used to be the same thing on disk, the file's absence, and they
+are opposite answers to whether a session may start.
+
+A session with no task attached counts hours against nothing, so the bars
+meant to say whether the day went where you intended stay empty and the app
+quietly becomes a clock. So play is refused until something is picked, with
+the reason beside the button rather than only in its tooltip, and `focusctl
+start` refuses the same way before it even asks for root.
+
+Choosing None is allowed and is a different act from not choosing: you said
+it. Yesterday's choice expires at midnight, None included, because the point
+of requiring one is that you decide what today is for. A choice naming a task
+that has since left the config reads as nothing chosen, because the safe
+failure is being asked again and the unsafe one is crediting hours to a task
+the day no longer holds.
+
+A day with no tasks configured at all may always start. There is nothing to
+choose, and refusing would leave the app unusable for anyone who has not
+written a config yet.
 
 The day bar and the task bars deliberately measure different things, and that
 is why they can disagree. The day bar counts every minute you worked, because
@@ -441,7 +489,8 @@ publisher does not exist.
 focusctl on          # which tasks there are, and which one is current
 focusctl on 2        # by position, as numbered on screen
 focusctl on guide    # or by name
-focusctl on none     # stop claiming time for anything
+focusctl on none     # a session that counts time and claims it for nothing
+focusctl on clear    # back to nothing chosen, which will not start
 ```
 
 This is the primary mechanism, not a fallback, and the reason is the table
@@ -491,7 +540,7 @@ carry a message rather than just exist. Not built.
 
 It is coloured by what is happening: amber while focus runs, green during a break, neutral when idle. The whole card takes the hue, a tinted gradient, a coloured border and a soft glow of the same colour, with the digits brightest, so it reads from across the room rather than needing to be looked at. Tinting only the progress bar, which is what it did before, left a 3px line as the only difference between holding your apps and not.
 
-Play, stop and the cog sit under the clock, always visible and always usable.
+Play, stop and close sit under the clock, always visible and always usable.
 They used to fade in on hover, with their sensitivity tied to the pointer,
 which suited a window that was only a readout; it does not suit the only way
 to start a session, and tying sensitivity to the pointer meant they went dead
@@ -1102,7 +1151,7 @@ transcribed wrongly.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 931 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 972 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked

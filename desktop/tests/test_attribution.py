@@ -665,13 +665,30 @@ class RememberingTheChoice(unittest.TestCase):
         self.assertIsNone(self.store.load())
 
     def test_everything_unreadable_is_no_choice(self):
+        # A missing or unparseable time is what makes a payload garbage.
+        # The name is allowed to be absent, because absent means "no task,
+        # deliberately", which is the case below.
         for raw in ("{not json", "[]", "null", '"prep"',
                     json.dumps({"name": ""}),
                     json.dumps({"name": "prep"}),
                     json.dumps({"name": "prep", "set_wall_ms": "now"}),
-                    json.dumps({"set_wall_ms": START})):
+                    json.dumps({"name": "prep", "set_wall_ms": -1})):
             self.path.write_text(raw)
             self.assertIsNone(self.store.load(), raw)
+
+    def test_a_named_time_with_no_task_is_a_deliberate_none(self):
+        """
+        The shape that separates "I chose nothing" from "I have not chosen".
+
+        They used to be the same thing on disk, the file's absence, and they
+        are opposite answers to whether a session may start. So the deliberate
+        one is a file with a time in it and no name.
+        """
+        self.path.write_text(json.dumps({"set_wall_ms": START}))
+        stored = self.store.load()
+        self.assertIsNotNone(stored)
+        self.assertTrue(stored.is_none)
+        self.assertEqual(stored.set_wall_ms, START)
 
     def test_it_is_written_for_your_eyes_only(self):
         from focus.core.tasks import Chosen

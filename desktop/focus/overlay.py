@@ -46,17 +46,29 @@ from .core.display import (  # noqa: E402
     ACCENT_BREAK,
     ACCENT_FOCUS,
     BAR_UNKNOWN,
+    SEGMENT_CURRENT,
+    SEGMENT_DONE,
     Badge,
     OverlayState,
+    SegmentBoard,
     bars_for,
     controls_for,
     overlay_state,
+    segments_for,
     studied_badge,
     tick_interval,
 )
 from .core.geometry import Drag, Rect, clamp_to_monitors  # noqa: E402
 from .core.plan import FocusSettings  # noqa: E402
-from .core.tasks import Chosen, chosen_task  # noqa: E402
+from .core.tasks import (  # noqa: E402
+    CHOICE_NONE,
+    CHOICE_NOTHING,
+    CHOICE_TASK,
+    Chosen,
+    choice_state,
+    chosen_task,
+)
+from .core.format import format_span  # noqa: E402
 from .core.target import (  # noqa: E402
     CUSTOM_RANGE,
     PRESET_MINUTES,
@@ -216,21 +228,111 @@ progressbar progress { min-height: 7px; border-radius: 2px; }
 .accent-focus progress { background-color: #f97316; }
 .accent-break progress { background-color: #22c55e; }
 .accent-idle progress  { background-color: rgba(255, 255, 255, 0.18); }
+
+/*
+ * The block strip's caption, and the fold control under it. Both are quiet
+ * on purpose: the blocks themselves are the thing to look at, and a caption
+ * competing with them for attention would make the strip harder to read
+ * rather than easier.
+ */
+.focus-segment-caption {
+  font-size: 10px;
+  color: rgba(250, 250, 250, 0.62);
+  margin-top: 3px;
+  letter-spacing: 0.3px;
+}
+
+.focus-fold {
+  font-size: 10px;
+  color: rgba(250, 250, 250, 0.55);
+  padding: 2px 4px;
+  margin-top: 4px;
+  min-height: 0;
+}
+.focus-fold:hover { color: #fafafa; }
+
+/*
+ * Why the start button is refused. Amber rather than red: nothing is wrong,
+ * the app is asking for something.
+ */
+.focus-blocked {
+  font-size: 10px;
+  color: #fcd34d;
+  margin-top: 2px;
+}
+
+/* The close button, which must not be the brightest thing in the row. */
+.focus-close { color: rgba(250, 250, 250, 0.45); }
+.focus-close:hover { color: #fca5a5; }
+
+/*
+ * The task picker, one row each. Full width and left aligned, so it reads as
+ * a list of things to choose rather than as a row of buttons; the selected
+ * one is filled, because with a session refusing to start until one is
+ * picked, "which is on" has to be answerable at a glance.
+ */
+.focus-task-pick {
+  padding: 3px 6px;
+  min-height: 0;
+  border-radius: 6px;
+}
+.focus-task-pick:checked {
+  background-image: none;
+  background-color: rgba(249, 115, 22, 0.22);
+}
+.focus-pick-marker {
+  font-size: 10px;
+  color: rgba(250, 250, 250, 0.40);
+  min-width: 14px;
+}
+.focus-task-pick:checked .focus-pick-marker { color: #fdba74; }
+.focus-pick-name {
+  font-size: 11px;
+  color: rgba(250, 250, 250, 0.80);
+}
+.focus-task-pick:checked .focus-pick-name { color: #fafafa; }
+.focus-pick-figure {
+  font-size: 10px;
+  color: rgba(250, 250, 250, 0.45);
+}
 """
 
 
-def _load_position() -> tuple[int, int] | None:
+def _load_layout() -> dict:
+    """Whatever was saved about the window last time. Never raises."""
     try:
         raw = json.loads(POSITION_PATH.read_text())
+        return raw if isinstance(raw, dict) else {}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def _load_position() -> tuple[int, int] | None:
+    raw = _load_layout()
+    try:
         return int(raw["x"]), int(raw["y"])
-    except (OSError, ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError):
         return None
 
 
-def _save_position(x: int, y: int) -> None:
+def _load_collapsed() -> bool:
+    """Whether the settings panel was folded away when the window last closed."""
+    return bool(_load_layout().get("collapsed", False))
+
+
+def _save_layout(x: int, y: int, collapsed: bool) -> None:
+    """
+    Position and fold state together, in one file.
+
+    One file and one write, because they are both "how the window was left"
+    and saving them separately would mean two writers racing over the same
+    path, with the loser silently dropping the other's field.
+    """
     try:
         POSITION_PATH.parent.mkdir(parents=True, exist_ok=True)
-        POSITION_PATH.write_text(json.dumps({"x": int(x), "y": int(y)}) + "\n")
+        POSITION_PATH.write_text(
+            json.dumps({"x": int(x), "y": int(y), "collapsed": bool(collapsed)}) + "\n"
+        )
     except OSError:
         pass
 
@@ -324,6 +426,146 @@ class BarStrip:
         self.box.show_all()
 
 
+#: The colour of one block, by what it is and how far through it you are.
+#:
+#: Focus blocks carry the orange the rest of the card uses in a focus phase
+#: and breaks carry the green, so the strip reads the same way as everything
+#: above it. A block not yet reached is barely there, which is what makes a
+#: finished one feel like something.
+SEGMENT_COLOURS = {
+    ("focus", SEGMENT_DONE): (0.98, 0.45, 0.09, 0.95),
+    ("focus", SEGMENT_CURRENT): (0.99, 0.73, 0.45, 1.0),
+    ("focus", "todo"): (1.0, 1.0, 1.0, 0.10),
+    ("break", SEGMENT_DONE): (0.13, 0.77, 0.37, 0.75),
+    ("break", SEGMENT_CURRENT): (0.53, 0.94, 0.68, 1.0),
+    ("break", "todo"): (1.0, 1.0, 1.0, 0.07),
+}
+
+#: How tall the strip is, and the gap between blocks, in pixels.
+SEGMENT_HEIGHT = 16
+SEGMENT_GAP = 3
+SEGMENT_RADIUS = 3.0
+
+#: No block may be thinner than this, however short it is. A five minute
+#: break beside a fifty minute block would otherwise be a single pixel, and a
+#: gap you cannot see reads as the two blocks being one.
+SEGMENT_MIN_WIDTH = 5.0
+
+
+def _rounded(context, x: float, y: float, width: float, height: float, radius: float) -> None:
+    """A rounded rectangle path. Degenerates to a plain one when too narrow."""
+    import math
+
+    radius = max(0.0, min(radius, width / 2, height / 2))
+    if radius <= 0.5:
+        context.rectangle(x, y, width, height)
+        return
+    context.new_sub_path()
+    context.arc(x + width - radius, y + radius, radius, -math.pi / 2, 0)
+    context.arc(x + width - radius, y + height - radius, radius, 0, math.pi / 2)
+    context.arc(x + radius, y + height - radius, radius, math.pi / 2, math.pi)
+    context.arc(x + radius, y + radius, radius, math.pi, 3 * math.pi / 2)
+    context.close_path()
+
+
+class SegmentStrip:
+    """
+    The plan drawn as blocks, widths proportional to their minutes.
+
+    Drawn with cairo rather than assembled from widgets. Seven progress bars
+    in a box would each bring their own padding and minimum size, and getting
+    a five minute break to render as a thin sliver beside a twenty five
+    minute block is a thing you can only ask for in pixels.
+
+    What it decides: nothing. core/display.py works out which block is which
+    and how far through the current one you are, and this paints it.
+    """
+
+    def __init__(self):
+        self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.area = Gtk.DrawingArea()
+        self.area.set_size_request(-1, SEGMENT_HEIGHT)
+        self.area.connect("draw", self._on_draw)
+        self.caption = Gtk.Label(xalign=0)
+        self.caption.get_style_context().add_class("focus-segment-caption")
+        self.box.set_margin_top(4)
+        self.box.pack_start(self.area, False, False, 0)
+        self.box.pack_start(self.caption, False, False, 0)
+        self._board = SegmentBoard()
+
+    def apply(self, board: SegmentBoard) -> None:
+        self._board = board
+        self.caption.set_text(board.caption)
+        self.box.set_visible(board.any)
+        self.caption.set_visible(bool(board.caption))
+        if board.any:
+            self.area.queue_draw()
+
+    def show(self) -> None:
+        self.box.show_all()
+
+    def _on_draw(self, widget, context) -> bool:
+        board = self._board
+        if not board.any:
+            return False
+
+        width = widget.get_allocated_width()
+        height = widget.get_allocated_height()
+        count = len(board.segments)
+        gaps = SEGMENT_GAP * (count - 1)
+        usable = max(1.0, width - gaps)
+
+        total_ms = sum(max(1, segment.duration_ms) for segment in board.segments)
+        widths = [
+            max(SEGMENT_MIN_WIDTH, usable * max(1, segment.duration_ms) / total_ms)
+            for segment in board.segments
+        ]
+        # The minimums may have pushed the row past the window, so take the
+        # overshoot back off whatever is widest. Scaling everything down would
+        # undo the minimum that was just applied.
+        overshoot = sum(widths) - usable
+        while overshoot > 0.5:
+            widest = max(range(count), key=lambda i: widths[i])
+            take = min(overshoot, widths[widest] - SEGMENT_MIN_WIDTH)
+            if take <= 0:
+                break
+            widths[widest] -= take
+            overshoot -= take
+
+        x = 0.0
+        for segment, segment_width in zip(board.segments, widths):
+            kind = "focus" if segment.is_focus else "break"
+            # The track first, in the unreached colour, then the done part of
+            # it over the top. A current block is then readable as both: how
+            # far in you are, and how much of this block is still to come.
+            _rounded(context, x, 0, segment_width, height, SEGMENT_RADIUS)
+            context.set_source_rgba(*SEGMENT_COLOURS[(kind, "todo")])
+            context.fill()
+
+            if segment.state in (SEGMENT_DONE, SEGMENT_CURRENT):
+                filled = segment_width * max(0.0, min(1.0, segment.fraction))
+                if filled > 0.5:
+                    context.save()
+                    _rounded(context, x, 0, segment_width, height, SEGMENT_RADIUS)
+                    context.clip()
+                    context.rectangle(x, 0, filled, height)
+                    context.set_source_rgba(*SEGMENT_COLOURS[(kind, segment.state)])
+                    context.fill()
+                    context.restore()
+
+            if segment.state == SEGMENT_CURRENT:
+                # A ring around the block you are in, so it is findable at a
+                # glance without reading the caption underneath.
+                _rounded(context, x + 0.75, 0.75, segment_width - 1.5, height - 1.5,
+                         SEGMENT_RADIUS)
+                context.set_source_rgba(1.0, 1.0, 1.0, 0.55)
+                context.set_line_width(1.5)
+                context.stroke()
+
+            x += segment_width + SEGMENT_GAP
+        return False
+
+
 class Overlay(Gtk.Window):
     def __init__(self, store: SessionStore, tracker: Tracker | None = None):
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
@@ -356,6 +598,7 @@ class Overlay(Gtk.Window):
         self._placed = False
         self._hovered = False
         self._tooltip = ""
+        self._natural_height = 0
 
         self.set_title("Focus timer")
         self.set_keep_above(True)
@@ -420,12 +663,21 @@ class Overlay(Gtk.Window):
         self.clock.get_style_context().add_class("focus-clock")
         self.detail = Gtk.Label(label="")
         self.detail.get_style_context().add_class("focus-detail")
-        self.studied = Gtk.Label(label="")
+        # Left aligned with the bars under it rather than centred. It is a
+        # figure in a column of figures, and the only one that floated.
+        self.studied = Gtk.Label(label="", xalign=0)
         self.studied.get_style_context().add_class("focus-studied")
 
+        # The whole session, not this block. The blocks have their own strip
+        # below, so a second drawing of the same number would be clutter; what
+        # was missing was how far through the plan you are, breaks included.
         self.bar = Gtk.ProgressBar()
         self.bar.set_show_text(False)
         self.bar.set_size_request(-1, 7)
+
+        # The plan as blocks. The point of the whole app in one widget: not
+        # "25 minutes left" but "two done, this is the third".
+        self.segments = SegmentStrip()
 
         # The day gets the same strip as a task, rather than the bare 2px bar
         # it had. It was the one bar with no figures at all, which made it the
@@ -433,8 +685,12 @@ class Overlay(Gtk.Window):
         # others reset with the session and this does not.
         self.day_strip = BarStrip()
 
-        for widget in (self.label, self.clock, self.detail, self.studied,
-                       self.bar, self.day_strip.box):
+        # Top down, in the order the questions are asked: what is this,
+        # how long left, what can I do about it, how far through am I, and
+        # only then the day's figures. The controls used to sit between the
+        # day bar and the task bars, which split the one group of numbers
+        # that belong together.
+        for widget in (self.label, self.clock, self.detail):
             box.pack_start(widget, False, False, 0)
 
         # The controls row is always allocated, and only its opacity and
@@ -446,10 +702,32 @@ class Overlay(Gtk.Window):
         self.controls.set_margin_top(4)
         self.start_button = self._control("\u25b6", self._on_start)
         self.stop_button = self._control("\u25a0", self._on_stop)
-        self.settings_button = self._control("\u2699", self._on_settings)
-        for button in (self.start_button, self.stop_button, self.settings_button):
+        # A close button rather than a right click. There is no titlebar, so
+        # the way out used to be a right click, which is a thing you have to
+        # be told. A visible cross is not.
+        self.close_button = self._control("\u2715", self._on_close)
+        self.close_button.get_style_context().add_class("focus-close")
+        for button in (self.start_button, self.stop_button, self.close_button):
             self.controls.pack_start(button, False, False, 0)
         box.pack_start(self.controls, False, False, 0)
+        self.controls.set_margin_bottom(2)
+
+        # Why start is refused, beside the greyed button rather than only in
+        # its tooltip. A disabled control that will not say what it wants is
+        # the app being unhelpful on purpose.
+        self.blocked = Gtk.Label(label="", xalign=0, wrap=True)
+        self.blocked.get_style_context().add_class("focus-blocked")
+        self.blocked.set_no_show_all(True)
+        self.blocked.set_max_width_chars(NOTE_WIDTH_CHARS)
+        self.blocked.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        box.pack_start(self.blocked, False, False, 0)
+
+        # Progress, from coarse to fine: the whole plan, then its blocks,
+        # then what the tracker made of your time.
+        box.pack_start(self.bar, False, False, 0)
+        box.pack_start(self.segments.box, False, False, 0)
+        box.pack_start(self.studied, False, False, 0)
+        box.pack_start(self.day_strip.box, False, False, 0)
 
         # One bar per task, under the day's, in the shrunk view. The point of
         # putting them here rather than behind the settings toggle is that the
@@ -483,7 +761,18 @@ class Overlay(Gtk.Window):
         self.holding.set_max_width_chars(NOTE_WIDTH_CHARS)
         box.pack_start(self.holding, False, False, 0)
 
+        # The fold control, outside the panel so it is still there when the
+        # panel is not. Settings are open by default now: a cog that has to
+        # be found before a task can be picked made choosing a task feel
+        # optional, and it is not.
+        self.settings_toggle = Gtk.Button(label="")
+        self.settings_toggle.get_style_context().add_class("focus-fold")
+        self.settings_toggle.set_relief(Gtk.ReliefStyle.NONE)
+        self.settings_toggle.connect("clicked", self._on_settings)
+        box.pack_start(self.settings_toggle, False, False, 0)
+
         box.pack_start(self._settings_panel(), False, False, 0)
+        self._collapsed = _load_collapsed()
         # Both, and from the start. Setting only the opacity leaves an
         # invisible row that still takes clicks, which is the exact trap this
         # was meant to avoid: a press lands on a button nobody can see
@@ -523,6 +812,15 @@ class Overlay(Gtk.Window):
         self.connect("button-release-event", self._on_release)
         self.connect("key-press-event", self._on_key)
         self.connect("delete-event", self._on_close)
+
+        # Filled now rather than on the first fold. The panel is open from
+        # the start, so its contents have to exist from the start: a picker
+        # that is on screen but empty until something toggles it is worse
+        # than one that is hidden.
+        self._refresh_fold_label()
+        self.custom_row.set_visible(self.target_minutes is None)
+        self._refresh_plan()
+        self.refresh_tasks()
 
     def _monitors(self) -> tuple[Rect, ...]:
         """
@@ -575,9 +873,11 @@ class Overlay(Gtk.Window):
                 int(event.x_root), int(event.y_root), *self.get_position()
             )
             return True
-        if event.button in (2, 3):
-            self._on_close()
-            return True
+        # Nothing on the other buttons. Closing used to be a right click,
+        # which meant the only way to dismiss the window was one you had to
+        # be told about, and a stray right click near the corner of the
+        # screen took it away with no warning. The cross in the controls row
+        # does it now.
         return False
 
     def _on_motion(self, _widget, event):
@@ -592,7 +892,7 @@ class Overlay(Gtk.Window):
         if self._drag is None or event.button != 1:
             return False
         self._drag = None
-        _save_position(*self.get_position())
+        _save_layout(*self.get_position(), self._collapsed)
         return True
 
     def _settings_panel(self) -> Gtk.Box:
@@ -607,7 +907,6 @@ class Overlay(Gtk.Window):
         """
         self.settings = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.settings.get_style_context().add_class("focus-settings")
-        self.settings.set_no_show_all(True)
 
         separator = Gtk.Box()
         separator.get_style_context().add_class("focus-sep")
@@ -671,11 +970,14 @@ class Overlay(Gtk.Window):
         self.plan_label.get_style_context().add_class("focus-settings-label")
         self.settings.pack_start(self.plan_label, False, False, 0)
 
-        # Which task you are on. Numbered rather than named, because the names
-        # are long enough to be ellipsized in a strip this wide and a button
-        # reading "DSA: segm..." is not a button. The number matches the bar
-        # above it and the tooltip carries the whole name.
-        self.task_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        # Which task you are on, one row each, named.
+        #
+        # They were numbered buttons in a horizontal strip, which fitted but
+        # could not be read: "On 1 2 3 None" tells you nothing about what you
+        # are choosing between, and the names were only in the tooltips. A
+        # session may not start without a choice now, so the one control that
+        # has to be understood was the one control that was a puzzle.
+        self.task_row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         self.task_buttons: dict[str, Gtk.ToggleButton] = {}
         self.none_button: Gtk.ToggleButton | None = None
         self._task_button_names: tuple[str, ...] = ()
@@ -714,20 +1016,24 @@ class Overlay(Gtk.Window):
             self.none_button = None
 
             if names:
-                caption = Gtk.Label(label="On")
+                caption = Gtk.Label(label="Working on", xalign=0)
                 caption.get_style_context().add_class("focus-settings-label")
+                caption.set_margin_top(2)
                 self.task_row.pack_start(caption, False, False, 0)
+                allocations = day.allocations()
                 for index, name in enumerate(names, start=1):
-                    button = Gtk.ToggleButton(label=str(index))
-                    button.set_relief(Gtk.ReliefStyle.NONE)
-                    button.set_tooltip_text(name)
-                    button.connect("toggled", self._on_task, name)
+                    button = self._task_button(
+                        name, f"{index}.", name, format_span(allocations[index - 1])
+                    )
                     self.task_buttons[name] = button
                     self.task_row.pack_start(button, False, False, 0)
-                self.none_button = Gtk.ToggleButton(label="None")
-                self.none_button.set_relief(Gtk.ReliefStyle.NONE)
-                self.none_button.set_tooltip_text("Count the time but claim it for nothing")
-                self.none_button.connect("toggled", self._on_task, "")
+                self.none_button = self._task_button(
+                    "", "\u2014", "None", "claims no time"
+                )
+                self.none_button.set_tooltip_text(
+                    "A session that counts your hours but claims them for no "
+                    "task. A deliberate choice, not the default."
+                )
                 self.task_row.pack_start(self.none_button, False, False, 0)
 
             self._task_button_names = names
@@ -738,23 +1044,80 @@ class Overlay(Gtk.Window):
         )
         self.task_hint.set_visible(not names)
 
-        current = chosen_task(day, self.choices.load(), day_start_wall_ms(now_wall_ms()))
+        stored = self.choices.load()
+        day_start = day_start_wall_ms(now_wall_ms())
+        current = chosen_task(day, stored, day_start)
+        state = choice_state(day, stored, day_start)
         # Set while this code is toggling buttons itself, so the handler can
         # tell a real click from the echo of its own work.
         self._setting_task = True
         for name, button in self.task_buttons.items():
-            button.set_active(current is not None and current.name == name)
+            button.set_active(state == CHOICE_TASK and current is not None
+                              and current.name == name)
         if self.none_button is not None:
-            self.none_button.set_active(current is None)
+            # On only when None was actually chosen. It used to be on
+            # whenever no task was, which made "no task" look like a
+            # selection and let a session start without anyone deciding
+            # anything. Nothing selected now means nothing selected, and the
+            # start button says so.
+            self.none_button.set_active(state == CHOICE_NONE)
         self._setting_task = False
 
+    def _task_button(self, name: str, lead: str, title: str, trail: str):
+        """
+        One row of the picker: a marker, the name, and what it is worth.
+
+        A ToggleButton with a box inside rather than a plain label, because
+        the name has to shrink and the figure beside it must not. Built here
+        rather than inline so the None row is the same shape as the others:
+        it is a choice like any other and should not look like an afterthought.
+        """
+        button = Gtk.ToggleButton()
+        button.set_relief(Gtk.ReliefStyle.NONE)
+        button.get_style_context().add_class("focus-task-pick")
+
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        marker = Gtk.Label(label=lead, xalign=0)
+        marker.get_style_context().add_class("focus-pick-marker")
+        label = Gtk.Label(label=title, xalign=0)
+        label.get_style_context().add_class("focus-pick-name")
+        label.set_ellipsize(Pango.EllipsizeMode.END)
+        label.set_max_width_chars(NOTE_WIDTH_CHARS - 10)
+        figure = Gtk.Label(label=trail, xalign=1)
+        figure.get_style_context().add_class("focus-pick-figure")
+        row.pack_start(marker, False, False, 0)
+        row.pack_start(label, True, True, 0)
+        row.pack_end(figure, False, False, 0)
+        button.add(row)
+
+        button.set_tooltip_text(title)
+        button.connect("toggled", self._on_task, name)
+        return button
+
     def _on_task(self, button, name) -> None:
-        if self._setting_task or not button.get_active():
+        """
+        A click on a task, or on None.
+
+        Both are saved. None used to delete the file, which is how "I have
+        not chosen" and "I chose nothing" became the same state on disk; they
+        are opposite answers to whether a session may start, so they are now
+        two different files rather than one file and its absence.
+
+        Clicking the live one again does nothing rather than clearing it.
+        There is no way back to having chosen nothing, by design: that state
+        exists at the start of a day and is meant to be left.
+        """
+        if self._setting_task:
+            return
+        if not button.get_active():
+            self._setting_task = True
+            button.set_active(True)
+            self._setting_task = False
             return
         if name:
             self.choices.save(Chosen(name=name, set_wall_ms=now_wall_ms()))
         else:
-            self.choices.clear()
+            self.choices.save(Chosen.none_at(now_wall_ms()))
         self.refresh_tasks()
 
     def _on_target(self, button, minutes) -> None:
@@ -853,29 +1216,46 @@ class Overlay(Gtk.Window):
 
     def _on_settings(self, _button) -> None:
         """
-        Expand or shrink, rather than open a second window.
+        Fold the settings away, or bring them back.
 
-        The window is resized back down to its natural height on shrinking,
-        because GTK keeps whatever size it was given and the timer would
-        otherwise stay as tall as the settings panel with nothing in the
-        space.
+        Open is the default and this folds it, which is the reverse of what
+        it used to be. The reason is that the task picker lives in there, a
+        session may not start without a task, and a control you have to
+        discover before you can start is a control that will be missed.
+
+        The window is resized back down to its natural height on folding,
+        because GTK keeps whatever size it was given and the card would
+        otherwise stay as tall as the panel with nothing in the space.
         """
-        wanted = not self.settings.get_visible()
-        if wanted:
+        self.set_collapsed(not self._collapsed)
+
+    def set_collapsed(self, collapsed: bool) -> None:
+        """Fold state, applied to the widgets and remembered for next time."""
+        self._collapsed = bool(collapsed)
+        if self._collapsed:
+            self.settings.hide()
+            self.settings.set_no_show_all(True)
+            self.resize(1, 1)
+        else:
             # no_show_all has to come off first. It does not merely stop the
             # window's show_all from reaching in here, it stops show_all on
             # this widget as well, so the panel became visible with every one
-            # of its children still hidden and the cog looked broken: the
-            # window grew by a few pixels and showed nothing at all.
+            # of its children still hidden: the window grew by a few pixels
+            # and showed nothing at all.
             self.settings.set_no_show_all(False)
             self.settings.show_all()
             self.custom_row.set_visible(self.target_minutes is None)
             self._refresh_plan()
             self.refresh_tasks()
-        else:
-            self.settings.hide()
-            self.settings.set_no_show_all(True)
-            self.resize(1, 1)
+        self._refresh_fold_label()
+
+    def _refresh_fold_label(self) -> None:
+        caret = "\u25b8" if self._collapsed else "\u25be"
+        self.settings_toggle.set_label(f"{caret}  Settings")
+        self.settings_toggle.set_tooltip_text(
+            "Show the task picker and the plan" if self._collapsed
+            else "Fold the settings away"
+        )
 
     def _on_key(self, _widget, event):
         # Kept for the case where something does give this window the
@@ -886,7 +1266,7 @@ class Overlay(Gtk.Window):
         return False
 
     def _on_close(self, *_args):
-        _save_position(*self.get_position())
+        _save_layout(*self.get_position(), self._collapsed)
         Gtk.main_quit()
         return True
 
@@ -903,12 +1283,16 @@ class Overlay(Gtk.Window):
             self.label.set_text(state.label)
             self.clock.set_text(state.clock)
             self.detail.set_text(state.detail)
-            self.bar.set_fraction(state.progress)
+            self.bar.set_fraction(state.session_fraction)
         else:
             self.label.set_text("Focus")
             self.clock.set_text("Ready")
             self.detail.set_text(state.detail)
             self.bar.set_fraction(0.0)
+        # An empty track with nothing running is a bar's worth of room
+        # saying nothing. It is the session's progress, so it belongs to a
+        # session.
+        self.bar.set_visible(state.visible)
 
         idle = self.clock.get_style_context()
         if state.visible:
@@ -918,7 +1302,7 @@ class Overlay(Gtk.Window):
         # Set only when it changes. Calling set_tooltip_text while a tooltip
         # is showing restarts it, so doing it on every tick kept it on screen
         # for good.
-        tooltip = state.tooltip + "   (drag to move, right click to close)"
+        tooltip = state.tooltip + "   (drag to move)"
         if tooltip != self._tooltip:
             self.set_tooltip_text(tooltip)
             self._tooltip = tooltip
@@ -942,6 +1326,9 @@ class Overlay(Gtk.Window):
 
         if not self._shown:
             self.show_all()
+            # After show_all, which would otherwise override the fold: the
+            # panel is a normal child and show_all shows every child.
+            self.set_collapsed(self._collapsed)
             self._shown = True
             if not self._placed:
                 # After showing, so get_size() reports what the contents
@@ -972,6 +1359,15 @@ class Overlay(Gtk.Window):
 
         self.note.set_text(board.note)
         self.note.set_visible(bool(board.note))
+
+    def apply_segments(self, board: SegmentBoard) -> None:
+        """The plan as blocks, or nothing at all when none is running."""
+        self.segments.apply(board)
+        if board.any:
+            self.segments.show()
+            self.segments.caption.set_visible(bool(board.caption))
+        else:
+            self.segments.box.hide()
 
     def apply_desk(self, row) -> None:
         """
@@ -1010,17 +1406,22 @@ class Overlay(Gtk.Window):
             stored = self.store.load()
             session = stored.session if stored else None
             wall_ms, boot_ms = now_wall_ms(), now_boot_ms()
+        day = self.days.get()
         controls = controls_for(
             session=session,
             now_wall_ms=wall_ms,
             now_boot_ms=boot_ms,
             hovered=self._hovered,
+            day=day,
+            choice=choice_state(day, self.choices.load(), day_start_wall_ms(wall_ms)),
         )
         self.start_button.set_sensitive(controls.can_start)
         self.stop_button.set_sensitive(controls.can_stop)
         self.start_button.set_tooltip_text(controls.start_tooltip)
         self.stop_button.set_tooltip_text(controls.stop_tooltip)
-        self.settings_button.set_tooltip_text("Open the Focus window")
+        self.close_button.set_tooltip_text("Close the timer")
+        self.blocked.set_text(controls.blocked_reason)
+        self.blocked.set_visible(bool(controls.blocked_reason))
 
     def tick(self) -> bool:
         """
@@ -1050,6 +1451,7 @@ class Overlay(Gtk.Window):
             chosen=self.choices.load(),
         )
         self.apply(state)
+        self.apply_segments(segments_for(session, wall_ms, boot_ms))
         board = bars_for(self.days.get(), live)
         self.apply_badge(studied_badge(live))
         self.apply_day(board.day)
@@ -1064,11 +1466,29 @@ class Overlay(Gtk.Window):
         )
         self.cable.check(wall_ms)
         self.apply_controls(session, wall_ms, boot_ms)
+        self._shrink_to_fit()
         wanted = tick_interval(state.visible)
         if wanted != self._interval:
             self.schedule(wanted)
             return False
         return True
+
+    def _shrink_to_fit(self) -> None:
+        """
+        Pull the window back to the height its contents actually need.
+
+        GTK keeps whatever size a window has been given, so a card that was
+        once tall stays tall: hiding the block strip at the end of a session
+        left an inch of empty space under the settings with nothing in it.
+        Only when the natural height has moved, because resizing four times
+        a second is a window that shimmers.
+        """
+        if not self._shown:
+            return
+        natural = self.get_preferred_height()[1]
+        if natural != self._natural_height:
+            self._natural_height = natural
+            self.resize(1, 1)
 
     def schedule(self, interval_ms: int) -> None:
         self._interval = interval_ms

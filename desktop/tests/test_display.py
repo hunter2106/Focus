@@ -247,6 +247,32 @@ class TheHoverControls(unittest.TestCase):
         self.assertIn("already running", self._controls(elapsed_ms=60_000).start_tooltip)
         self.assertIn("Nothing to stop", self._controls().stop_tooltip)
 
+    def test_start_needs_a_task_when_the_day_has_any(self):
+        from focus.core.display import controls_for
+        from focus.core.tasks import CHOICE_NONE, CHOICE_NOTHING, CHOICE_TASK, Day, Task
+
+        day = Day(tasks=(Task(name="DSA"),))
+        refused = controls_for(None, START.wall_ms, START.boot_ms, hovered=True,
+                               day=day, choice=CHOICE_NOTHING)
+        self.assertFalse(refused.can_start)
+        self.assertIn("Pick a task", refused.blocked_reason)
+        for choice in (CHOICE_TASK, CHOICE_NONE):
+            with self.subTest(choice=choice):
+                allowed = controls_for(None, START.wall_ms, START.boot_ms, hovered=True,
+                                       day=day, choice=choice)
+                self.assertTrue(allowed.can_start)
+                self.assertEqual(allowed.blocked_reason, "")
+
+    def test_a_day_with_no_tasks_may_always_start(self):
+        # Nothing to choose, so refusing would leave the app unusable for
+        # anyone who has not written a config yet.
+        from focus.core.display import controls_for
+        from focus.core.tasks import CHOICE_NOTHING, Day
+
+        controls = controls_for(None, START.wall_ms, START.boot_ms, hovered=True,
+                               day=Day(), choice=CHOICE_NOTHING)
+        self.assertTrue(controls.can_start)
+
     def test_the_buttons_offered_never_change(self):
         # Only their enabled state does, which is what keeps the window from
         # resizing under the pointer.
@@ -254,7 +280,9 @@ class TheHoverControls(unittest.TestCase):
 
         names = {f.name for f in fields(self._controls())}
         self.assertEqual(
-            names, {"shown", "can_start", "can_stop", "start_tooltip", "stop_tooltip"}
+            names,
+            {"shown", "can_start", "can_stop", "start_tooltip", "stop_tooltip",
+             "blocked_reason"},
         )
 
     def test_there_is_no_pause(self):
@@ -798,3 +826,109 @@ class TheBarWordingBothDevicesShare(unittest.TestCase):
         self.assertTrue(any(d == "done" for d in details), "no finished task")
         self.assertTrue(any(d.startswith("? /") for d in details), "no unknown task")
         self.assertTrue(any("min /" in d for d in details), "no part way task")
+
+
+class ThePlanAsBlocks(unittest.TestCase):
+    """
+    segments_for: the plan drawn as boxes rather than as one creeping bar.
+
+    A single bar across a two hour session says almost nothing. Four blocks
+    with breaks between them is what the plan is, and the count underneath is
+    the only line in this app whose job is to feel good.
+    """
+
+    def _session(self, focus=25, blocks=4, sets=1):
+        return Session(
+            FocusSettings(focus_minutes=focus, focus_blocks_per_set=blocks, sets=sets),
+            START,
+        )
+
+    def _board(self, elapsed_ms, **kwargs):
+        from focus.core.display import segments_for
+
+        session = self._session(**kwargs)
+        return segments_for(
+            session, START.wall_ms + elapsed_ms, START.boot_ms + elapsed_ms
+        )
+
+    def test_with_no_session_there_are_no_blocks(self):
+        from focus.core.display import segments_for
+
+        board = segments_for(None, START.wall_ms, START.boot_ms)
+        self.assertFalse(board.any)
+        self.assertEqual(board.caption, "")
+
+    def test_one_box_per_phase_breaks_included(self):
+        # Four focus blocks and the three short breaks between them.
+        board = self._board(0)
+        self.assertEqual(len(board.segments), 7)
+        self.assertEqual([s.is_focus for s in board.segments],
+                         [True, False, True, False, True, False, True])
+
+    def test_at_the_start_nothing_is_done_and_the_first_is_current(self):
+        from focus.core.display import SEGMENT_CURRENT, SEGMENT_TODO
+
+        board = self._board(0)
+        self.assertEqual(board.segments[0].state, SEGMENT_CURRENT)
+        self.assertEqual(board.segments[0].fraction, 0.0)
+        self.assertTrue(all(s.state == SEGMENT_TODO for s in board.segments[1:]))
+        self.assertEqual(board.blocks_done, 0)
+        self.assertEqual(board.block_now, 1)
+
+    def test_a_finished_block_is_done_and_counted(self):
+        from focus.core.display import SEGMENT_DONE
+
+        # 25 min focus, then 5 min break: half way through the break.
+        board = self._board((25 + 2) * MINUTE_MS)
+        self.assertEqual(board.segments[0].state, SEGMENT_DONE)
+        self.assertEqual(board.segments[0].fraction, 1.0)
+        self.assertEqual(board.blocks_done, 1)
+        # Zero during a break, because no block is running.
+        self.assertEqual(board.block_now, 0)
+
+    def test_breaks_are_not_counted_as_blocks_done(self):
+        # Nobody is proud of having had a break, and a figure that went up
+        # for resting would cheapen the one that goes up for working.
+        board = self._board((25 + 5 + 1) * MINUTE_MS)
+        self.assertEqual(board.blocks_done, 1)
+        self.assertEqual(board.blocks_total, 4)
+
+    def test_the_current_block_carries_how_far_through_it_is(self):
+        board = self._board(int(12.5 * MINUTE_MS))
+        self.assertAlmostEqual(board.segments[0].fraction, 0.5, places=3)
+
+    def test_a_finished_session_reports_every_block_done(self):
+        # The work happened; the daemon simply has not cleared the file.
+        board = self._board(10 * 60 * MINUTE_MS)
+        self.assertEqual(board.blocks_done, board.blocks_total)
+        self.assertEqual(board.caption, "All 4 blocks done")
+
+    def test_the_caption_says_which_block_and_how_many_are_banked(self):
+        self.assertEqual(self._board(0).caption, "Block 1 of 4 · 0 done")
+        self.assertEqual(
+            self._board((25 + 5 + 1) * MINUTE_MS).caption,
+            "Block 2 of 4 · 1 done",
+        )
+
+    def test_on_a_break_the_caption_says_so(self):
+        self.assertEqual(
+            self._board((25 + 2) * MINUTE_MS).caption,
+            "1 of 4 done · on a break",
+        )
+
+    def test_the_widths_are_the_real_durations(self):
+        # The window draws boxes in proportion to these, so a five minute
+        # break has to arrive as five minutes rather than as "a break".
+        board = self._board(0)
+        self.assertEqual(board.segments[0].duration_ms, 25 * MINUTE_MS)
+        self.assertEqual(board.segments[1].duration_ms, 5 * MINUTE_MS)
+
+    def test_the_indices_match_the_plan(self):
+        board = self._board(0)
+        self.assertEqual([s.index for s in board.segments], list(range(7)))
+
+    def test_a_single_block_plan_has_one_box_and_no_breaks(self):
+        board = self._board(0, blocks=1)
+        self.assertEqual(len(board.segments), 1)
+        self.assertEqual(board.blocks_total, 1)
+        self.assertEqual(board.caption, "Block 1 of 1 · 0 done")
