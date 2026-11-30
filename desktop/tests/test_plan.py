@@ -20,6 +20,7 @@ from focus.core.plan import (
     SessionStart,
     adopt,
     elapsed_ms,
+    offered_start,
 )
 
 F, S, L = PhaseKind.FOCUS, PhaseKind.SHORT_BREAK, PhaseKind.LONG_BREAK
@@ -211,6 +212,88 @@ class Adoption(unittest.TestCase):
     def test_a_start_time_in_the_future_does_not_run_the_session_backwards(self):
         start = adopt(start_wall_ms=9_000_000, now_wall_ms=5_000_000, now_boot_ms=4_000)
         self.assertEqual(elapsed_ms(start, 5_000_000, 4_000), 0)
+
+
+class AStartTimeOfferedByTheOtherDevice(unittest.TestCase):
+    """
+    What offered_start will and will not take on trust.
+
+    The rule it enforces is narrow on purpose. A session that began on the
+    phone a minute ago is a minute old here too, because anything else means
+    the plan starts again when the two devices meet and the timer jumps back
+    to zero in front of you. The only time that is refused is one in the
+    future, which would hand a focus phase an early finish.
+    """
+
+    NOW = 1_700_000_000_000
+
+    def test_a_time_in_the_past_is_taken_as_given(self):
+        self.assertEqual(
+            offered_start(self.NOW - 90_000, self.NOW), self.NOW - 90_000
+        )
+
+    def test_a_time_in_the_future_is_pulled_back_to_now(self):
+        # A phone whose clock runs fast must not buy itself a head start: a
+        # focus phase that ends early is the one failure this cannot have.
+        self.assertEqual(offered_start(self.NOW + 60_000, self.NOW), self.NOW)
+
+    def test_this_very_moment_is_kept(self):
+        self.assertEqual(offered_start(self.NOW, self.NOW), self.NOW)
+
+    def test_nothing_sent_at_all_means_now(self):
+        # Which is what an older build does, and what the daemon did for
+        # every caller before the start time travelled. It still works.
+        self.assertEqual(offered_start(None, self.NOW), self.NOW)
+
+    def test_a_time_that_is_not_a_number_means_now(self):
+        for raw in ("1700000000000", "", [self.NOW], {"wall": 1}, (), object()):
+            with self.subTest(raw=repr(raw)):
+                self.assertEqual(offered_start(raw, self.NOW), self.NOW)
+
+    def test_true_is_not_a_timestamp_of_one_millisecond(self):
+        # bool is a subclass of int in Python, so True would otherwise read
+        # as 1, which is a start time in 1970 and so a session already over.
+        for raw in (True, False):
+            with self.subTest(raw=raw):
+                self.assertEqual(offered_start(raw, self.NOW), self.NOW)
+
+    def test_zero_and_negative_times_mean_now(self):
+        for raw in (0, -1, -self.NOW):
+            with self.subTest(raw=raw):
+                self.assertEqual(offered_start(raw, self.NOW), self.NOW)
+
+    def test_a_number_too_large_to_be_a_time_means_now(self):
+        # No integer limit to overflow in Python, so the thing to check is
+        # that an absurd value is not kept as one: it is in the future, and
+        # the future is refused.
+        self.assertEqual(offered_start(10 ** 30, self.NOW), self.NOW)
+
+    def test_a_float_is_read_rather_than_refused(self):
+        # JSON numbers arrive as floats whenever they have a decimal point,
+        # and a start time with one is a start time.
+        self.assertEqual(
+            offered_start(float(self.NOW - 1000) + 0.7, self.NOW), self.NOW - 1000
+        )
+
+    def test_the_numbers_json_allows_that_no_clock_produces(self):
+        # Python's json module accepts NaN and Infinity by default, so these
+        # genuinely arrive from a body rather than only from a test.
+        for raw in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(raw=raw):
+                self.assertEqual(offered_start(raw, self.NOW), self.NOW)
+
+    def test_the_result_is_always_an_integer(self):
+        # It goes on to be stored and compared for exact equality against the
+        # other device's copy, where 1.0 and 1 are not the same JSON.
+        self.assertIsInstance(offered_start(float(self.NOW - 5), self.NOW), int)
+        self.assertIsInstance(offered_start(None, float(self.NOW)), int)
+
+    def test_a_session_older_than_its_plan_is_still_taken_at_its_word(self):
+        # Not clamped forward to something that would look live. Whether a
+        # session has finished is decided by the one snapshot test the rest
+        # of the code uses, in the API, not softened here.
+        old = self.NOW - 10 * 60 * 60 * 1000
+        self.assertEqual(offered_start(old, self.NOW), old)
 
 
 if __name__ == "__main__":

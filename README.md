@@ -718,12 +718,28 @@ its own sessions exactly as before and simply cannot see the PC's. And both
 `registerServiceInfoCallback` where available and the deprecated
 `resolveService` below API 34.
 
-A push ends by adopting what the PC returns, which is not politeness. The PC
-stamps a session with its own clock when it accepts one, so a phone keeping
-its own start time would be in conflict with the session it had just created.
+A pushed session carries the time it began. The PC used to stamp an arriving
+session with its own clock, and the few seconds it takes to reach the PC were
+enough to see it: the plan started again from zero, the phone adopted the PC's
+newer start time to get out of the conflict that created, and a session you
+had already begun restarted in front of you. `offered_start` in
+`desktop/focus/core/plan.py` says what is trusted, and only two things are
+not. A start in the future becomes now, because a focus phase that ends early
+is the one failure this project cannot tolerate. Anything that is not a usable
+number becomes now, which is also what an older build sending no start time
+gets, so a phone that has not been updated still works.
+
+A push still ends by adopting what the PC returns, for that second case alone.
 That is also why sessions are compared for equality with no tolerance: the
 start time travels as a number and is stored verbatim, so two devices sharing
 a session hold identical values however far apart their clocks are.
+
+Honouring the caller's time makes one new state possible: an offer whose plan
+has already run out, which can only happen after a long gap between the two
+devices. It answers 410 rather than saving it, since a finished session on
+disk has the daemon hold nothing, log a session and clear it again on its next
+tick. Whether it has finished is the same snapshot test used everywhere else
+for whether a session is running, so there is one rule about that and not two.
 
 ## The browser half
 
@@ -896,7 +912,7 @@ clone builds without touching any shell profile:
 
 ```
 cd android
-./gw :app:testDebugUnitTest     # 316 unit tests
+./gw :app:testDebugUnitTest     # 320 unit tests
 ./gw :app:assembleDebug         # app/build/outputs/apk/debug/app-debug.apk
 ./gw :app:lintDebug
 ```
@@ -923,7 +939,7 @@ Two things worth remembering about this combination:
 ### The phone
 
 `core/` is pure Kotlin with no Android imports, so it is tested on the JVM with
-no device and no emulator. 316 tests cover the plan shape, phase boundaries,
+no device and no emulator. 320 tests cover the plan shape, phase boundaries,
 clock tampering, settings clamping, the lockout case, time formatting, what the
 block screen should do before anything has loaded, how the timer screen sizes
 itself, the day's task split, the three states a task choice can be in, the
@@ -1269,7 +1285,7 @@ transcribed wrongly.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 1001 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 1019 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked

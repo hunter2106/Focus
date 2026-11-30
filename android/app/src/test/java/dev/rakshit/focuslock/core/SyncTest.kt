@@ -386,6 +386,27 @@ class SyncResponseTest {
     }
 
     @Test
+    fun `a session the pc says had already finished is a failure that says so`() {
+        // Only reachable after a long gap between the two devices, now that
+        // the start time travels with the offer. The PC refuses it rather
+        // than writing a finished session to disk, and the phone's own copy
+        // is about to end for the same reason.
+        val result = readSessionResponse(410, """{"error": "that session had already finished"}""")
+        assertTrue(result is ApiResult.Failed)
+        assertTrue((result as ApiResult.Failed).reason.contains("already finished"))
+    }
+
+    @Test
+    fun `a session the pc refused as finished is not read as a conflict`() {
+        // The negative control. Read as a conflict it would put the phone in
+        // front of a button asking which session it meant, when the answer
+        // is that neither is running.
+        val result = readSessionResponse(410, """{"error": "that session had already finished"}""")
+        assertFalse(result is ApiResult.Conflict)
+        assertFalse(result is ApiResult.Ok)
+    }
+
+    @Test
     fun `server errors and anything unexpected are failures`() {
         assertTrue(readSessionResponse(500, "") is ApiResult.Failed)
         assertTrue(readSessionResponse(503, "") is ApiResult.Failed)
@@ -412,10 +433,14 @@ class SyncResponseTest {
  */
 class StartRequestTest {
 
+    /** A session that began four minutes before it was offered. */
+    private val BEGAN = 1_763_955_000_000L
+
+
     @Test
     fun `it carries the settings the pc expects`() {
         val body = startRequestBody(
-            FocusSettings(focusMinutes = 50, sets = 2), "writing", listOf("slack", "discord"),
+            FocusSettings(focusMinutes = 50, sets = 2), BEGAN, "writing", listOf("slack", "discord"),
         )
         val json = JSONObject(body)
         val settings = json.getJSONObject("settings")
@@ -426,7 +451,7 @@ class StartRequestTest {
 
     @Test
     fun `it carries the task and the blocklist`() {
-        val json = JSONObject(startRequestBody(FocusSettings(), "writing", listOf("slack")))
+        val json = JSONObject(startRequestBody(FocusSettings(), BEGAN, "writing", listOf("slack")))
         val allowlist = json.getJSONObject("allowlist")
         assertEquals("writing", allowlist.getString("task"))
         assertEquals("slack", allowlist.getJSONArray("freeze").getString(0))
@@ -434,13 +459,13 @@ class StartRequestTest {
 
     @Test
     fun `settings out of range are clamped before being sent`() {
-        val json = JSONObject(startRequestBody(FocusSettings(focusMinutes = 9999), "", emptyList()))
+        val json = JSONObject(startRequestBody(FocusSettings(focusMinutes = 9999), BEGAN, "", emptyList()))
         assertEquals(180, json.getJSONObject("settings").getInt("focus_minutes"))
     }
 
     @Test
     fun `an empty blocklist is sent as an empty list rather than omitted`() {
-        val json = JSONObject(startRequestBody(FocusSettings(), "", emptyList()))
+        val json = JSONObject(startRequestBody(FocusSettings(), BEGAN, "", emptyList()))
         assertEquals(0, json.getJSONObject("allowlist").getJSONArray("freeze").length())
     }
 
@@ -454,7 +479,7 @@ class StartRequestTest {
             tasks = listOf(Task("Fullstack interview prep"), Task("Javascript guide")),
             dailyMinutes = 360,
         )
-        val json = JSONObject(startRequestBody(FocusSettings(), "", emptyList(), day))
+        val json = JSONObject(startRequestBody(FocusSettings(), BEGAN, "", emptyList(), day))
         val sent = parseDay(json.getJSONObject("day"))
         assertEquals(listOf("Fullstack interview prep", "Javascript guide"),
                      sent.tasks.map { it.name })
@@ -466,16 +491,34 @@ class StartRequestTest {
         // The same parser that reads the PC's payload, so the two directions
         // cannot drift into different spellings of the same thing.
         val day = Day(tasks = listOf(Task("DSA", domains = listOf("leetcode.com"))))
-        val json = JSONObject(startRequestBody(FocusSettings(), "", emptyList(), day))
+        val json = JSONObject(startRequestBody(FocusSettings(), BEGAN, "", emptyList(), day))
         val sent = parseDay(json.getJSONObject("day"))
         assertEquals(listOf("leetcode.com"), sent.tasks.first().domains)
+    }
+
+    @Test
+    fun `it carries the time the session began`() {
+        // The bug this closes: without it the PC stamped its own clock on an
+        // arriving session, so the seconds the push takes were thrown away,
+        // the plan began again from zero and the phone, adopting the reply,
+        // restarted with it.
+        val json = JSONObject(startRequestBody(FocusSettings(), BEGAN, "", emptyList()))
+        assertEquals(BEGAN, json.getLong("start_wall_ms"))
+    }
+
+    @Test
+    fun `the start time is sent as a number rather than text`() {
+        // It is compared for exact equality against the PC's copy, and "123"
+        // is not 123 on the other side of the wire.
+        val json = JSONObject(startRequestBody(FocusSettings(), BEGAN, "", emptyList()))
+        assertTrue(json.get("start_wall_ms") is Number)
     }
 
     @Test
     fun `a day is always present even when there are no tasks`() {
         // One shape rather than two. A caller reading the body never has to
         // ask whether the field is there.
-        val json = JSONObject(startRequestBody(FocusSettings(), "", emptyList()))
+        val json = JSONObject(startRequestBody(FocusSettings(), BEGAN, "", emptyList()))
         assertEquals(0, parseDay(json.getJSONObject("day")).tasks.size)
     }
 }

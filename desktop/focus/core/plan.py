@@ -236,6 +236,45 @@ def adopt(start_wall_ms: int, now_wall_ms: int, now_boot_ms: int) -> SessionStar
     return SessionStart(wall_ms=int(start_wall_ms), boot_ms=int(now_boot_ms) - age)
 
 
+def offered_start(raw: object, now_wall_ms: int) -> int:
+    """
+    When a session another device is offering began, as a wall clock time this
+    machine can record.
+
+    This exists because the daemon used to stamp an incoming session with its
+    own clock, which threw away however long the session had already been
+    running. Starting one on the phone takes a few seconds to reach the PC,
+    and those seconds were not a rounding error: the PC began the plan again
+    from zero, the phone adopted the PC's newer start time back, and a session
+    you had already begun restarted in front of you.
+
+    Two things are sanitised rather than trusted, and only two.
+
+    A time in the future becomes now, so a phone whose clock runs fast cannot
+    buy itself a head start on the plan: a focus phase that ends early is the
+    one failure this project cannot tolerate.
+
+    Anything that is not a usable number becomes now, which is also what an
+    older build sending no start time at all gets. That is the previous
+    behaviour, kept on purpose, so a phone that has not been updated still
+    pairs and still starts sessions rather than failing in a way that looks
+    like the network.
+
+    A time in the past is taken as given, however old. A session older than
+    its own plan is already over, and is refused where that is decided rather
+    than quietly moved forward to a time that would make it look live.
+    """
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return int(now_wall_ms)
+    try:
+        value = int(raw)
+    except (OverflowError, ValueError):
+        return int(now_wall_ms)
+    if value <= 0 or value > now_wall_ms:
+        return int(now_wall_ms)
+    return value
+
+
 @dataclass(frozen=True)
 class Session:
     """The whole session: one plan, one start. Nothing derived is stored."""

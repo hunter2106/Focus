@@ -59,7 +59,7 @@ from typing import Any
 
 from .activity import ReportedProgress
 from .allowlist import Allowlist
-from .plan import FocusSettings, Session, SessionStart
+from .plan import FocusSettings, Session, adopt, offered_start
 from .state import StoredState
 from .tasks import Day
 
@@ -242,7 +242,15 @@ def parse_report(body: bytes, now_wall_ms: int) -> ReportedProgress | None:
 
 
 def parse_start(body: bytes, now_wall_ms: int, now_boot_ms: int) -> StoredState | None:
-    """A session to start from a request body, or None if it cannot be read."""
+    """
+    A session to start from a request body, or None if it cannot be read.
+
+    The start time comes from the body when the caller sent one, so a session
+    that began on the phone arrives here as old as it really is instead of
+    beginning again. offered_start says what is trusted and what is not, and
+    adopt turns that one wall clock time into the local pair, exactly as the
+    phone does with a session going the other way.
+    """
     try:
         raw = json.loads(body or b"{}")
     except (json.JSONDecodeError, UnicodeDecodeError):
@@ -263,7 +271,11 @@ def parse_start(body: bytes, now_wall_ms: int, now_boot_ms: int) -> StoredState 
     return StoredState(
         session=Session(
             settings=settings,
-            start=SessionStart(wall_ms=int(now_wall_ms), boot_ms=int(now_boot_ms)),
+            start=adopt(
+                start_wall_ms=offered_start(raw.get("start_wall_ms"), now_wall_ms),
+                now_wall_ms=now_wall_ms,
+                now_boot_ms=now_boot_ms,
+            ),
         ),
         allowlist=allowlist,
         # The day the caller sent, which in practice is this PC's own task
@@ -378,6 +390,22 @@ def handle(
     requested = parse_start(request.body, now_wall_ms, now_boot_ms)
     if requested is None:
         return Outcome(400, {"error": "could not read the requested session"})
+
+    # A session old enough to have finished is refused rather than written.
+    # Now that the caller's start time is honoured, an offer can arrive with
+    # its plan already run out, and saving one would have the daemon hold
+    # nothing, log a session, and clear it again on its next tick. The test
+    # is the same snapshot the rest of the file uses for "is this running",
+    # so there is one rule about when a session is over rather than two.
+    if requested.session.snapshot(now_wall_ms, now_boot_ms) is None:
+        return Outcome(
+            410,
+            {
+                "error": "that session had already finished",
+                "started_wall_ms": requested.session.start.wall_ms,
+                "total_ms": requested.session.settings.build_plan().total_ms,
+            },
+        )
 
     return Outcome(
         200,

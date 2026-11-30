@@ -265,12 +265,71 @@ class StartingASession(unittest.TestCase):
         self.assertEqual(outcome.start.session.settings.sets, 2)
         self.assertEqual(outcome.start.allowlist.freeze, ("slack",))
 
-    def test_the_session_starts_now_rather_than_whenever_the_caller_thinks(self):
-        # A caller choosing its own start time could backdate a session into
-        # its final phase and so skip it.
-        outcome = ask("POST", "/session", body=b'{"start_wall_ms": 0}')
+    def test_a_session_that_began_on_the_phone_arrives_as_old_as_it_is(self):
+        # The bug this closes. Starting a session on the phone takes a few
+        # seconds to reach the PC, and the PC used to stamp its own clock on
+        # whatever arrived: it began the plan again from zero, the phone
+        # adopted that newer start time back, and a session already under way
+        # restarted in front of you.
+        age = 4 * MINUTE_MS
+        body = json.dumps({"start_wall_ms": NOW - age}).encode()
+        outcome = ask("POST", "/session", body=body)
+        self.assertEqual(outcome.status, 200)
+        self.assertEqual(outcome.start.session.start.wall_ms, NOW - age)
+        # And it lands in the same place in the plan, which is the thing the
+        # wall clock was carried for. Boot time is rebuilt locally by adopt.
+        self.assertEqual(outcome.start.session.start.boot_ms, BOOT - age)
+        self.assertEqual(
+            outcome.start.session.snapshot(NOW, BOOT).elapsed_in_phase_ms, age
+        )
+
+    def test_the_start_time_comes_back_in_the_reply_unchanged(self):
+        # The phone adopts what the reply says, so this is what stops it
+        # moving its own session to a different start a moment later.
+        age = 30_000
+        body = json.dumps({"start_wall_ms": NOW - age}).encode()
+        outcome = ask("POST", "/session", body=body)
+        self.assertEqual(outcome.payload["session"]["start_wall_ms"], NOW - age)
+
+    def test_a_start_time_in_the_future_is_not_taken_as_given(self):
+        # The one thing a caller may not do. Backdating only means starting a
+        # session later than it says, which nothing stops anyway, and a
+        # running session is refused rather than replaced; but a start in the
+        # future would shorten the focus phase it lands in.
+        outcome = ask("POST", "/session", body=b'{"start_wall_ms": 9999999999999999}')
         self.assertEqual(outcome.start.session.start.wall_ms, NOW)
         self.assertEqual(outcome.start.session.start.boot_ms, BOOT)
+
+    def test_a_caller_that_sends_no_start_time_still_starts_now(self):
+        # An older build of the phone, which is the only caller that does
+        # this. It pairs and starts sessions exactly as it did before.
+        for body in (b"{}", b'{"start_wall_ms": 0}', b'{"start_wall_ms": "now"}'):
+            with self.subTest(body=body):
+                outcome = ask("POST", "/session", body=body)
+                self.assertEqual(outcome.status, 200)
+                self.assertEqual(outcome.start.session.start.wall_ms, NOW)
+                self.assertEqual(outcome.start.session.start.boot_ms, BOOT)
+
+    def test_a_session_whose_plan_has_run_out_is_refused_rather_than_saved(self):
+        # Only reachable now that the caller's time is honoured, and only
+        # after a long gap between the two devices. Saving it would have the
+        # daemon log a session, hold nothing, and clear it on its next tick.
+        total = FocusSettings().build_plan().total_ms
+        body = json.dumps({"start_wall_ms": NOW - total - 1}).encode()
+        outcome = ask("POST", "/session", body=body)
+        self.assertEqual(outcome.status, 410)
+        self.assertIsNone(outcome.start)
+        self.assertEqual(outcome.payload["total_ms"], total)
+
+    def test_a_session_with_one_millisecond_left_is_still_taken(self):
+        # The negative control for the refusal above: the boundary belongs to
+        # the session, not to the refusal, so a plan that has not quite run
+        # out is accepted.
+        total = FocusSettings().build_plan().total_ms
+        body = json.dumps({"start_wall_ms": NOW - total + 1}).encode()
+        outcome = ask("POST", "/session", body=body)
+        self.assertEqual(outcome.status, 200)
+        self.assertIsNotNone(outcome.start)
 
     def test_an_empty_body_starts_a_default_session(self):
         outcome = ask("POST", "/session", body=b"")

@@ -64,9 +64,9 @@ data class PcUiState(
  * Every decision it makes comes from core/Sync.kt, which is pure and tested.
  * What is left here is sequencing: ask, then act on the answer, then tell the
  * screen. The one rule worth stating is that a push ends by adopting what the
- * PC returns, because the PC stamps a session with its own clock and a phone
- * keeping its own start time would be in conflict with the session it just
- * created.
+ * PC returns. The start time now travels with the offer, so in the ordinary
+ * case that adoption changes nothing; it is there for the one thing the PC
+ * will not take as given, a start time in the future.
  */
 class PcViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -342,10 +342,11 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
     /**
      * Offers this phone's session to the PC, then adopts what comes back.
      *
-     * The second half is not politeness. The PC stamps a session with its own
-     * clock, so without adopting the reply the two devices would hold
-     * different start times for the same session and read as a conflict for
-     * the rest of it.
+     * The second half is not politeness. The two devices have to hold the
+     * same start time for the same session or they read as a conflict for the
+     * rest of it, and the PC has the last word on what that time is. It takes
+     * the one sent here as given, which is the whole point of sending it, but
+     * it will not accept a start in the future, so the reply is what decides.
      */
     fun pushLocal() {
         val pairing = _state.value.pairing
@@ -378,7 +379,18 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
                 chosen = store.chosenNow(),
                 dayStartWallMs = dayStartWallMs(System.currentTimeMillis()),
             )?.name.orEmpty()
-            when (val result = api(pairing).startSession(local.settings, task, blocked, day)) {
+            val result = api(pairing).startSession(
+                settings = local.settings,
+                // The session this phone is already in, at the time it
+                // actually began. Letting the PC stamp its own clock on it
+                // is what had a session started here restart a few seconds
+                // later, once the push got through.
+                startWallMs = local.start.wallMs,
+                task = task,
+                blocking = blocked,
+                day = day,
+            )
+            when (result) {
                 is ApiResult.Ok -> {
                     val accepted = result.session
                     if (accepted != null) {

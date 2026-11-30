@@ -16,7 +16,7 @@ import urllib.error
 import urllib.request
 
 from focus.core.api import Request
-from focus.server import TOKEN_HEADER, SessionServer
+from focus.server import TOKEN_HEADER, SessionServer, now_wall_ms
 from focus.store import SessionStore, TokenStore
 
 
@@ -190,6 +190,25 @@ class OverRealHttp(Harness):
         self.assertEqual(status, 200)
         self.assertEqual([t["name"] for t in payload["day"]["tasks"]], ["Fullstack prep"])
         self.assertEqual(self.sessions.load().day.daily_minutes, 360)
+
+    def test_a_session_started_over_the_wire_keeps_the_time_it_began(self):
+        # End to end, because the whole bug was a few seconds between the
+        # phone starting a session and the request arriving: the PC wrote its
+        # own clock over the one it was sent, so the plan began again and the
+        # phone, adopting the reply, restarted with it.
+        began = now_wall_ms() - 7 * 60_000
+        status, payload = self._call(
+            "POST", "/session", {"start_wall_ms": began}, token=self.token,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["session"]["start_wall_ms"], began)
+        self.assertEqual(self.sessions.load().session.start.wall_ms, began)
+        # Seven minutes into a twenty five minute first phase, which is the
+        # fact the timer on either device draws.
+        status, payload = self._call("GET", "/session", token=self.token)
+        self.assertEqual(payload["phase"]["index"], 1)
+        self.assertLess(payload["phase"]["remaining_ms"], 18 * 60_000 + 2_000)
+        self.assertGreater(payload["phase"]["remaining_ms"], 18 * 60_000 - 2_000)
 
     def test_an_oversized_body_is_not_read_into_memory(self):
         status, _ = self._call("POST", "/session", {"filler": "x" * 200_000}, token=self.token)

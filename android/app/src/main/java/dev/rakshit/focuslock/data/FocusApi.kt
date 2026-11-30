@@ -75,18 +75,21 @@ class FocusApi(
     /**
      * Offers this phone's session to the PC.
      *
-     * The PC stamps a session with its own clock when it accepts one, so the
-     * reply carries the session that now exists on both sides and the caller
-     * is expected to adopt it. Keeping the phone's own start time would leave
-     * the two devices in conflict over the session they had just agreed on.
+     * The start time goes with it, so the PC joins the session already under
+     * way instead of beginning the plan again: the few seconds this request
+     * takes used to be enough to see the timer jump back to zero. The reply
+     * still carries the session as the PC recorded it and the caller is still
+     * expected to adopt it, because the PC has the last word on the one case
+     * it refuses to take as given, a start time in the future.
      */
     suspend fun startSession(
         settings: FocusSettings,
+        startWallMs: Long,
         task: String,
         blocking: Collection<String>,
         day: Day = Day(),
     ): ApiResult = withContext(Dispatchers.IO) {
-        val body = startRequestBody(settings, task, blocking, day).toByteArray()
+        val body = startRequestBody(settings, startWallMs, task, blocking, day).toByteArray()
         val connection = try {
             open("/session", "POST").apply {
                 doOutput = true

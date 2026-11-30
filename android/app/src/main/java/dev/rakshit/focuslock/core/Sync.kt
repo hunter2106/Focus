@@ -163,10 +163,13 @@ val SyncAction.isAutomatic: Boolean
  * values however far apart their clocks are. A tolerance would only serve to
  * hide a genuine divergence as an approximate match.
  *
- * It follows that a push has to finish by adopting what the PC returns. The
- * PC stamps a session with its own clock when it accepts one, so a phone that
- * kept its own start time would be in [CONFLICT] with the session it had just
- * created.
+ * It follows that a push has to carry the start time rather than let the PC
+ * choose one. It used to stamp an accepted session with its own clock, which
+ * put the two devices seconds apart on a session they had just agreed on;
+ * the phone adopted the PC's newer time to get back out of [CONFLICT], and
+ * what that looked like was the timer restarting. The time is sent now, and
+ * the reply is still adopted for the one case the PC refuses to take as
+ * given, a start in the future.
  */
 fun isSameSession(local: LocalSession, remote: RemoteSession): Boolean =
     local.start.wallMs == remote.startWallMs
@@ -486,6 +489,11 @@ fun readSessionResponse(status: Int, body: String): ApiResult = when (status) {
     401, 403 -> ApiResult.Unauthorised
     409 -> ApiResult.Conflict(parseSessionPayload(body))
     405 -> ApiResult.Failed("the PC refused that; ending a session needs root on it")
+    // The PC was offered a session whose plan had already run out. It can
+    // only happen with a long gap between the two devices, and saying so is
+    // the honest answer: nothing is running there, and this phone's own copy
+    // is about to finish for the same reason.
+    410 -> ApiResult.Failed("that session had already finished, so the PC did not take it")
     in 500..599 -> ApiResult.Failed("the PC reported an error ($status)")
     else -> ApiResult.Failed("unexpected reply from the PC ($status)")
 }
@@ -514,6 +522,17 @@ fun looksLikeNoSession(body: String): Boolean {
 fun startRequestBody(
     settings: FocusSettings,
     /**
+     * When this session actually began, in wall clock milliseconds.
+     *
+     * Not optional, and not defaulted to the current time, because leaving
+     * it out is precisely the bug this closes: the PC used to stamp an
+     * arriving session with its own clock, so the few seconds it takes to
+     * reach the PC were thrown away and the plan began again from zero in
+     * front of you. A caller that has a session has its start time; there is
+     * nothing here for a default to stand in for.
+     */
+    startWallMs: Long,
+    /**
      * The task this session claims, or empty for one that claims none.
      *
      * The PC takes this as its own standing choice through adopt_choice, so
@@ -537,6 +556,11 @@ fun startRequestBody(
     return JSONObject()
         .put("settings", settingsJson)
         .put("allowlist", allowlistJson)
+        // The one fact that makes this a shared session rather than a new
+        // one. The PC honours it through offered_start, refusing only a time
+        // in the future, so adopting the reply afterwards lands on the same
+        // start rather than a later one.
+        .put("start_wall_ms", startWallMs)
         // The day goes with it, always, even when it is empty. The daemon
         // runs as root and cannot read the config in your home: sudo
         // focusctl resolves that through SUDO_USER and a service started at
