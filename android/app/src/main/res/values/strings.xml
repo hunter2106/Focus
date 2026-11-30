@@ -40,7 +40,7 @@
 
     <string name="setup_intro">Android gives no app the power to block another one outright, so these grants are what make the blocking work. Each one opens a system screen, because only you can switch them on.</string>
     <string name="setup_accessibility_title">Accessibility service</string>
-    <string name="setup_accessibility_body">Lets Focus see which app comes to the front so it can bounce the blocked ones. It asks only for the window change event, never for the contents of your screen. Find Focus under Installed apps.</string>
+    <string name="setup_accessibility_body">Lets Focus see which app comes to the front so it can bounce the blocked ones, and see that a tap or a scroll happened so it can tell whether you were actually here. It never asks for the contents of your screen, and nothing is read off a tap beyond the moment it arrived. Find Focus under Installed apps.</string>
     <string name="setup_admin_title">Uninstall protection</string>
     <string name="setup_admin_body">Makes Focus a device admin, which stops it being uninstalled while this is on. Turning it off again is the way to remove the app.</string>
     <string name="setup_battery_title">Unrestricted battery</string>
@@ -75,7 +75,7 @@
     <string name="notification_not_ended_title">Ended here, but not on your PC</string>
     <string name="notification_not_ended_text">Your PC could not be reached, so its session is still running and this phone will rejoin it. Stop it on the PC with sudo focusctl stop, or try again once they are on the same wifi.</string>
 
-    <string name="accessibility_description">Watches which app comes to the front during a focus phase, so the apps you picked can be held back until the break. It reads the package name of the window only, never the contents of your screen.</string>
+    <string name="accessibility_description">Watches which app comes to the front during a focus phase, so the apps you picked can be held back until the break, and notices that the screen was tapped or scrolled, so the timer can tell the minutes you were here from the minutes that merely passed. It reads the package name of the window only, never the contents of your screen, and from a tap or a scroll it keeps nothing but the time.</string>
     <string name="device_admin_label">Focus uninstall protection</string>
     <string name="device_admin_explanation">Stops Focus being uninstalled on an impulse during a focus session. It takes no other control of the phone.</string>
     <string name="device_admin_disable_warning">Turning this off lets Focus be uninstalled, so a focus session is no longer protected from a moment of weakness.</string>

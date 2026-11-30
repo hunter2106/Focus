@@ -435,9 +435,15 @@ class Studied:
     def describe(self) -> str:
         if self.focus_elapsed_ms <= 0:
             return "Not in a focus block yet"
+        # format_worked for both figures, because both are being watched and
+        # both start at zero. Neither is a plan length: the second one is the
+        # focus time spent so far, which grows with the first. Fixing only
+        # the first left the opening sentence of every session reading
+        # "Worked 12s of 0 min focus so far, 60%", which is the same broken
+        # number one place to the right.
         text = (
-            f"Worked {format_span(self.worked_ms)} of "
-            f"{format_span(self.focus_elapsed_ms)} focus so far, {self.percent}%"
+            f"Worked {format_worked(self.worked_ms)} of "
+            f"{format_worked(self.focus_elapsed_ms)} focus so far, {self.percent}%"
         )
         # A minute of slop is sampling noise rather than a gap worth naming.
         if self.unwatched_ms >= 60_000:

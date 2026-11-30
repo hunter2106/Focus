@@ -6,6 +6,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import dev.rakshit.focuslock.core.ActivityRecord
+import dev.rakshit.focuslock.core.LiveActivity
+import dev.rakshit.focuslock.core.readOnlyLive
+import dev.rakshit.focuslock.service.InputWatch
 import dev.rakshit.focuslock.core.LocalSession
 import dev.rakshit.focuslock.core.PhaseSnapshot
 import dev.rakshit.focuslock.core.SegmentBoard
@@ -135,4 +139,48 @@ private fun ActiveSession?.faceNow(): TimerFace = timerFace(
     session = this?.asLocal(),
     nowWallMs = System.currentTimeMillis(),
     nowRealtimeMs = SystemClock.elapsedRealtime(),
+)
+
+/**
+ * What the tracking says right now, re-read every second.
+ *
+ * Read only: the foreground service owns the measuring, and a second thing
+ * adding up the same spans would be a second answer. This turns what it has
+ * written down into the line on the screen, and adds the one fact that is not
+ * in the store, whether the phone was touched in the last ten seconds.
+ *
+ * Every second rather than every five, because the service's sampling interval
+ * is about what it costs to wake a sleeping phone and this is about a screen
+ * you are already looking at. The dot would otherwise take up to five seconds
+ * to notice your thumb.
+ */
+@Composable
+fun rememberOwnActivity(
+    session: ActiveSession?,
+    records: List<ActivityRecord>,
+    chosen: String,
+): State<LiveActivity> {
+    val live = remember(session, records, chosen) {
+        mutableStateOf(liveNow(session, records, chosen))
+    }
+    LaunchedEffect(session, records, chosen) {
+        while (true) {
+            delay(1_000)
+            live.value = liveNow(session, records, chosen)
+        }
+    }
+    return live
+}
+
+private fun liveNow(
+    session: ActiveSession?,
+    records: List<ActivityRecord>,
+    chosen: String,
+): LiveActivity = readOnlyLive(
+    records = records,
+    session = session?.asLocal(),
+    nowWallMs = System.currentTimeMillis(),
+    nowRealtimeMs = SystemClock.elapsedRealtime(),
+    idleMs = InputWatch.idleMs(),
+    chosen = chosen,
 )

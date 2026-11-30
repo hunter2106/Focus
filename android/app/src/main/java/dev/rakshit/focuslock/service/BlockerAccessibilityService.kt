@@ -21,14 +21,21 @@ import kotlinx.coroutines.launch
 
 /**
  * Watches which app comes to the foreground and bounces the blocked ones while
- * a focus phase is running.
+ * a focus phase is running, and notices that the phone is being used.
  *
- * It asks for the window state event only, not window content, so it never
- * reads what is on screen. The package name in the event is all it needs.
+ * It never reads window content, so it cannot see what is on screen. What
+ * arrives is the package name of a window that changed, or the bare fact that
+ * something was tapped or scrolled. The blocking uses the first; the tracking
+ * uses only the fact that an event happened at all, and throws everything else
+ * about it away.
  *
- * There is no polling loop. The session and the plan are cached, and the phase
- * is computed from them at the moment an event arrives, which is the only
- * moment the answer matters.
+ * Only window changes drive the blocking, exactly as before. A tap inside an
+ * app that is already open cannot make the block screen appear, so adding the
+ * other two event types changed nothing about what gets held.
+ *
+ * There is no polling loop here. The session and the plan are cached, and the
+ * phase is computed from them at the moment an event arrives, which is the
+ * only moment the answer matters.
  */
 class BlockerAccessibilityService : AccessibilityService() {
 
@@ -69,7 +76,25 @@ class BlockerAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        val packageName = event?.packageName?.toString() ?: return
+        if (event == null) return
+
+        // Noticed first, and whether or not a session is running. The reading
+        // is "when was this phone last touched", which is true of the phone
+        // rather than of the session, and the tracker is the only thing that
+        // decides whether a given moment counts for anything.
+        //
+        // Our own windows are left out. The block screen appears because this
+        // app launched it, so counting that would be the app noticing itself;
+        // a real tap on it arrives through the activity instead.
+        val type = event.eventType
+        val windowChange = type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        val fromThisApp = event.packageName?.toString() == applicationContext.packageName
+        if (!(windowChange && fromThisApp)) InputWatch.noticed(this)
+
+        // Blocking is driven by window changes only, as it always was.
+        if (!windowChange) return
+
+        val packageName = event.packageName?.toString() ?: return
         val activeSession = session ?: return
         val activePlan = plan ?: return
 

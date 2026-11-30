@@ -3,7 +3,9 @@ package dev.rakshit.focuslock.ui
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
+import dev.rakshit.focuslock.service.InputWatch
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -36,6 +38,22 @@ import dev.rakshit.focuslock.data.appLabel
  * the phone: home, recents and Settings all still work from here.
  */
 class BlockActivity : ComponentActivity() {
+
+    /**
+     * Every touch in this app is an input, counted the same as one anywhere
+     * else on the phone.
+     *
+     * The accessibility service sees taps and scrolls across the system, but
+     * what Compose reports to it is a semantics event rather than the touch
+     * itself, so a drag on the clock or a scroll of this screen could pass
+     * unseen. This is the certain reading for our own windows, and the two
+     * agreeing twice about the same moment costs nothing: the latest one is
+     * all that is kept.
+     */
+    override fun dispatchTouchEvent(event: MotionEvent?): Boolean {
+        InputWatch.noticed(this)
+        return super.dispatchTouchEvent(event)
+    }
 
     companion object {
         private const val EXTRA_PACKAGE = "blocked_package"

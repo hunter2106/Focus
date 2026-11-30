@@ -1,0 +1,853 @@
+{
+  "badges": [
+    {
+      "state": "off",
+      "studied": null,
+      "text": "",
+      "tracking": false,
+      "worked_today_ms": 0,
+      "working": false
+    },
+    {
+      "state": "off",
+      "studied": null,
+      "text": "20 min today",
+      "tracking": false,
+      "worked_today_ms": 1200000,
+      "working": false
+    },
+    {
+      "state": "off",
+      "studied": null,
+      "text": "30s today",
+      "tracking": false,
+      "worked_today_ms": 30000,
+      "working": false
+    },
+    {
+      "state": "off",
+      "studied": {
+        "focus_elapsed_ms": 600000,
+        "watched_ms": 300000,
+        "worked_ms": 300000
+      },
+      "text": "not tracked",
+      "tracking": false,
+      "worked_today_ms": 300000,
+      "working": false
+    },
+    {
+      "state": "working",
+      "studied": {
+        "focus_elapsed_ms": 600000,
+        "watched_ms": 300000,
+        "worked_ms": 300000
+      },
+      "text": "\u25cf 5 min",
+      "tracking": true,
+      "worked_today_ms": 300000,
+      "working": true
+    },
+    {
+      "state": "resting",
+      "studied": {
+        "focus_elapsed_ms": 600000,
+        "watched_ms": 300000,
+        "worked_ms": 300000
+      },
+      "text": "\u25cb 5 min",
+      "tracking": true,
+      "worked_today_ms": 300000,
+      "working": false
+    },
+    {
+      "state": "working",
+      "studied": {
+        "focus_elapsed_ms": 60000,
+        "watched_ms": 30000,
+        "worked_ms": 30000
+      },
+      "text": "\u25cf 30s",
+      "tracking": true,
+      "worked_today_ms": 30000,
+      "working": true
+    },
+    {
+      "state": "working",
+      "studied": {
+        "focus_elapsed_ms": 600000,
+        "watched_ms": 0,
+        "worked_ms": 0
+      },
+      "text": "\u25cf 0s",
+      "tracking": true,
+      "worked_today_ms": 0,
+      "working": true
+    }
+  ],
+  "credit": [
+    {
+      "clamped_threshold_ms": 10000,
+      "current": {
+        "idle_ms": 0,
+        "now_ms": 11000
+      },
+      "current_working": true,
+      "previous": {
+        "idle_ms": 0,
+        "now_ms": 10000
+      },
+      "previous_working": true,
+      "threshold_ms": 10000,
+      "watched_ms": 1000,
+      "worked_ms": 1000
+    },
+    {
+      "clamped_threshold_ms": 10000,
+      "current": {
+        "idle_ms": 1500,
+        "now_ms": 11000
+      },
+      "current_working": true,
+      "previous": {
+        "idle_ms": 500,
+        "now_ms": 10000
+      },
+      "previous_working": true,
+      "threshold_ms": 10000,
+      "watched_ms": 1000,
+      "worked_ms": 1000
+    },
+    {
+      "clamped_threshold_ms": 10000,
+      "current": {
+        "idle_ms": 10600,
+        "now_ms": 11000
+      },
+      "current_working": false,
+      "previous": {
+        "idle_ms": 0,
+        "now_ms": 10000
+      },
+      "previous_working": true,
+      "threshold_ms": 10000,
+      "watched_ms": 1000,
+      "worked_ms": 400
+    },
+    {
+      "clamped_threshold_ms": 10000,
+      "current": {
+        "idle_ms": 10000,
+        "now_ms": 11000
+      },
+      "current_working": false,
+      "previous": {
+        "idle_ms": 0,
+        "now_ms": 10000
+      },
+      "previous_working": true,
+      "threshold_ms": 10000,
+      "watched_ms": 1000,
+      "worked_ms": 1000
+    },
+    {
+      "clamped_threshold_ms": 10000,
+      "current": {
+        "idle_ms": 11000,
+        "now_ms": 11000
+      },
+      "current_working": false,
+      "previous": {
+        "idle_ms": 0,
+        "now_ms": 10000
+      },
+      "previous_working": true,
+      "threshold_ms": 10000,
+      "watched_ms": 1000,
+      "worked_ms": 0
+    },
+    {
+      "clamped_threshold_ms": 10000,
+      "current": {
+        "idle_ms": 10999,
+        "now_ms": 11000
+      },
+      "current_working": false,
+      "previous": {
+        "idle_ms": 0,
+        "now_ms": 10000
+      },
+      "previous_working": true,
+      "threshold_ms": 10000,
+      "watched_ms": 1000,
+      "worked_ms": 1
+    },
+    {
+      "clamped_threshold_ms": 10000,
+      "current": {
+        "idle_ms": 9500,
+        "now_ms": 11000
+      },
+      "current_working": true,
+      "previous": {
+        "idle_ms": 0,
+        "now_ms": 10000
+      },
+      "previous_working": true,
+      "threshold_ms": 10000,
+      "watched_ms": 1000,
+      "worked_ms": 1000
+    },
+    {
+      "clamped_threshold_ms": 10000,
+      "current": {
+        "idle_ms": 21000,
+        "now_ms": 11000
+      },
+      "current_working": false,
+      "previous": {
+        "idle_ms": 20000,
+        "now_ms": 10000
+      },
+      "previous_working": false,
+      "threshold_ms": 10000,
+      "watched_ms": 1000,
+      "worked_ms": 0
+    },
+    {
+      "clamped_threshold_ms": 10000,
+      "current": {
+        "idle_ms": 11000,
+        "now_ms": 11000
+      },
+      "current_working": false,
+      "previous": {
+        "idle_ms": 10000,
+        "now_ms": 10000
+      },
+      "previous_working": false,
+      "threshold_ms": 10000,
+      "watched_ms": 1000,
+      "worked_ms": 0
+    },
+    {
+      "clamped_threshold_ms": 10000,
+      "current": {
+        "idle_ms": 0,
+        "now_ms": 11000
+      },
+      "current_working": true,
+      "previous": {
+        "idle_ms": 25000,
+        "now_ms": 10000
+      },
+      "previous_working": false,
+      "threshold_ms": 10000,
+      "watched_ms": 1000,
+      "worked_ms": 1000
+    },
+    {
+      "clamped_threshold_ms": 10000,
+      "current": {
+        "idle_ms": 100,
+        "now_ms": 25000
+      },
+      "current_working": true,
+      "previous": {
+        "idle_ms": 25000,
+        "now_ms": 10000
+      },
+      "previous_working": false,
+      "threshold_ms": 10000,
+      "watched_ms": 15000,
+      "worked_ms": 15000
+    },
+    {
+      "clamped_threshold_ms": 10000,
+      "current": {
+        "idle_ms": 0,
+        "now_ms": 60000
+      },
+      "current_working": true,
+      "previous": {
+        "idle_ms": 0,
+        "now_ms": 10000
+      },
+      "previous_working": true,
+      "threshold_ms": 10000,
+      "watched_ms": 0,
+      "worked_ms": 0
+    },
+    {
+      "clamped_threshold_ms": 10000,
+      "current": {
+        "idle_ms": 0,
+        "now_ms": 40000
+      },
+      "current_working": true,
+      "previous": {
+        "idle_ms": 0,
+        "now_ms": 10000
+      },
+      "previous_working": true,
+      "threshold_ms": 10000,
+      "watched_ms": 30000,
+      "worked_ms": 30000
+    },
+    {
+      "clamped_threshold_ms": 10000,
+      "current": {
+        "idle_ms": 0,
+        "now_ms": 40001
+      },
+      "current_working": true,
+      "previous": {
+        "idle_ms": 0,
+        "now_ms": 10000
+      },
+      "previous_working": true,
+      "threshold_ms": 10000,
+      "watched_ms": 0,
+      "worked_ms": 0
+    },
+    {
+      "clamped_threshold_ms": 10000,
+      "current": {
+        "idle_ms": 0,
+        "now_ms": 10000
+      },
+      "current_working": true,
+      "previous": {
+        "idle_ms": 0,
+        "now_ms": 10000
+      },
+      "previous_working": true,
+      "threshold_ms": 10000,
+      "watched_ms": 0,
+      "worked_ms": 0
+    },
+    {
+      "clamped_threshold_ms": 10000,
+      "current": {
+        "idle_ms": 0,
+        "now_ms": 9000
+      },
+      "current_working": true,
+      "previous": {
+        "idle_ms": 0,
+        "now_ms": 10000
+      },
+      "previous_working": true,
+      "threshold_ms": 10000,
+      "watched_ms": 0,
+      "worked_ms": 0
+    },
+    {
+      "clamped_threshold_ms": 10000,
+      "current": {
+        "idle_ms": -5000,
+        "now_ms": 11000
+      },
+      "current_working": false,
+      "previous": {
+        "idle_ms": -5000,
+        "now_ms": 10000
+      },
+      "previous_working": false,
+      "threshold_ms": 10000,
+      "watched_ms": 1000,
+      "worked_ms": 1000
+    },
+    {
+      "clamped_threshold_ms": 5000,
+      "current": {
+        "idle_ms": 3000,
+        "now_ms": 11000
+      },
+      "current_working": true,
+      "previous": {
+        "idle_ms": 0,
+        "now_ms": 10000
+      },
+      "previous_working": true,
+      "threshold_ms": 5000,
+      "watched_ms": 1000,
+      "worked_ms": 1000
+    },
+    {
+      "clamped_threshold_ms": 5000,
+      "current": {
+        "idle_ms": 3000,
+        "now_ms": 11000
+      },
+      "current_working": true,
+      "previous": {
+        "idle_ms": 0,
+        "now_ms": 10000
+      },
+      "previous_working": true,
+      "threshold_ms": 2000,
+      "watched_ms": 1000,
+      "worked_ms": 1000
+    },
+    {
+      "clamped_threshold_ms": 120000,
+      "current": {
+        "idle_ms": 30000,
+        "now_ms": 11000
+      },
+      "current_working": true,
+      "previous": {
+        "idle_ms": 0,
+        "now_ms": 10000
+      },
+      "previous_working": true,
+      "threshold_ms": 600000,
+      "watched_ms": 1000,
+      "worked_ms": 1000
+    },
+    {
+      "clamped_threshold_ms": 10000,
+      "current": {
+        "idle_ms": 5000,
+        "now_ms": 15000
+      },
+      "current_working": true,
+      "previous": {
+        "idle_ms": 0,
+        "now_ms": 10000
+      },
+      "previous_working": true,
+      "threshold_ms": 10000,
+      "watched_ms": 5000,
+      "worked_ms": 5000
+    },
+    {
+      "clamped_threshold_ms": 10000,
+      "current": {
+        "idle_ms": 2000,
+        "now_ms": 15000
+      },
+      "current_working": true,
+      "previous": {
+        "idle_ms": 0,
+        "now_ms": 10000
+      },
+      "previous_working": true,
+      "threshold_ms": 10000,
+      "watched_ms": 5000,
+      "worked_ms": 5000
+    }
+  ],
+  "days": [
+    {
+      "day_start_wall_ms": 1700000000000,
+      "sessions": [],
+      "today_by_task": {},
+      "worked_today_ms": 0
+    },
+    {
+      "day_start_wall_ms": 1700000000000,
+      "sessions": [
+        {
+          "by_task": {
+            "DSA": 1200000
+          },
+          "start_wall_ms": 1700032400000,
+          "worked_ms": 1200000
+        }
+      ],
+      "today_by_task": {
+        "DSA": 1200000
+      },
+      "worked_today_ms": 1200000
+    },
+    {
+      "day_start_wall_ms": 1700000000000,
+      "sessions": [
+        {
+          "by_task": {
+            "DSA": 1200000
+          },
+          "start_wall_ms": 1700032400000,
+          "worked_ms": 1200000
+        },
+        {
+          "by_task": {
+            "DSA": 900000,
+            "Javascript guide": 1200000
+          },
+          "start_wall_ms": 1700039600000,
+          "worked_ms": 2100000
+        }
+      ],
+      "today_by_task": {
+        "DSA": 2100000,
+        "Javascript guide": 1200000
+      },
+      "worked_today_ms": 3300000
+    },
+    {
+      "day_start_wall_ms": 1700000000000,
+      "sessions": [
+        {
+          "by_task": {
+            "DSA": 5940000
+          },
+          "start_wall_ms": 1699989200000,
+          "worked_ms": 5940000
+        },
+        {
+          "by_task": {
+            "DSA": 1200000
+          },
+          "start_wall_ms": 1700003600000,
+          "worked_ms": 1200000
+        }
+      ],
+      "today_by_task": {
+        "DSA": 1200000
+      },
+      "worked_today_ms": 1200000
+    },
+    {
+      "day_start_wall_ms": 1700000000000,
+      "sessions": [
+        {
+          "by_task": {
+            "DSA": 600000
+          },
+          "start_wall_ms": 1700000000000,
+          "worked_ms": 600000
+        }
+      ],
+      "today_by_task": {
+        "DSA": 600000
+      },
+      "worked_today_ms": 600000
+    }
+  ],
+  "focus": [
+    {
+      "elapsed_ms": 0,
+      "focus_elapsed_ms": 0,
+      "settings": {
+        "focus_blocks_per_set": 4,
+        "focus_minutes": 25,
+        "long_break_minutes": 15,
+        "sets": 2,
+        "short_break_minutes": 5
+      }
+    },
+    {
+      "elapsed_ms": 600000,
+      "focus_elapsed_ms": 600000,
+      "settings": {
+        "focus_blocks_per_set": 4,
+        "focus_minutes": 25,
+        "long_break_minutes": 15,
+        "sets": 2,
+        "short_break_minutes": 5
+      }
+    },
+    {
+      "elapsed_ms": 1500000,
+      "focus_elapsed_ms": 1500000,
+      "settings": {
+        "focus_blocks_per_set": 4,
+        "focus_minutes": 25,
+        "long_break_minutes": 15,
+        "sets": 2,
+        "short_break_minutes": 5
+      }
+    },
+    {
+      "elapsed_ms": 1620000,
+      "focus_elapsed_ms": 1500000,
+      "settings": {
+        "focus_blocks_per_set": 4,
+        "focus_minutes": 25,
+        "long_break_minutes": 15,
+        "sets": 2,
+        "short_break_minutes": 5
+      }
+    },
+    {
+      "elapsed_ms": 1800000,
+      "focus_elapsed_ms": 1500000,
+      "settings": {
+        "focus_blocks_per_set": 4,
+        "focus_minutes": 25,
+        "long_break_minutes": 15,
+        "sets": 2,
+        "short_break_minutes": 5
+      }
+    },
+    {
+      "elapsed_ms": 3600000,
+      "focus_elapsed_ms": 3000000,
+      "settings": {
+        "focus_blocks_per_set": 4,
+        "focus_minutes": 25,
+        "long_break_minutes": 15,
+        "sets": 2,
+        "short_break_minutes": 5
+      }
+    },
+    {
+      "elapsed_ms": 36000000,
+      "focus_elapsed_ms": 12000000,
+      "settings": {
+        "focus_blocks_per_set": 4,
+        "focus_minutes": 25,
+        "long_break_minutes": 15,
+        "sets": 2,
+        "short_break_minutes": 5
+      }
+    },
+    {
+      "elapsed_ms": -300000,
+      "focus_elapsed_ms": 0,
+      "settings": {
+        "focus_blocks_per_set": 4,
+        "focus_minutes": 25,
+        "long_break_minutes": 15,
+        "sets": 2,
+        "short_break_minutes": 5
+      }
+    },
+    {
+      "elapsed_ms": 1800000,
+      "focus_elapsed_ms": 1800000,
+      "settings": {
+        "focus_blocks_per_set": 1,
+        "focus_minutes": 50,
+        "long_break_minutes": 20,
+        "sets": 1,
+        "short_break_minutes": 10
+      }
+    }
+  ],
+  "idle_threshold_ms": 10000,
+  "max_gap_ms": 30000,
+  "note": "Generated by tools/write_activity.py. Do not edit by hand.",
+  "records": [
+    {
+      "attributed_ms": 0,
+      "by_task": {},
+      "spans": [],
+      "unattributed_ms": 0,
+      "watched_ms": 0,
+      "worked_ms": 0
+    },
+    {
+      "attributed_ms": 0,
+      "by_task": {},
+      "spans": [
+        {
+          "task": "",
+          "watched_ms": 1000,
+          "worked_ms": 1000
+        }
+      ],
+      "unattributed_ms": 1000,
+      "watched_ms": 1000,
+      "worked_ms": 1000
+    },
+    {
+      "attributed_ms": 1000,
+      "by_task": {
+        "DSA": 1000
+      },
+      "spans": [
+        {
+          "task": "DSA",
+          "watched_ms": 1000,
+          "worked_ms": 1000
+        }
+      ],
+      "unattributed_ms": 0,
+      "watched_ms": 1000,
+      "worked_ms": 1000
+    },
+    {
+      "attributed_ms": 3000,
+      "by_task": {
+        "DSA": 3000
+      },
+      "spans": [
+        {
+          "task": "DSA",
+          "watched_ms": 1000,
+          "worked_ms": 1000
+        },
+        {
+          "task": "DSA",
+          "watched_ms": 2000,
+          "worked_ms": 2000
+        }
+      ],
+      "unattributed_ms": 0,
+      "watched_ms": 3000,
+      "worked_ms": 3000
+    },
+    {
+      "attributed_ms": 3000,
+      "by_task": {
+        "DSA": 1000,
+        "Javascript guide": 2000
+      },
+      "spans": [
+        {
+          "task": "DSA",
+          "watched_ms": 1000,
+          "worked_ms": 1000
+        },
+        {
+          "task": "Javascript guide",
+          "watched_ms": 2000,
+          "worked_ms": 2000
+        }
+      ],
+      "unattributed_ms": 0,
+      "watched_ms": 3000,
+      "worked_ms": 3000
+    },
+    {
+      "attributed_ms": 0,
+      "by_task": {},
+      "spans": [
+        {
+          "task": "DSA",
+          "watched_ms": 1000,
+          "worked_ms": 0
+        }
+      ],
+      "unattributed_ms": 0,
+      "watched_ms": 1000,
+      "worked_ms": 0
+    },
+    {
+      "attributed_ms": 0,
+      "by_task": {},
+      "spans": [
+        {
+          "task": "DSA",
+          "watched_ms": 5000,
+          "worked_ms": 0
+        },
+        {
+          "task": "",
+          "watched_ms": 3000,
+          "worked_ms": 3000
+        }
+      ],
+      "unattributed_ms": 3000,
+      "watched_ms": 8000,
+      "worked_ms": 3000
+    },
+    {
+      "attributed_ms": 1000,
+      "by_task": {
+        "DSA": 1000
+      },
+      "spans": [
+        {
+          "task": "DSA",
+          "watched_ms": -5000,
+          "worked_ms": -5000
+        },
+        {
+          "task": "DSA",
+          "watched_ms": 1000,
+          "worked_ms": 1000
+        }
+      ],
+      "unattributed_ms": 0,
+      "watched_ms": 1000,
+      "worked_ms": 1000
+    }
+  ],
+  "studied": [
+    {
+      "describe": "Not in a focus block yet",
+      "focus_elapsed_ms": 0,
+      "percent": 0,
+      "unwatched_ms": 0,
+      "watched_ms": 0,
+      "worked_ms": 0
+    },
+    {
+      "describe": "Worked 0s of 10 min focus so far, 0% (10 min not watched)",
+      "focus_elapsed_ms": 600000,
+      "percent": 0,
+      "unwatched_ms": 600000,
+      "watched_ms": 0,
+      "worked_ms": 0
+    },
+    {
+      "describe": "Worked 5 min of 10 min focus so far, 50%",
+      "focus_elapsed_ms": 600000,
+      "percent": 50,
+      "unwatched_ms": 0,
+      "watched_ms": 600000,
+      "worked_ms": 300000
+    },
+    {
+      "describe": "Worked 10 min of 10 min focus so far, 100%",
+      "focus_elapsed_ms": 600000,
+      "percent": 100,
+      "unwatched_ms": 0,
+      "watched_ms": 600000,
+      "worked_ms": 600000
+    },
+    {
+      "describe": "Worked 11 min of 10 min focus so far, 100%",
+      "focus_elapsed_ms": 600000,
+      "percent": 100,
+      "unwatched_ms": 0,
+      "watched_ms": 660000,
+      "worked_ms": 660000
+    },
+    {
+      "describe": "Worked 5 min of 25 min focus so far, 20% (19 min not watched)",
+      "focus_elapsed_ms": 1500000,
+      "percent": 20,
+      "unwatched_ms": 1140000,
+      "watched_ms": 360000,
+      "worked_ms": 300000
+    },
+    {
+      "describe": "Worked 5 min of 25 min focus so far, 20%",
+      "focus_elapsed_ms": 1500000,
+      "percent": 20,
+      "unwatched_ms": 30000,
+      "watched_ms": 1470000,
+      "worked_ms": 300000
+    },
+    {
+      "describe": "Worked 30s of 1 min focus so far, 50%",
+      "focus_elapsed_ms": 60000,
+      "percent": 50,
+      "unwatched_ms": 0,
+      "watched_ms": 60000,
+      "worked_ms": 30000
+    },
+    {
+      "describe": "Worked 12s of 20s focus so far, 60%",
+      "focus_elapsed_ms": 20000,
+      "percent": 60,
+      "unwatched_ms": 0,
+      "watched_ms": 20000,
+      "worked_ms": 12000
+    },
+    {
+      "describe": "Worked 0s of 5s focus so far, 0%",
+      "focus_elapsed_ms": 5000,
+      "percent": 0,
+      "unwatched_ms": 0,
+      "watched_ms": 5000,
+      "worked_ms": 0
+    }
+  ]
+}

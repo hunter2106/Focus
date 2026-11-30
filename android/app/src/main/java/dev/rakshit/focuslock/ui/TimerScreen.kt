@@ -58,6 +58,11 @@ import dev.rakshit.focuslock.core.chosenTask
 import dev.rakshit.focuslock.core.formatClock
 import dev.rakshit.focuslock.core.formatSpan
 import dev.rakshit.focuslock.core.whyNotStart
+import dev.rakshit.focuslock.core.BADGE_RESTING
+import dev.rakshit.focuslock.core.BADGE_WORKING
+import dev.rakshit.focuslock.core.figuresToDraw
+import dev.rakshit.focuslock.core.ownProgress
+import dev.rakshit.focuslock.core.studiedBadge
 import dev.rakshit.focuslock.data.Graph
 import dev.rakshit.focuslock.service.FocusService
 import dev.rakshit.focuslock.service.Permissions
@@ -84,6 +89,7 @@ fun TimerScreen() {
     val day by store.day.collectAsStateWithLifecycle(Day())
     val progress by store.progress.collectAsStateWithLifecycle(null)
     val chosen by store.chosen.collectAsStateWithLifecycle(null)
+    val records by store.activityRecords.collectAsStateWithLifecycle(emptyList())
     val snapshot by rememberPhaseSnapshot(session)
     val board by rememberSegments(session)
     val face by rememberTimerFace(session)
@@ -107,6 +113,19 @@ fun TimerScreen() {
     // separately rather than as one disabled button.
     val taskReason = whyNotStart(day, choice)
     val canStart = readiness.canStart && mayStart(day, choice)
+
+    // This phone's own measurement of the hours, and the badge that says so.
+    val live by rememberOwnActivity(session, records, chosenName)
+    val badge = studiedBadge(live)
+    // The laptop's figures while they are fresh, this phone's own when they
+    // are not. Never both and never the sum: one second at the desk with the
+    // phone in your hand is one second, and adding the two devices up would
+    // make the day longer than the day.
+    val figures = figuresToDraw(
+        remote = progress,
+        own = ownProgress(records, System.currentTimeMillis(), chosenName),
+        nowWallMs = System.currentTimeMillis(),
+    )
 
     val ring: @Composable (Int) -> Unit = { ringDp ->
         PhaseRing(
@@ -134,6 +153,31 @@ fun TimerScreen() {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+
+        // How much of it you were actually here for, in the laptop's words and
+        // the laptop's two glyphs. The timer runs just as happily while the
+        // phone is face down on the table, so this is the line that says
+        // whether the session was real.
+        if (badge.text.isNotEmpty()) {
+            Text(
+                text = badge.text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = when (badge.state) {
+                    BADGE_WORKING -> MaterialTheme.colorScheme.primary
+                    BADGE_RESTING -> MaterialTheme.colorScheme.onSurfaceVariant
+                    else -> MaterialTheme.colorScheme.outline
+                },
+            )
+        }
+        live.studied?.let { studied ->
+            if (studied.focusElapsedMs > 0L) {
+                Text(
+                    text = studied.describe(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
 
         if (running) {
@@ -189,13 +233,13 @@ fun TimerScreen() {
         // session you have to go and look at on another screen is one you do
         // not look at. Drawn from what the PC last said, so they survive it
         // sleeping.
-        if (day.tasks.isNotEmpty() || progress != null) {
+        if (day.tasks.isNotEmpty() || figures != null) {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    TaskBars(barsFor(day, progress, chosenName))
+                    TaskBars(barsFor(day, figures, chosenName))
                     TaskPicker(
                         day = day,
                         choice = choice,

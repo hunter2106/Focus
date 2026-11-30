@@ -840,8 +840,12 @@ phone:
 - **Accessibility service.** The service is told when a window comes to the
   front, checks the package name, and if that app is blocked during the current
   phase it puts its own screen on top. This is how every app blocker on the
-  Play Store works. It asks for the window change event only, not window
-  content, so it never sees what is on your screen.
+  Play Store works. It subscribes to three event types and never to window
+  content, so it cannot see what is on your screen: window changes, which are
+  what the blocking runs on, and taps and scrolls, which the tracking uses
+  only as "the phone was touched just now". Nothing is read off a tap, not
+  even the package name. `typeViewTextChanged`, which would carry what you
+  typed, is deliberately not among them.
 - **Device owner** (not used). `setPackagesSuspended` genuinely suspends an
   app, but becoming device owner needs a factory reset with no accounts added
   during setup. That is too much for a daily driver. The blocking decision is
@@ -912,7 +916,7 @@ clone builds without touching any shell profile:
 
 ```
 cd android
-./gw :app:testDebugUnitTest     # 320 unit tests
+./gw :app:testDebugUnitTest     # 382 unit tests
 ./gw :app:assembleDebug         # app/build/outputs/apk/debug/app-debug.apk
 ./gw :app:lintDebug
 ```
@@ -939,7 +943,7 @@ Two things worth remembering about this combination:
 ### The phone
 
 `core/` is pure Kotlin with no Android imports, so it is tested on the JVM with
-no device and no emulator. 320 tests cover the plan shape, phase boundaries,
+no device and no emulator. 382 tests cover the plan shape, phase boundaries,
 clock tampering, settings clamping, the lockout case, time formatting, what the
 block screen should do before anything has loaded, how the timer screen sizes
 itself, the day's task split, the three states a task choice can be in, the
@@ -1187,9 +1191,10 @@ phone's to choose: it is a shared fact with the laptop, pinned by
 quietly break the thing that fixture exists to protect.
 
 The phone still knows less than the laptop, and its bars say so rather than
-guessing. It has no tracking of its own, so there is no "at the desk" row, and
-when the PC has reported nothing at all every bar is drawn washed out with `?`
-for both percentages rather than `0.00%`.
+guessing. There is no "at the desk" row, because that row is about one machine
+and these figures may have come from either; when nothing has been reported and
+nothing measured here, every bar is drawn washed out with `?` for both
+percentages rather than `0.00%`.
 
 It does know which task the hours are going to. That travels with the figures
 rather than with the session, because the daemon cannot know it: the choice is
@@ -1232,6 +1237,66 @@ from the wallpaper, so copying the laptop's orange would make the strip the one
 thing on screen that ignored the theme. What is copied is the reading: focus
 blocks one colour, breaks another, a block not yet reached barely there.
 
+#### Whether you were actually here, on the phone too
+
+The timer runs just as happily while the phone is face down on the table, so
+the laptop has always kept two numbers: the minutes the plan promised and the
+minutes you were at the desk for. The phone now keeps them too.
+
+The arithmetic is the laptop's, mirrored in `core/Activity.kt` and pinned by
+`activity.json`. The rule is stated once, in `isWorking`: you are here at an
+instant when your last input was less than ten seconds ago. `creditMs` is the
+whole measurement, four lines, and the credit for a span is a single clamp
+rather than three branches with three chances to be wrong.
+
+What differs is where the reading comes from, and that is the only thing that
+differs. GNOME will tell the laptop how long since the last key or mouse
+movement. Android will tell no app that, ever, which is what makes a global
+key logger impossible for a program like this one. So `InputWatch` assembles
+it from the three things the phone will say: taps and scrolls anywhere, from
+the accessibility service you already granted; taps inside this app, from the
+activity; and whether the screen is on at all. Nothing that arrives carries
+what is on the screen, and what is kept is a moment in time and nothing else.
+
+The screen being on is a guard rather than a detail. A phone in a pocket still
+produces window changes and a notification arriving is one, so an event with
+the screen off is discarded. Without that, every figure would be quietly
+flattering, which is the one failure that makes the whole measurement
+worthless.
+
+Three things about this are a cost rather than a design, and are worth saying
+plainly:
+
+- **It samples, so it ticks.** "You stopped touching the phone ten seconds
+  ago" cannot be computed from a start time; the absence of input has to be
+  looked at while nothing is happening. So `FocusService` runs a loop for the
+  length of a session and only for its length, at five seconds against the
+  laptop's one, because the laptop was already ticking for its clock and this
+  is a phone. The interval does not change the arithmetic, which works from
+  the clock rather than from how many samples there were; it only locates the
+  moment you stopped, to within one interval.
+- **Reading without touching reads as away.** Ten seconds of stillness is
+  already away, and that is the forgiving end of what was asked for. It is a
+  real limit of measuring attention through a touchscreen, not a number to be
+  tuned until the figures look nicer.
+- **A restarted process has no reading at all.** Which is a third answer,
+  distinct from zero and from a long time, and the span across it is dropped
+  rather than guessed. That is what keeps "not tracked" different from
+  "tracked, and you were away".
+
+The two devices' figures are never added together. A second at the desk with
+the phone in your hand is one second, and summing two totals would make the day
+longer than the day. `figuresToDraw` picks one: the laptop's report while it is
+fresh and about today, this phone's own measurement when it is not, which until
+now was an empty set of bars. Having measured nothing is not a figure at all
+and does not get a turn. This phone only measures during a session, so an empty
+history means it was not watching rather than that the day was empty, and a
+zero shown as a fact would read 0.00% where the bars should say they do not
+know. The honest cost of that is undercounting work
+done on the phone while the laptop is awake and reporting. Undercounting is the
+safe direction, and taking the real union would mean sending the minutes
+themselves rather than their totals.
+
 #### The task goes with the session, both ways
 
 Each device refuses to start without a task and sends the name with the
@@ -1261,17 +1326,19 @@ fixture matches what Python computes; the Kotlin's asserts it matches what
 Kotlin computes. Change either side and one of those goes red, so drift
 cannot be silent, which is the only property worth having here.
 
-There are three such files. `allocations.json` pins the arithmetic,
-`bars.json` pins the wording, and `segments.json` pins the block strip: both
-the state of each box at a given moment and the widths they are drawn with.
-A figure that reads one way on the laptop and another on the phone is two
-facts rather than one, and a strip that is a picture of the plan has to be the
-same picture.
+There are four such files. `allocations.json` pins the arithmetic,
+`bars.json` pins the wording, `segments.json` pins the block strip, both the
+state of each box at a given moment and the widths they are drawn with, and
+`activity.json` pins the measurement: the credit for a span, the focus time it
+is compared against, how a record adds up, and the two sentences either device
+says about it. A figure that reads one way on the laptop and another on the
+phone is two facts rather than one, and a strip that is a picture of the plan
+has to be the same picture.
 
-Only the comparable part is in the contract. The phone has no tracking of its
-own and words the way out of a problem differently, because the thing to do
-about it is on a different screen, so the "at the desk" row and the note under
-the bars are deliberately left out. The selected task used to be left out too,
+Only the comparable part is in the contract. The phone words the way out of a
+problem differently, because the thing to do about it is on a different screen,
+so the note under the bars is deliberately left out, and the "at the desk" row
+with it. The selected task used to be left out too,
 and is not any more: the current bar is the one you actually look at mid
 session, so it was the last row that should have differed.
 
@@ -1285,7 +1352,7 @@ transcribed wrongly.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 1019 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 1021 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked

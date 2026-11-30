@@ -12,11 +12,14 @@ import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import dev.rakshit.focuslock.R
+import dev.rakshit.focuslock.core.ActivityLedger
+import dev.rakshit.focuslock.core.LocalSession
 import dev.rakshit.focuslock.core.PhaseKind
 import dev.rakshit.focuslock.core.PhaseSnapshot
 import dev.rakshit.focuslock.core.SessionStart
 import dev.rakshit.focuslock.core.buildPlan
 import dev.rakshit.focuslock.core.choiceState
+import dev.rakshit.focuslock.core.chosenTask
 import dev.rakshit.focuslock.core.dayStartWallMs
 import dev.rakshit.focuslock.core.elapsedMs
 import dev.rakshit.focuslock.core.mayStart
@@ -27,15 +30,33 @@ import dev.rakshit.focuslock.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * Owns the running session. It never ticks once per second: the phase is a
- * function of the start time, so the only thing that has to happen on a
- * schedule is waking up at the next phase boundary. One exact alarm per phase,
- * and a notification the system counts down on its own, which matters on a
- * Motorola where background loops get killed.
+ * Owns the running session, and measures how much of it you were here for.
+ *
+ * The session itself needs no ticking: the phase is a function of the start
+ * time, so the only thing that has to happen on a schedule is waking up at the
+ * next phase boundary. One exact alarm per phase, and a notification the system
+ * counts down on its own, which matters on a Motorola where background loops
+ * get killed.
+ *
+ * The tracking does need a tick, and that is a real cost rather than an
+ * oversight. "You stopped touching the phone ten seconds ago" cannot be
+ * computed from a start time; it has to be looked at while nothing is
+ * happening, because the absence of input is the whole measurement. So a
+ * sampling loop runs for the length of a session and only for its length, at
+ * [SAMPLE_MS] rather than the laptop's one second, since the laptop was already
+ * ticking for its clock and this is a phone. The arithmetic is unchanged by the
+ * interval: the credit comes from the clock, not from how many samples there
+ * were, and a wider interval only locates the moment you stopped less
+ * precisely, by at most one interval.
  */
 class FocusService : Service() {
 
@@ -45,6 +66,27 @@ class FocusService : Service() {
         private const val ID_SESSION = 1
         private const val ID_COMPLETE = 2
         private const val ID_NOT_ENDED = 3
+
+        /**
+         * How often to look at whether the phone is being touched.
+         *
+         * Five seconds, against the laptop's one. The laptop redraws a clock
+         * every second anyway, so sampling there is free; here every wakeup is
+         * a wakeup that would not otherwise happen. The cost of the wider
+         * interval is stated in ActivityTest: someone who stops the instant
+         * after a reading is credited the rest of that interval and no more.
+         */
+        private const val SAMPLE_MS = 5_000L
+
+        /**
+         * How often the measured hours are written down.
+         *
+         * Every sample would write the whole preferences file twelve times a
+         * minute for hours. Every two minutes would lose two minutes of
+         * tracking whenever Android kills the process. Ten seconds is the
+         * laptop's five, doubled, for a store that costs more to write.
+         */
+        private const val FLUSH_MS = 10_000L
 
         const val ACTION_START = "dev.rakshit.focuslock.action.START"
         const val ACTION_END = "dev.rakshit.focuslock.action.END"
@@ -64,6 +106,12 @@ class FocusService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var store: FocusStore
+
+    /**
+     * The sampling loop, while a session is running. One at a time: a second
+     * one would hand the same spans to the ledger twice.
+     */
+    private var tracking: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -152,6 +200,81 @@ class FocusService : Service() {
 
         notificationManager().notify(ID_SESSION, sessionNotification(snapshot))
         scheduleBoundaryAlarm(snapshot.remainingMs)
+        startTracking()
+    }
+
+    /**
+     * Measures how much of the session you were here for, until it ends.
+     *
+     * Started from refreshState rather than from beginSession, so a session
+     * adopted from the laptop, or one found again after Android killed this
+     * process, is measured too. Idempotent: a loop already running is left
+     * alone, because two would credit every span twice.
+     */
+    private fun startTracking() {
+        if (tracking?.isActive == true) return
+        tracking = scope.launch {
+            val ledger = ActivityLedger(store.activityRecordsNow())
+            var lastFlushMs = 0L
+            try {
+                while (isActive) {
+                    val session = store.activeSessionNow()
+                    val nowWallMs = System.currentTimeMillis()
+                    val nowRealtimeMs = SystemClock.elapsedRealtime()
+                    val task = creditedTo(nowWallMs)
+                    ledger.sample(
+                        session = session?.let { LocalSession(it.start, it.settings) },
+                        nowWallMs = nowWallMs,
+                        nowRealtimeMs = nowRealtimeMs,
+                        // Null when this process has never seen a touch, which
+                        // is a third answer distinct from zero and from a long
+                        // time: the span is dropped rather than guessed at.
+                        idleMs = InputWatch.idleMs(nowRealtimeMs),
+                        sessionTask = task,
+                        creditedTo = task,
+                    )
+                    val over = session == null || session.settings.buildPlan().snapshotAt(
+                        elapsedMs(session.start, nowWallMs, nowRealtimeMs),
+                    ) == null
+                    if (over) break
+                    if (ledger.dirty && nowRealtimeMs - lastFlushMs >= FLUSH_MS) {
+                        store.saveActivityRecords(ledger.records)
+                        ledger.saved()
+                        lastFlushMs = nowRealtimeMs
+                    }
+                    delay(SAMPLE_MS)
+                }
+            } finally {
+                // Every way out of that loop ends here: the plan finishing,
+                // the session being ended from the laptop, the service being
+                // stopped. NonCancellable because the usual way out is a
+                // cancellation, and a suspending save in a cancelled coroutine
+                // does nothing at all. Without it this was a comment claiming
+                // the hours were written down while they were dropped.
+                if (ledger.dirty) {
+                    withContext(NonCancellable) { store.saveActivityRecords(ledger.records) }
+                }
+            }
+        }
+    }
+
+    /**
+     * Which of the day's tasks this moment counts towards, or nothing.
+     *
+     * Your own choice, and only that. The laptop also lets a published browser
+     * tab override it, because it can see which page is in front of you; this
+     * phone cannot see inside other apps and is not going to ask to. A session
+     * with no choice counts the time as worked and claims it for no task,
+     * which reads as "you were here, on something" rather than as a guess.
+     */
+    private suspend fun creditedTo(nowWallMs: Long): String {
+        val day = store.dayNow()
+        if (day.tasks.isEmpty()) return ""
+        return chosenTask(
+            day = day,
+            chosen = store.chosenNow(),
+            dayStartWallMs = dayStartWallMs(nowWallMs),
+        )?.name.orEmpty()
     }
 
     /**
@@ -195,6 +318,11 @@ class FocusService : Service() {
     }
 
     private fun stopEverything() {
+        // Cancelled rather than left to notice: the loop writes out whatever
+        // it has on its way down, and a loop still running after stopSelf
+        // would be measuring a session that no longer exists.
+        tracking?.cancel()
+        tracking = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }

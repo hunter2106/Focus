@@ -9,7 +9,10 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.rakshit.focuslock.core.ActivityRecord
 import dev.rakshit.focuslock.core.FocusSettings
+import dev.rakshit.focuslock.core.decodeRecords
+import dev.rakshit.focuslock.core.encodeRecords
 import dev.rakshit.focuslock.core.progressToJson
 import dev.rakshit.focuslock.core.progressFromJson
 import dev.rakshit.focuslock.core.dayToJson
@@ -110,6 +113,13 @@ class FocusStore(context: Context) {
         // answer, and means a deliberate "not a task" session.
         val choiceName = stringPreferencesKey("choice_name")
         val choiceSetWall = longPreferencesKey("choice_set_wall")
+
+        //: The phone's own tracked hours, as the JSON in core/Activity.kt.
+        //
+        // One blob rather than a key per session, because it is read and
+        // written whole and nothing ever asks for one session out of it. The
+        // laptop keeps the same shape in a file in your home.
+        val activityRecords = stringPreferencesKey("activity_records")
     }
 
     val settings: Flow<FocusSettings> = dataStore.data.map { it.readSettings() }
@@ -152,6 +162,18 @@ class FocusStore(context: Context) {
     /** Today's figures as the PC last reported them, or null. */
     val progress: Flow<ReportedProgress?> =
         dataStore.data.map { progressFromJson(it[Keys.progressJson]) }
+
+    /**
+     * This phone's own tracked hours, every session it has kept.
+     *
+     * Separate from [progress], which is what the laptop says about its own
+     * hours. The two are never added together: a second spent at the desk
+     * with the phone in your hand is one second, and summing two devices'
+     * figures would turn it into two. Which one is shown is decided where it
+     * is shown, in the bars.
+     */
+    val activityRecords: Flow<List<ActivityRecord>> =
+        dataStore.data.map { decodeRecords(it[Keys.activityRecords]) }
 
     val sessionState: Flow<SessionState> =
         dataStore.data.map { SessionState.Loaded(it.readSession()) }
@@ -279,6 +301,21 @@ class FocusStore(context: Context) {
     }
 
     /** The session this phone and the PC were last both in, or null. */
+    suspend fun activityRecordsNow(): List<ActivityRecord> =
+        decodeRecords(dataStore.data.first()[Keys.activityRecords])
+
+    /**
+     * Writes the tracked hours back.
+     *
+     * Whole rather than merged, because the tracker holds the authoritative
+     * copy in memory while a session runs and two writers would be two
+     * answers. Nothing else writes this key.
+     */
+    suspend fun saveActivityRecords(records: Collection<ActivityRecord>) {
+        val encoded = encodeRecords(records)
+        dataStore.edit { it[Keys.activityRecords] = encoded }
+    }
+
     suspend fun lastSharedStartNow(): Long? =
         dataStore.data.first()[Keys.sharedStart]
 

@@ -1,7 +1,9 @@
 package dev.rakshit.focuslock.ui
 
 import android.os.Bundle
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
+import dev.rakshit.focuslock.service.InputWatch
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,6 +34,22 @@ import dev.rakshit.focuslock.R
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
+
+    /**
+     * Every touch in this app is an input, counted the same as one anywhere
+     * else on the phone.
+     *
+     * The accessibility service sees taps and scrolls across the system, but
+     * what Compose reports to it is a semantics event rather than the touch
+     * itself, so a drag on the clock or a scroll of this screen could pass
+     * unseen. This is the certain reading for our own windows, and the two
+     * agreeing twice about the same moment costs nothing: the latest one is
+     * all that is kept.
+     */
+    override fun dispatchTouchEvent(event: MotionEvent?): Boolean {
+        InputWatch.noticed(this)
+        return super.dispatchTouchEvent(event)
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applyEdgeToEdge()

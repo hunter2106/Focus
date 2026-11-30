@@ -1,12 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Window state changes only. canRetrieveWindowContent is false on purpose:
-  the package name on the event is all the blocker needs, and asking for the
-  screen contents of every app would be a far bigger grant than this job
-  requires.
+  Three event types, and canRetrieveWindowContent still false.
+
+  typeWindowStateChanged is what the blocker runs on: the package name of the
+  window that came to the front is all it needs to decide whether to bounce it.
+
+  typeViewClicked and typeViewScrolled are for the tracking, and nothing is
+  read off them at all, not even the package name. The service takes the fact
+  that one arrived as "the phone was touched just now" and discards the event.
+  Without them, reading or scrolling one long page in another app produces no
+  events for minutes and the ten second rule would score you as away while you
+  were working.
+
+  What is deliberately absent: canRetrieveWindowContent, which would hand this
+  app the text of every screen, and typeViewTextChanged, which carries what you
+  typed. Neither is needed to know that a moment ago you were here, and asking
+  for either would be a far bigger grant than this job requires.
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeViewClicked|typeViewScrolled"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:canRetrieveWindowContent="false"
     android:description="@string/accessibility_description"

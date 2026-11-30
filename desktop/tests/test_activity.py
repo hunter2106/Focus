@@ -243,6 +243,26 @@ class WhatItSays(unittest.TestCase):
         self.assertEqual(studied.percent, 80)
         self.assertEqual(studied.describe(), "Worked 20 min of 25 min focus so far, 80%")
 
+    def test_the_first_minute_says_seconds_rather_than_zero(self):
+        # Both figures are being watched and both start at zero: neither is a
+        # plan length, since the second is the focus time spent so far.
+        # Without format_worked on both, the opening sentence of every session
+        # read "Worked 12s of 0 min focus so far, 60%", which looks like a
+        # broken number rather than a true one. The phone shows this same
+        # sentence, so it is worth getting right once.
+        studied = Studied(worked_ms=12_000, watched_ms=20_000, focus_elapsed_ms=20_000)
+        self.assertEqual(studied.describe(), "Worked 12s of 20s focus so far, 60%")
+
+        half = Studied(worked_ms=30_000, watched_ms=60_000, focus_elapsed_ms=60_000)
+        self.assertEqual(half.describe(), "Worked 30s of 1 min focus so far, 50%")
+
+    def test_past_a_minute_both_figures_read_the_same_way(self):
+        # The negative control for the one above: format_worked and
+        # format_span agree from a minute up, so this must not start saying
+        # "60s" or "90s" for figures that have whole minutes in them.
+        studied = Studied(worked_ms=90_000, watched_ms=120_000, focus_elapsed_ms=120_000)
+        self.assertEqual(studied.describe(), "Worked 1 min of 2 min focus so far, 75%")
+
     def test_a_share_over_one_is_clamped(self):
         # Cannot happen from credit_ms, which never credits more than it
         # watched, but a hand edited file must not produce 140%.
