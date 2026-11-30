@@ -166,11 +166,8 @@ control that has to be understood could not stay a puzzle. Selecting is
 there; adding is not. A task is a name and a list of sites, the sites are the
 blocking rule, and editing them in a window 250 pixels wide would be worse
 than editing the file, so the panel says where the file is instead of
-pretending otherwise. Under the clock are two numbers that answer
-different questions: which phase you are in, and how long until the whole
-plan is over, breaks included. The big clock counts this block down; you ask
-the other one before deciding whether to start something else. The day bar
-says the same thing for the day's hours.
+pretending otherwise. The same rows are on the phone now, in the same order
+and with the same words.
 
 The card has a fixed width and padding inside its border. Both were bugs
 first: margins push the card away from the window edge and do nothing for the
@@ -193,8 +190,8 @@ before any of it was written: the atom comes back in `_NET_WM_STATE`, and that
 property is set by the window manager rather than the client, so its presence
 means the request was accepted rather than merely made. It is a dock type
 window, so it sits above normal windows, stays on every workspace, never
-appears in the taskbar and reserves no screen space. Drag to move it, right
-click to close it, and it remembers where you left it.
+appears in the taskbar and reserves no screen space. Drag to move it, close it
+with the x, and it remembers where you left it.
 
 That choice also pins the toolkit to GTK3: GTK4 removed window stacking
 entirely, so `set_keep_above` does not exist there.
@@ -207,7 +204,8 @@ password barrier the design depends on while moving it off the terminal.
 
 ### Saying how long you have
 
-Behind the cog, the window asks how long you want to work for, as one click:
+In the settings panel, the window asks how long you want to work for, as one
+click:
 1 hr, 2 hrs, 4 hrs, or a custom number of minutes. The shape of the session is worked out
 from that, because nobody thinks in blocks and sets. They think "I have two
 hours".
@@ -462,7 +460,7 @@ session. Four blocks with three breaks between them is what the plan actually
 is, so that is what is drawn: a row of boxes, each as wide as its own
 minutes, finished ones filled in the phase colour, the one you are in ringed
 and filling, the rest barely there. Under it, the only line in this app whose
-job is to feel good: `Block 3 of 4 - 2 done`.
+job is to feel good: `Block 3 of 4 · 2 done`.
 
 Breaks are not counted in that figure. Nobody is proud of having had a break,
 and a number that went up for resting would cheapen the one that goes up for
@@ -473,6 +471,19 @@ progress bars in a box each bring their own padding and minimum size, and
 getting a five minute break to render as a sliver beside a twenty five minute
 block is a thing you can only ask for in pixels. What to draw is still
 `core/display.py`, which is pure and tested; the window only paints it.
+
+The widths are part of that. They were four lines inside the draw handler,
+where the only way to check them was to look at the window, and the phone was
+about to get a second copy of the same judgement written by hand. They are
+`segment_widths` now, and the judgement itself is worth stating: the boxes are
+proportional, then floored at five pixels so a five minute break is still a
+box, then the overshoot that floor created is taken off whatever is widest.
+Scaling everything back down instead would undo the floor that was just
+applied, which is the obvious implementation and is wrong.
+
+A row too narrow to pay for its own minimums overflows rather than
+disappearing. A clipped row still reads as a count, and an empty one does
+not.
 
 #### A session will not start without a task
 
@@ -591,7 +602,10 @@ it ever arrives it arrives on purpose.
 
 Because the play button lives on the timer, the timer no longer hides itself
 when nothing is running: it stays on screen showing Ready. A button on a
-hidden window cannot be pressed. Right click still closes it.
+hidden window cannot be pressed. The x beside play and stop closes it; there
+is no right click action, because a window whose only way out was a gesture
+nothing on screen mentioned was a window people closed by killing the
+process.
 
 Only one timer can run at a time, enforced by the timer itself rather than
 by whatever launched it: the button, the drawer entry's right click action,
@@ -882,7 +896,7 @@ clone builds without touching any shell profile:
 
 ```
 cd android
-./gw :app:testDebugUnitTest     # 251 unit tests
+./gw :app:testDebugUnitTest     # 316 unit tests
 ./gw :app:assembleDebug         # app/build/outputs/apk/debug/app-debug.apk
 ./gw :app:lintDebug
 ```
@@ -909,10 +923,17 @@ Two things worth remembering about this combination:
 ### The phone
 
 `core/` is pure Kotlin with no Android imports, so it is tested on the JVM with
-no device and no emulator. 251 tests cover the plan shape, phase boundaries,
+no device and no emulator. 316 tests cover the plan shape, phase boundaries,
 clock tampering, settings clamping, the lockout case, time formatting, what the
 block screen should do before anything has loaded, how the timer screen sizes
-itself, and the day's task split.
+itself, the day's task split, the three states a task choice can be in, the
+block strip, and the widths it is drawn with.
+
+The count is checked rather than remembered. `ReadmeCountTest` counts the
+`@Test` methods in the test sources and compares them with the number above,
+the same way `desktop/tests/test_readme.py` does for the PC. A stamp nothing
+checks is a stamp that drifts: this one said 251 while the suite grew past
+300.
 
 #### How the day reaches the phone
 
@@ -1149,11 +1170,67 @@ phone's to choose: it is a shared fact with the laptop, pinned by
 `bars.json`, and a translation applied on one device and not the other would
 quietly break the thing that fixture exists to protect.
 
-The phone knows less than the laptop, and its bars say so rather than
-guessing. It has no selected task and no tracking of its own, so there is no
-blue "now" bar and no "at the desk" row, and when the PC has reported nothing
-at all every bar is drawn washed out with `?` for both percentages rather
-than `0.00%`.
+The phone still knows less than the laptop, and its bars say so rather than
+guessing. It has no tracking of its own, so there is no "at the desk" row, and
+when the PC has reported nothing at all every bar is drawn washed out with `?`
+for both percentages rather than `0.00%`.
+
+It does know which task the hours are going to. That travels with the figures
+rather than with the session, because the daemon cannot know it: the choice is
+a file in your home, the daemon runs as root from boot, and the phone cannot
+reach the file at all. The floating timer owns the file and is already saying
+the figures out loud every fifteen seconds, so it says this too, and both
+screens mark the same bar.
+
+#### The same screen on both devices
+
+The two screens were laid out independently and read differently as a result,
+which for one session on two devices is a cost with nothing on the other side
+of it. The Timer tab is now in the laptop's order, top to bottom: what this is,
+how long it has left, what you can do about it, how far through the plan you
+are, the day's figures, what the next hour is going to, and the plan itself.
+
+What moved across with it:
+
+- **The block strip.** The same boxes, the same widths, the same line of
+  credit underneath, from `core/Segments.kt` against `segments.json`. Drawn on
+  a Compose canvas for the same reason the laptop uses cairo: a five minute
+  break beside a twenty five minute block is a width you can only ask for in
+  pixels.
+- **The session line.** `1 h 55 min left · ends 10:55`, under the ring. The
+  ring says how long this block has left, which is a different question, and
+  "am I free in twenty minutes or in two hours" had no answer on the phone at
+  all.
+- **The task picker, and the refusal.** The same three states, the same
+  rows with the priority number and the hours that priority earns, and None
+  last and labelled as a choice rather than drawn as the default. Start is
+  greyed with the reason beside it, and `FocusService` refuses as well, because
+  a start can also arrive from a notification action and the rule is about the
+  session rather than about the button.
+- **The plan, open by default and foldable.** A panel behind a button is a
+  panel nobody opens, and the five numbers in it are the ones worth checking
+  before a two hour session.
+
+The colours are roles rather than the laptop's hex. The phone takes its palette
+from the wallpaper, so copying the laptop's orange would make the strip the one
+thing on screen that ignored the theme. What is copied is the reading: focus
+blocks one colour, breaks another, a block not yet reached barely there.
+
+#### The task goes with the session, both ways
+
+Each device refuses to start without a task and sends the name with the
+session, so each device takes the other's name as its own standing choice.
+`adopt_choice` on the laptop and `adoptChoice` on the phone are the same four
+rules: an unnamed session says nothing, a name the day does not contain is
+refused rather than invented, a choice you made after the session began
+outranks the session, and the same name again is not a change, because that
+last one is read on every tick and would otherwise rewrite the file four times
+a second.
+
+Without it, a session started on the phone arrived on the laptop with no task
+and was tracked against nothing at all, so both devices then drew bars with no
+current task while a session was running. The gate exists so the hours land
+somewhere; a gate on one device only is half a gate.
 
 #### Two implementations of one calculation
 
@@ -1168,12 +1245,19 @@ fixture matches what Python computes; the Kotlin's asserts it matches what
 Kotlin computes. Change either side and one of those goes red, so drift
 cannot be silent, which is the only property worth having here.
 
-There are two such files. `allocations.json` pins the arithmetic and
-`bars.json` pins the wording, because a figure that reads one way on the
-laptop and another on the phone is two facts rather than one. Only the
-comparable part of the wording is in the second: the phone has no selected
-task, no tracking of its own and a different note under the bars, so those
-are deliberately left out of the contract.
+There are three such files. `allocations.json` pins the arithmetic,
+`bars.json` pins the wording, and `segments.json` pins the block strip: both
+the state of each box at a given moment and the widths they are drawn with.
+A figure that reads one way on the laptop and another on the phone is two
+facts rather than one, and a strip that is a picture of the plan has to be the
+same picture.
+
+Only the comparable part is in the contract. The phone has no tracking of its
+own and words the way out of a problem differently, because the thing to do
+about it is on a different screen, so the "at the desk" row and the note under
+the bars are deliberately left out. The selected task used to be left out too,
+and is not any more: the current bar is the one you actually look at mid
+session, so it was the last row that should have differed.
 
 The allocation sample is 372 cases and deliberately weighted to the small end
 of the range, where the remainders are: the divisor for six tasks is 21 and sixty
@@ -1185,7 +1269,7 @@ transcribed wrongly.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 972 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 1001 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked

@@ -13,6 +13,7 @@ remaining, because neither of them works it out.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Sequence
 
 from .activity import Live, format_worked
 from .tasks import Day, behind, may_start, progress_for, why_not_start
@@ -504,6 +505,64 @@ def segments_for(
         blocks_total=focus_total,
         block_now=block_now,
     )
+
+
+#: Narrowest a block may be drawn, in pixels or dp.
+#:
+#: A five minute break beside a fifty minute block is a twentieth of the row,
+#: which at any sane window width is a line rather than a box. The minimum is
+#: what keeps it a box, at the cost of the row no longer being exactly to
+#: scale. That trade is deliberate: the strip is there to be counted, and a
+#: block you cannot see cannot be counted.
+SEGMENT_MIN_WIDTH = 5.0
+
+
+def segment_widths(
+    durations_ms: Sequence[int],
+    usable: float,
+    minimum: float = SEGMENT_MIN_WIDTH,
+) -> tuple[float, ...]:
+    """
+    How wide to draw each block, given the room left after the gaps.
+
+    Proportional to the durations, then floored at `minimum`, then the
+    overshoot that floor created taken back off whatever is widest. Scaling
+    everything down instead would undo the floor that was just applied, which
+    is the obvious implementation and is wrong.
+
+    `usable` is the width already net of the gaps between blocks, because the
+    gaps are a drawing decision and this is not a drawing function. Pure
+    arithmetic, so the laptop and the phone can share it rather than each
+    rounding a two hour plan its own way: the strip is the one thing on both
+    screens that is a picture of the same plan, and two pictures that disagree
+    would be worse than one.
+
+    The result always sums to `usable` or less, and never gives a block less
+    than `minimum`, unless `usable` itself cannot pay for the minimums. In
+    that last case every block gets the minimum and the row is wider than the
+    window: a clipped row still reads as a count, which an empty one does not.
+    """
+    count = len(durations_ms)
+    if count == 0:
+        return ()
+    room = max(1.0, float(usable))
+    # A zero or negative duration cannot happen through Phase, which refuses
+    # one, but this takes a plain sequence so it does not get to assume that.
+    safe = [max(1, int(ms)) for ms in durations_ms]
+    total = sum(safe)
+    widths = [max(minimum, room * ms / total) for ms in safe]
+
+    overshoot = sum(widths) - room
+    while overshoot > 0.5:
+        widest = max(range(count), key=lambda i: widths[i])
+        take = min(overshoot, widths[widest] - minimum)
+        if take <= 0:
+            # Every block is already at the minimum, so there is nothing left
+            # to give back. The row overflows, which is the honest outcome.
+            break
+        widths[widest] -= take
+        overshoot -= take
+    return tuple(widths)
 
 
 @dataclass(frozen=True)

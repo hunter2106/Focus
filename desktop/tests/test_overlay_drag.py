@@ -921,6 +921,15 @@ class TheSettingsPanel(unittest.TestCase):
         self.assertEqual(labels[1].get_text(), "None")
         self.assertEqual(labels[2].get_text(), "claims no time")
 
+    def test_the_none_row_carries_no_priority_marker(self):
+        # It has no priority, so the column is empty rather than holding a
+        # glyph standing in for one. The em dash that was there is forbidden
+        # by the house style and was passing the check only by being written
+        # as an escape.
+        self._open()
+        labels = self.window.none_button.get_child().get_children()
+        self.assertEqual(labels[0].get_text(), "")
+
     def test_the_numbers_match_the_bars_and_carry_the_name(self):
         self._open()
         buttons = self.window.task_row.get_children()[1:4]

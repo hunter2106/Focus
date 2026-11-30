@@ -6,9 +6,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import dev.rakshit.focuslock.core.LocalSession
 import dev.rakshit.focuslock.core.PhaseSnapshot
+import dev.rakshit.focuslock.core.SegmentBoard
+import dev.rakshit.focuslock.core.TimerFace
 import dev.rakshit.focuslock.core.buildPlan
+import dev.rakshit.focuslock.core.dayStartWallMs
 import dev.rakshit.focuslock.core.elapsedMs
+import dev.rakshit.focuslock.core.segmentsFor
+import dev.rakshit.focuslock.core.timerFace
 import dev.rakshit.focuslock.data.ActiveSession
 import kotlinx.coroutines.delay
 
@@ -52,3 +58,81 @@ fun rememberPhaseSnapshot(session: ActiveSession?): State<PhaseSnapshot?> {
     }
     return snapshot
 }
+
+/** The two facts core/ needs, without core/ having to know about storage. */
+fun ActiveSession.asLocal(): LocalSession = LocalSession(start, settings)
+
+/**
+ * The plan as boxes, recomputed while the screen is on.
+ *
+ * Same shape as [rememberPhaseSnapshot] and for the same reason: seeded
+ * synchronously from the session so the first frame is right, rather than
+ * showing an empty strip for a frame and then filling it in.
+ *
+ * A quarter of a second, like the countdown, because the box you are in is
+ * filling up and a box that moved once a second would visibly step.
+ */
+@Composable
+fun rememberSegments(session: ActiveSession?): State<SegmentBoard> {
+    val board = remember(session) { mutableStateOf(session.segmentsNow()) }
+    LaunchedEffect(session) {
+        if (session == null) return@LaunchedEffect
+        while (true) {
+            delay(250)
+            board.value = session.segmentsNow()
+        }
+    }
+    return board
+}
+
+/**
+ * When the whole plan ends, recomputed once a second.
+ *
+ * Once a second rather than four times, because the only things in it are a
+ * span in whole minutes and a wall clock time in whole minutes. Four times a
+ * second would be three reads out of four that could not change anything.
+ */
+@Composable
+fun rememberTimerFace(session: ActiveSession?): State<TimerFace> {
+    val face = remember(session) { mutableStateOf(session.faceNow()) }
+    LaunchedEffect(session) {
+        if (session == null) return@LaunchedEffect
+        while (true) {
+            delay(1_000)
+            face.value = session.faceNow()
+        }
+    }
+    return face
+}
+
+/**
+ * Local midnight before now, re-read every minute.
+ *
+ * It decides whether yesterday's choice still counts, so an app left open
+ * overnight has to notice the boundary go past. Every minute is enough: the
+ * worst case is being allowed to start a session on yesterday's choice for
+ * under a minute after midnight.
+ */
+@Composable
+fun rememberDayStart(): State<Long> {
+    val start = remember { mutableStateOf(dayStartWallMs(System.currentTimeMillis())) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000)
+            start.value = dayStartWallMs(System.currentTimeMillis())
+        }
+    }
+    return start
+}
+
+private fun ActiveSession?.segmentsNow(): SegmentBoard = segmentsFor(
+    session = this?.asLocal(),
+    nowWallMs = System.currentTimeMillis(),
+    nowRealtimeMs = SystemClock.elapsedRealtime(),
+)
+
+private fun ActiveSession?.faceNow(): TimerFace = timerFace(
+    session = this?.asLocal(),
+    nowWallMs = System.currentTimeMillis(),
+    nowRealtimeMs = SystemClock.elapsedRealtime(),
+)

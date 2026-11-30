@@ -482,6 +482,43 @@ def why_not_start(day: Day, choice: str) -> str:
     return "Pick a task first, or choose None for a session that claims no time."
 
 
+def adopt_choice(
+    day: Day,
+    chosen: Chosen | None,
+    task_name: str,
+    session_start_wall_ms: int,
+) -> Chosen | None:
+    """
+    The choice a session arriving from the other device should leave behind.
+
+    The phone refuses to start without a task, the same as the laptop does,
+    and sends the name with the session. This is what the laptop does with
+    it: the name becomes the standing choice here too, so the hours are
+    credited to the task you picked on the phone rather than to nothing.
+
+    None means leave the choice alone, and there are three ways to get it. An
+    unnamed session says nothing about what you are working on, so it is not
+    evidence. A name the day does not contain is not a task here, and
+    inventing one would credit hours to something not in your list. And a
+    choice you made yourself after this session began outranks the session:
+    starting on the phone then switching task on the laptop is a sequence
+    with an obvious meaning, and overwriting the later act with the earlier
+    one would be the app arguing with you.
+
+    Deliberately not symmetrical with `choice_state`: this does not expire at
+    the day boundary, because the session is now and a session is evidence
+    about now.
+    """
+    name = str(task_name or "").strip()
+    if not name or day.task_named(name) is None:
+        return None
+    if chosen is not None and chosen.set_wall_ms >= int(session_start_wall_ms):
+        return None
+    if chosen is not None and chosen.name == name:
+        return None
+    return Chosen(name=day.task_named(name).name, set_wall_ms=int(session_start_wall_ms))
+
+
 def chosen_task(
     day: Day, chosen: Chosen | None, day_start_wall_ms: int
 ) -> Task | None:

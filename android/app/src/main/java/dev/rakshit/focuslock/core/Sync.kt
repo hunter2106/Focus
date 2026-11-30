@@ -293,6 +293,7 @@ fun progressToJson(progress: ReportedProgress): String {
         .put("worked_ms", progress.workedMs)
         .put("by_task", byTask)
         .put("reported_wall_ms", progress.reportedWallMs)
+        .put("chosen", progress.chosen)
         .toString()
 }
 
@@ -381,7 +382,17 @@ fun parseProgress(json: JSONObject?): ReportedProgress? {
     }
     if (byTask.values.sum() > worked) return null
 
-    return ReportedProgress(dayStart, worked, byTask, reported)
+    return ReportedProgress(
+        dayStartWallMs = dayStart,
+        workedMs = worked,
+        byTask = byTask,
+        reportedWallMs = reported,
+        // Absent on a report from an older PC, which has to keep working:
+        // the figures are the point and the current task is a decoration on
+        // top of them. Empty then reads as "no bar is current", which is the
+        // same thing the field says when nothing is chosen.
+        chosen = json.optString("chosen", "").trim(),
+    )
 }
 
 private fun stringsFrom(array: org.json.JSONArray?): List<String> {
@@ -502,6 +513,13 @@ fun looksLikeNoSession(body: String): Boolean {
 /** The body to send when offering this phone's session to the PC. */
 fun startRequestBody(
     settings: FocusSettings,
+    /**
+     * The task this session claims, or empty for one that claims none.
+     *
+     * The PC takes this as its own standing choice through adopt_choice, so
+     * the hours land on the same task on both machines. Sending nothing here
+     * is what made a phone started session tracked against nothing at all.
+     */
     task: String,
     blocking: Collection<String>,
     day: Day = Day(),

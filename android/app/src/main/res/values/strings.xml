@@ -8,10 +8,9 @@
     <string name="tab_pc">PC</string>
 
     <string name="phase_focus">Focus</string>
-    <string name="phase_short_break">Short break</string>
+    <string name="phase_short_break">Break</string>
     <string name="phase_long_break">Long break</string>
     <string name="phase_ready">Ready</string>
-    <string name="phase_of">Phase %1$d of %2$d</string>
 
     <string name="action_start_session">Start focus session</string>
     <string name="action_end_session">End session</string>
@@ -81,7 +80,7 @@
     <string name="device_admin_explanation">Stops Focus being uninstalled on an impulse during a focus session. It takes no other control of the phone.</string>
     <string name="device_admin_disable_warning">Turning this off lets Focus be uninstalled, so a focus session is no longer protected from a moment of weakness.</string>
 
-    <string name="pc_intro">Your PC and this phone can run one session between them. Pair once, then adopt whichever session is already going. Nothing happens automatically: adopting or offering a session is always a button here.</string>
+    <string name="pc_intro">Your PC and this phone run one session between them. Pair once, and from then on whichever device starts a session, the other joins it, with the same blocklist and the same task. Only a genuine clash, two different sessions at once, stops to ask you which one it meant.</string>
 
     <string name="pc_permission_title">Local network access</string>
     <string name="pc_permission_body">Android 17 asks before an app may reach other devices on your wifi. Without it Focus still blocks apps on this phone exactly as before, it just cannot see your PC.</string>

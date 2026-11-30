@@ -97,6 +97,7 @@ class ProgressReporter:
         day_start_wall_ms: int,
         worked_ms: int,
         by_task: Iterable[tuple[str, int]] = (),
+        chosen: str = "",
     ) -> bool:
         """
         Send if due. Returns whether a send was started, for tests.
@@ -112,6 +113,12 @@ class ProgressReporter:
             "day_start_wall_ms": int(day_start_wall_ms),
             "worked_ms": max(0, int(worked_ms)),
             "by_task": {name: int(ms) for name, ms in by_task if ms > 0},
+            # Which task the hours are currently going to, so the phone can
+            # mark the same bar this window marks. Without it the phone drew
+            # the right figures with nothing to say which one was live, and
+            # the one bar you look at mid session was the one it could not
+            # show.
+            "chosen": str(chosen or "").strip(),
         }
         self._last_sent_ms = now_wall_ms
         with self._lock:

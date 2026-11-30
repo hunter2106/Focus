@@ -272,6 +272,19 @@ class ReportedProgress:
     by_task: tuple[tuple[str, int], ...] = ()
     reported_wall_ms: int = 0
 
+    #: The task the sender says it is on, or empty.
+    #:
+    #: It travels here rather than with the session because the daemon cannot
+    #: know it. The choice is a file in the user's home; the daemon runs as
+    #: root from boot and has no business reading there, and the phone cannot
+    #: reach it at all. The floating timer owns the file, so it is the only
+    #: thing that can say this, and it is already saying the figures.
+    #:
+    #: Empty covers both "nothing chosen" and "chose none" on purpose. The
+    #: receiver draws a bar with it, and both of those mean no bar is the
+    #: current one, which is the only question the receiver asks.
+    chosen: str = ""
+
     @property
     def task_times(self) -> dict[str, int]:
         return {name: ms for name, ms in self.by_task}
@@ -296,6 +309,7 @@ class ReportedProgress:
             "worked_ms": int(self.worked_ms),
             "by_task": {name: int(ms) for name, ms in self.by_task},
             "reported_wall_ms": int(self.reported_wall_ms),
+            "chosen": self.chosen,
         }
 
     @staticmethod
@@ -314,6 +328,7 @@ class ReportedProgress:
             worked_ms=worked,
             by_task=_decode_by_task(raw.get("by_task"), worked),
             reported_wall_ms=reported,
+            chosen=str(raw.get("chosen") or "").strip(),
         )
 
 

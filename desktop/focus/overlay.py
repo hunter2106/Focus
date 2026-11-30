@@ -48,12 +48,14 @@ from .core.display import (  # noqa: E402
     BAR_UNKNOWN,
     SEGMENT_CURRENT,
     SEGMENT_DONE,
+    SEGMENT_MIN_WIDTH,
     Badge,
     OverlayState,
     SegmentBoard,
     bars_for,
     controls_for,
     overlay_state,
+    segment_widths,
     segments_for,
     studied_badge,
     tick_interval,
@@ -65,6 +67,7 @@ from .core.tasks import (  # noqa: E402
     CHOICE_NOTHING,
     CHOICE_TASK,
     Chosen,
+    adopt_choice,
     choice_state,
     chosen_task,
 )
@@ -446,11 +449,6 @@ SEGMENT_HEIGHT = 16
 SEGMENT_GAP = 3
 SEGMENT_RADIUS = 3.0
 
-#: No block may be thinner than this, however short it is. A five minute
-#: break beside a fifty minute block would otherwise be a single pixel, and a
-#: gap you cannot see reads as the two blocks being one.
-SEGMENT_MIN_WIDTH = 5.0
-
 
 def _rounded(context, x: float, y: float, width: float, height: float, radius: float) -> None:
     """A rounded rectangle path. Degenerates to a plain one when too narrow."""
@@ -515,22 +513,14 @@ class SegmentStrip:
         gaps = SEGMENT_GAP * (count - 1)
         usable = max(1.0, width - gaps)
 
-        total_ms = sum(max(1, segment.duration_ms) for segment in board.segments)
-        widths = [
-            max(SEGMENT_MIN_WIDTH, usable * max(1, segment.duration_ms) / total_ms)
-            for segment in board.segments
-        ]
-        # The minimums may have pushed the row past the window, so take the
-        # overshoot back off whatever is widest. Scaling everything down would
-        # undo the minimum that was just applied.
-        overshoot = sum(widths) - usable
-        while overshoot > 0.5:
-            widest = max(range(count), key=lambda i: widths[i])
-            take = min(overshoot, widths[widest] - SEGMENT_MIN_WIDTH)
-            if take <= 0:
-                break
-            widths[widest] -= take
-            overshoot -= take
+        # The arithmetic is in core/display.py, with the phone's copy tested
+        # against the same fixture. A strip that is a picture of the plan has
+        # to be the same picture on both screens.
+        widths = segment_widths(
+            [segment.duration_ms for segment in board.segments],
+            usable,
+            SEGMENT_MIN_WIDTH,
+        )
 
         x = 0.0
         for segment, segment_width in zip(board.segments, widths):
@@ -1027,8 +1017,15 @@ class Overlay(Gtk.Window):
                     )
                     self.task_buttons[name] = button
                     self.task_row.pack_start(button, False, False, 0)
+                # No marker, because None has no priority. A glyph in that
+                # column was either an em dash, which the house style forbids
+                # and which was only passing the check by being written as an
+                # escape, or a middle dot, which at this size read as dirt on
+                # the screen. An empty column says the right thing: this is a
+                # row like the others, and it is not numbered because it is
+                # not one of the tasks.
                 self.none_button = self._task_button(
-                    "", "\u2014", "None", "claims no time"
+                    "", "", "None", "claims no time"
                 )
                 self.none_button.set_tooltip_text(
                     "A session that counts your hours but claims them for no "
@@ -1443,6 +1440,22 @@ class Overlay(Gtk.Window):
             now_boot_ms=boot_ms,
             blocking=stored.allowlist.freeze if stored else (),
         )
+        # A session that arrived from the phone brings the task the phone
+        # insisted on before it would start. Taking it as the choice here is
+        # what makes the two devices credit the same hours to the same thing;
+        # without it a phone started session was tracked against nothing.
+        # adopt_choice decides whether it counts and writes nothing when it
+        # does not, so this is a no-op on every tick but the first.
+        if stored is not None:
+            adopted = adopt_choice(
+                self.days.get(),
+                self.choices.load(),
+                stored.allowlist.task,
+                stored.session.start.wall_ms,
+            )
+            if adopted is not None:
+                self.choices.save(adopted)
+
         live = self.tracker.sample(
             session, wall_ms, boot_ms,
             task=stored.allowlist.task if stored else "",
@@ -1463,6 +1476,7 @@ class Overlay(Gtk.Window):
             day_start_wall_ms=day_start_wall_ms(wall_ms),
             worked_ms=live.worked_today_ms,
             by_task=live.today_by_task,
+            chosen=live.chosen,
         )
         self.cable.check(wall_ms)
         self.apply_controls(session, wall_ms, boot_ms)

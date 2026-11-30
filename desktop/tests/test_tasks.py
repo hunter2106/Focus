@@ -18,6 +18,7 @@ from focus.core.tasks import (
     DEFAULT_DAILY_MINUTES,
     MAX_TASKS,
     Chosen,
+    adopt_choice,
     Day,
     Progress,
     Task,
@@ -662,3 +663,68 @@ class WhetherASessionMayStart(unittest.TestCase):
         reason = why_not_start(self._day("DSA"), CHOICE_NOTHING)
         self.assertIn("task", reason)
         self.assertIn("None", reason)
+
+
+class ASessionArrivingWithATaskOnIt(unittest.TestCase):
+    """
+    adopt_choice: what the laptop does with the task the phone insisted on.
+
+    The phone refuses to start without one and sends the name with the
+    session. Without this the name arrived and was ignored, so a session
+    started on the phone was tracked against nothing at all and both devices
+    drew bars with no current task. The point of requiring a choice is that
+    the hours land somewhere.
+    """
+
+    START = 5_000_000
+
+    def _day(self, *names):
+        return Day(tasks=tuple(Task(n) for n in names))
+
+    def test_a_named_task_becomes_the_choice(self):
+        choice = adopt_choice(self._day("DSA", "SQL"), None, "SQL", self.START)
+        self.assertEqual(choice, Chosen("SQL", self.START))
+
+    def test_an_unnamed_session_says_nothing_so_nothing_changes(self):
+        # Most sessions have no task on them. Treating that as a choice of
+        # none would silently overwrite a real one.
+        self.assertIsNone(adopt_choice(self._day("DSA"), None, "", self.START))
+
+    def test_a_task_the_day_does_not_contain_is_refused(self):
+        # Inventing it would credit hours to something not in the list, and
+        # every figure derived from the list would then be wrong.
+        self.assertIsNone(adopt_choice(self._day("DSA"), None, "Golf", self.START))
+
+    def test_your_own_later_choice_outranks_the_session(self):
+        # Start on the phone, then switch task on the laptop. The later act
+        # wins, because the alternative is the app arguing with you.
+        mine = Chosen("DSA", self.START + 60_000)
+        self.assertIsNone(adopt_choice(self._day("DSA", "SQL"), mine, "SQL", self.START))
+
+    def test_an_earlier_choice_is_replaced(self):
+        stale = Chosen("DSA", self.START - 60_000)
+        choice = adopt_choice(self._day("DSA", "SQL"), stale, "SQL", self.START)
+        self.assertEqual(choice, Chosen("SQL", self.START))
+
+    def test_the_same_task_again_is_not_a_change(self):
+        # This runs four times a second. Returning a choice every time would
+        # rewrite the file four times a second for the length of the session.
+        already = Chosen("SQL", self.START - 1)
+        self.assertIsNone(adopt_choice(self._day("SQL"), already, "SQL", self.START))
+
+    def test_a_deliberate_none_made_after_the_session_is_left_alone(self):
+        # Choosing None is a choice, and a later one than the session.
+        none = Chosen.none_at(self.START + 1)
+        self.assertIsNone(adopt_choice(self._day("SQL"), none, "SQL", self.START))
+
+    def test_the_name_is_taken_from_the_day_rather_than_the_wire(self):
+        # So surrounding space in a pushed name cannot create a choice that
+        # matches no task when it is read back.
+        choice = adopt_choice(self._day("SQL"), None, "  SQL  ", self.START)
+        self.assertEqual(choice, Chosen("SQL", self.START))
+
+    def test_it_does_not_expire_at_the_day_boundary(self):
+        # Unlike choice_state. The session is now, and a session is evidence
+        # about now whatever hour it began in.
+        choice = adopt_choice(self._day("SQL"), None, "SQL", 1)
+        self.assertEqual(choice, Chosen("SQL", 1))

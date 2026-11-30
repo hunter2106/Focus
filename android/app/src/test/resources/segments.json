@@ -1,0 +1,1928 @@
+{
+ "note": "Generated from desktop/focus/core/display.py. The phone's segmentsFor and segmentWidths are tested against it so the two devices cannot draw one plan two ways. Regenerate with tools/write_segments.py.",
+ "blocks": [
+  {
+   "settings": {
+    "focus_minutes": 25,
+    "short_break_minutes": 5,
+    "long_break_minutes": 15,
+    "focus_blocks_per_set": 4,
+    "sets": 1
+   },
+   "elapsed_ms": 0,
+   "caption": "Block 1 of 4 \u00b7 0 done",
+   "blocks_done": 0,
+   "blocks_total": 4,
+   "block_now": 1,
+   "segments": [
+    {
+     "index": 0,
+     "focus": true,
+     "state": "current",
+     "fraction": 0.0,
+     "duration_ms": 1500000
+    },
+    {
+     "index": 1,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 300000
+    },
+    {
+     "index": 2,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 1500000
+    },
+    {
+     "index": 3,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 300000
+    },
+    {
+     "index": 4,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 1500000
+    },
+    {
+     "index": 5,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 300000
+    },
+    {
+     "index": 6,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 1500000
+    }
+   ]
+  },
+  {
+   "settings": {
+    "focus_minutes": 25,
+    "short_break_minutes": 5,
+    "long_break_minutes": 15,
+    "focus_blocks_per_set": 4,
+    "sets": 1
+   },
+   "elapsed_ms": 600000,
+   "caption": "Block 1 of 4 \u00b7 0 done",
+   "blocks_done": 0,
+   "blocks_total": 4,
+   "block_now": 1,
+   "segments": [
+    {
+     "index": 0,
+     "focus": true,
+     "state": "current",
+     "fraction": 0.4,
+     "duration_ms": 1500000
+    },
+    {
+     "index": 1,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 300000
+    },
+    {
+     "index": 2,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 1500000
+    },
+    {
+     "index": 3,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 300000
+    },
+    {
+     "index": 4,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 1500000
+    },
+    {
+     "index": 5,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 300000
+    },
+    {
+     "index": 6,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 1500000
+    }
+   ]
+  },
+  {
+   "settings": {
+    "focus_minutes": 25,
+    "short_break_minutes": 5,
+    "long_break_minutes": 15,
+    "focus_blocks_per_set": 4,
+    "sets": 1
+   },
+   "elapsed_ms": 1620000,
+   "caption": "1 of 4 done \u00b7 on a break",
+   "blocks_done": 1,
+   "blocks_total": 4,
+   "block_now": 0,
+   "segments": [
+    {
+     "index": 0,
+     "focus": true,
+     "state": "done",
+     "fraction": 1.0,
+     "duration_ms": 1500000
+    },
+    {
+     "index": 1,
+     "focus": false,
+     "state": "current",
+     "fraction": 0.4,
+     "duration_ms": 300000
+    },
+    {
+     "index": 2,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 1500000
+    },
+    {
+     "index": 3,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 300000
+    },
+    {
+     "index": 4,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 1500000
+    },
+    {
+     "index": 5,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 300000
+    },
+    {
+     "index": 6,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 1500000
+    }
+   ]
+  },
+  {
+   "settings": {
+    "focus_minutes": 25,
+    "short_break_minutes": 5,
+    "long_break_minutes": 15,
+    "focus_blocks_per_set": 4,
+    "sets": 1
+   },
+   "elapsed_ms": 3660000,
+   "caption": "Block 3 of 4 \u00b7 2 done",
+   "blocks_done": 2,
+   "blocks_total": 4,
+   "block_now": 3,
+   "segments": [
+    {
+     "index": 0,
+     "focus": true,
+     "state": "done",
+     "fraction": 1.0,
+     "duration_ms": 1500000
+    },
+    {
+     "index": 1,
+     "focus": false,
+     "state": "done",
+     "fraction": 1.0,
+     "duration_ms": 300000
+    },
+    {
+     "index": 2,
+     "focus": true,
+     "state": "done",
+     "fraction": 1.0,
+     "duration_ms": 1500000
+    },
+    {
+     "index": 3,
+     "focus": false,
+     "state": "done",
+     "fraction": 1.0,
+     "duration_ms": 300000
+    },
+    {
+     "index": 4,
+     "focus": true,
+     "state": "current",
+     "fraction": 0.04,
+     "duration_ms": 1500000
+    },
+    {
+     "index": 5,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 300000
+    },
+    {
+     "index": 6,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 1500000
+    }
+   ]
+  },
+  {
+   "settings": {
+    "focus_minutes": 25,
+    "short_break_minutes": 5,
+    "long_break_minutes": 15,
+    "focus_blocks_per_set": 4,
+    "sets": 1
+   },
+   "elapsed_ms": 6000000,
+   "caption": "Block 4 of 4 \u00b7 3 done",
+   "blocks_done": 3,
+   "blocks_total": 4,
+   "block_now": 4,
+   "segments": [
+    {
+     "index": 0,
+     "focus": true,
+     "state": "done",
+     "fraction": 1.0,
+     "duration_ms": 1500000
+    },
+    {
+     "index": 1,
+     "focus": false,
+     "state": "done",
+     "fraction": 1.0,
+     "duration_ms": 300000
+    },
+    {
+     "index": 2,
+     "focus": true,
+     "state": "done",
+     "fraction": 1.0,
+     "duration_ms": 1500000
+    },
+    {
+     "index": 3,
+     "focus": false,
+     "state": "done",
+     "fraction": 1.0,
+     "duration_ms": 300000
+    },
+    {
+     "index": 4,
+     "focus": true,
+     "state": "done",
+     "fraction": 1.0,
+     "duration_ms": 1500000
+    },
+    {
+     "index": 5,
+     "focus": false,
+     "state": "done",
+     "fraction": 1.0,
+     "duration_ms": 300000
+    },
+    {
+     "index": 6,
+     "focus": true,
+     "state": "current",
+     "fraction": 0.4,
+     "duration_ms": 1500000
+    }
+   ]
+  },
+  {
+   "settings": {
+    "focus_minutes": 25,
+    "short_break_minutes": 5,
+    "long_break_minutes": 15,
+    "focus_blocks_per_set": 4,
+    "sets": 1
+   },
+   "elapsed_ms": 59940000,
+   "caption": "All 4 blocks done",
+   "blocks_done": 4,
+   "blocks_total": 4,
+   "block_now": 0,
+   "segments": [
+    {
+     "index": 0,
+     "focus": true,
+     "state": "done",
+     "fraction": 1.0,
+     "duration_ms": 1500000
+    },
+    {
+     "index": 1,
+     "focus": false,
+     "state": "done",
+     "fraction": 1.0,
+     "duration_ms": 300000
+    },
+    {
+     "index": 2,
+     "focus": true,
+     "state": "done",
+     "fraction": 1.0,
+     "duration_ms": 1500000
+    },
+    {
+     "index": 3,
+     "focus": false,
+     "state": "done",
+     "fraction": 1.0,
+     "duration_ms": 300000
+    },
+    {
+     "index": 4,
+     "focus": true,
+     "state": "done",
+     "fraction": 1.0,
+     "duration_ms": 1500000
+    },
+    {
+     "index": 5,
+     "focus": false,
+     "state": "done",
+     "fraction": 1.0,
+     "duration_ms": 300000
+    },
+    {
+     "index": 6,
+     "focus": true,
+     "state": "done",
+     "fraction": 1.0,
+     "duration_ms": 1500000
+    }
+   ]
+  },
+  {
+   "settings": {
+    "focus_minutes": 25,
+    "short_break_minutes": 5,
+    "long_break_minutes": 15,
+    "focus_blocks_per_set": 1,
+    "sets": 1
+   },
+   "elapsed_ms": 0,
+   "caption": "Block 1 of 1 \u00b7 0 done",
+   "blocks_done": 0,
+   "blocks_total": 1,
+   "block_now": 1,
+   "segments": [
+    {
+     "index": 0,
+     "focus": true,
+     "state": "current",
+     "fraction": 0.0,
+     "duration_ms": 1500000
+    }
+   ]
+  },
+  {
+   "settings": {
+    "focus_minutes": 25,
+    "short_break_minutes": 5,
+    "long_break_minutes": 15,
+    "focus_blocks_per_set": 1,
+    "sets": 1
+   },
+   "elapsed_ms": 1440000,
+   "caption": "Block 1 of 1 \u00b7 0 done",
+   "blocks_done": 0,
+   "blocks_total": 1,
+   "block_now": 1,
+   "segments": [
+    {
+     "index": 0,
+     "focus": true,
+     "state": "current",
+     "fraction": 0.96,
+     "duration_ms": 1500000
+    }
+   ]
+  },
+  {
+   "settings": {
+    "focus_minutes": 25,
+    "short_break_minutes": 5,
+    "long_break_minutes": 15,
+    "focus_blocks_per_set": 2,
+    "sets": 2
+   },
+   "elapsed_ms": 0,
+   "caption": "Block 1 of 4 \u00b7 0 done",
+   "blocks_done": 0,
+   "blocks_total": 4,
+   "block_now": 1,
+   "segments": [
+    {
+     "index": 0,
+     "focus": true,
+     "state": "current",
+     "fraction": 0.0,
+     "duration_ms": 1500000
+    },
+    {
+     "index": 1,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 300000
+    },
+    {
+     "index": 2,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 1500000
+    },
+    {
+     "index": 3,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 900000
+    },
+    {
+     "index": 4,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 1500000
+    },
+    {
+     "index": 5,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 300000
+    },
+    {
+     "index": 6,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 1500000
+    }
+   ]
+  },
+  {
+   "settings": {
+    "focus_minutes": 25,
+    "short_break_minutes": 5,
+    "long_break_minutes": 15,
+    "focus_blocks_per_set": 2,
+    "sets": 2
+   },
+   "elapsed_ms": 3360000,
+   "caption": "2 of 4 done \u00b7 on a break",
+   "blocks_done": 2,
+   "blocks_total": 4,
+   "block_now": 0,
+   "segments": [
+    {
+     "index": 0,
+     "focus": true,
+     "state": "done",
+     "fraction": 1.0,
+     "duration_ms": 1500000
+    },
+    {
+     "index": 1,
+     "focus": false,
+     "state": "done",
+     "fraction": 1.0,
+     "duration_ms": 300000
+    },
+    {
+     "index": 2,
+     "focus": true,
+     "state": "done",
+     "fraction": 1.0,
+     "duration_ms": 1500000
+    },
+    {
+     "index": 3,
+     "focus": false,
+     "state": "current",
+     "fraction": 0.06666666666666667,
+     "duration_ms": 900000
+    },
+    {
+     "index": 4,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 1500000
+    },
+    {
+     "index": 5,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 300000
+    },
+    {
+     "index": 6,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 1500000
+    }
+   ]
+  },
+  {
+   "settings": {
+    "focus_minutes": 25,
+    "short_break_minutes": 5,
+    "long_break_minutes": 15,
+    "focus_blocks_per_set": 2,
+    "sets": 2
+   },
+   "elapsed_ms": 4200000,
+   "caption": "Block 3 of 4 \u00b7 2 done",
+   "blocks_done": 2,
+   "blocks_total": 4,
+   "block_now": 3,
+   "segments": [
+    {
+     "index": 0,
+     "focus": true,
+     "state": "done",
+     "fraction": 1.0,
+     "duration_ms": 1500000
+    },
+    {
+     "index": 1,
+     "focus": false,
+     "state": "done",
+     "fraction": 1.0,
+     "duration_ms": 300000
+    },
+    {
+     "index": 2,
+     "focus": true,
+     "state": "done",
+     "fraction": 1.0,
+     "duration_ms": 1500000
+    },
+    {
+     "index": 3,
+     "focus": false,
+     "state": "done",
+     "fraction": 1.0,
+     "duration_ms": 900000
+    },
+    {
+     "index": 4,
+     "focus": true,
+     "state": "current",
+     "fraction": 0.0,
+     "duration_ms": 1500000
+    },
+    {
+     "index": 5,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 300000
+    },
+    {
+     "index": 6,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 1500000
+    }
+   ]
+  },
+  {
+   "settings": {
+    "focus_minutes": 50,
+    "short_break_minutes": 10,
+    "long_break_minutes": 30,
+    "focus_blocks_per_set": 3,
+    "sets": 2
+   },
+   "elapsed_ms": 7500000,
+   "caption": "Block 3 of 6 \u00b7 2 done",
+   "blocks_done": 2,
+   "blocks_total": 6,
+   "block_now": 3,
+   "segments": [
+    {
+     "index": 0,
+     "focus": true,
+     "state": "done",
+     "fraction": 1.0,
+     "duration_ms": 3000000
+    },
+    {
+     "index": 1,
+     "focus": false,
+     "state": "done",
+     "fraction": 1.0,
+     "duration_ms": 600000
+    },
+    {
+     "index": 2,
+     "focus": true,
+     "state": "done",
+     "fraction": 1.0,
+     "duration_ms": 3000000
+    },
+    {
+     "index": 3,
+     "focus": false,
+     "state": "done",
+     "fraction": 1.0,
+     "duration_ms": 600000
+    },
+    {
+     "index": 4,
+     "focus": true,
+     "state": "current",
+     "fraction": 0.1,
+     "duration_ms": 3000000
+    },
+    {
+     "index": 5,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 1800000
+    },
+    {
+     "index": 6,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3000000
+    },
+    {
+     "index": 7,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 600000
+    },
+    {
+     "index": 8,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3000000
+    },
+    {
+     "index": 9,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 600000
+    },
+    {
+     "index": 10,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3000000
+    }
+   ]
+  },
+  {
+   "settings": {
+    "focus_minutes": 1,
+    "short_break_minutes": 0,
+    "long_break_minutes": 1,
+    "focus_blocks_per_set": 0,
+    "sets": 0
+   },
+   "elapsed_ms": 180000,
+   "caption": "Block 1 of 1 \u00b7 0 done",
+   "blocks_done": 0,
+   "blocks_total": 1,
+   "block_now": 1,
+   "segments": [
+    {
+     "index": 0,
+     "focus": true,
+     "state": "current",
+     "fraction": 0.6,
+     "duration_ms": 300000
+    }
+   ]
+  },
+  {
+   "settings": {
+    "focus_minutes": 999,
+    "short_break_minutes": 999,
+    "long_break_minutes": 999,
+    "focus_blocks_per_set": 99,
+    "sets": 99
+   },
+   "elapsed_ms": 0,
+   "caption": "Block 1 of 72 \u00b7 0 done",
+   "blocks_done": 0,
+   "blocks_total": 72,
+   "block_now": 1,
+   "segments": [
+    {
+     "index": 0,
+     "focus": true,
+     "state": "current",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 1,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 2,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 3,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 4,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 5,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 6,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 7,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 8,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 9,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 10,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 11,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 12,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 13,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 14,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 15,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 16,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 17,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 18,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 19,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 20,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 21,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 22,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 23,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 7200000
+    },
+    {
+     "index": 24,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 25,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 26,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 27,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 28,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 29,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 30,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 31,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 32,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 33,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 34,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 35,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 36,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 37,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 38,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 39,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 40,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 41,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 42,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 43,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 44,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 45,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 46,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 47,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 7200000
+    },
+    {
+     "index": 48,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 49,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 50,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 51,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 52,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 53,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 54,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 55,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 56,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 57,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 58,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 59,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 60,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 61,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 62,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 63,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 64,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 65,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 66,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 67,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 68,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 69,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 70,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 71,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 7200000
+    },
+    {
+     "index": 72,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 73,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 74,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 75,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 76,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 77,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 78,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 79,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 80,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 81,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 82,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 83,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 84,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 85,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 86,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 87,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 88,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 89,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 90,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 91,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 92,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 93,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 94,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 95,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 7200000
+    },
+    {
+     "index": 96,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 97,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 98,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 99,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 100,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 101,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 102,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 103,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 104,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 105,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 106,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 107,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 108,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 109,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 110,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 111,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 112,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 113,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 114,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 115,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 116,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 117,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 118,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 119,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 7200000
+    },
+    {
+     "index": 120,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 121,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 122,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 123,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 124,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 125,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 126,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 127,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 128,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 129,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 130,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 131,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 132,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 133,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 134,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 135,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 136,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 137,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 138,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 139,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 140,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    },
+    {
+     "index": 141,
+     "focus": false,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 3600000
+    },
+    {
+     "index": 142,
+     "focus": true,
+     "state": "todo",
+     "fraction": 0.0,
+     "duration_ms": 10800000
+    }
+   ]
+  }
+ ],
+ "widths": [
+  {
+   "durations_ms": [
+    1500000
+   ],
+   "usable": 250.0,
+   "widths": [
+    250.0
+   ]
+  },
+  {
+   "durations_ms": [
+    1500000,
+    300000,
+    1500000
+   ],
+   "usable": 250.0,
+   "widths": [
+    113.63636363636364,
+    22.727272727272727,
+    113.63636363636364
+   ]
+  },
+  {
+   "durations_ms": [
+    1500000,
+    300000,
+    1500000,
+    300000,
+    1500000,
+    300000,
+    1500000
+   ],
+   "usable": 250.0,
+   "widths": [
+    54.34782608695652,
+    10.869565217391305,
+    54.34782608695652,
+    10.869565217391305,
+    54.34782608695652,
+    10.869565217391305,
+    54.34782608695652
+   ]
+  },
+  {
+   "durations_ms": [
+    1500000,
+    300000,
+    1500000,
+    300000,
+    1500000,
+    300000,
+    1500000
+   ],
+   "usable": 420.0,
+   "widths": [
+    91.30434782608695,
+    18.26086956521739,
+    91.30434782608695,
+    18.26086956521739,
+    91.30434782608695,
+    18.26086956521739,
+    91.30434782608695
+   ]
+  },
+  {
+   "durations_ms": [
+    3000000,
+    600000,
+    3000000,
+    1800000,
+    3000000
+   ],
+   "usable": 300.0,
+   "widths": [
+    78.94736842105263,
+    15.789473684210526,
+    78.94736842105263,
+    47.36842105263158,
+    78.94736842105263
+   ]
+  },
+  {
+   "durations_ms": [
+    300000,
+    3000000
+   ],
+   "usable": 100.0,
+   "widths": [
+    9.090909090909092,
+    90.9090909090909
+   ]
+  },
+  {
+   "durations_ms": [
+    1500000,
+    300000,
+    1500000,
+    300000,
+    1500000,
+    300000,
+    1500000
+   ],
+   "usable": 60.0,
+   "widths": [
+    5.8695652173913135,
+    5.0,
+    13.043478260869565,
+    5.0,
+    13.043478260869565,
+    5.0,
+    13.043478260869565
+   ]
+  },
+  {
+   "durations_ms": [
+    300000,
+    300000,
+    300000,
+    300000,
+    300000,
+    300000,
+    300000,
+    300000,
+    300000,
+    300000,
+    300000,
+    300000
+   ],
+   "usable": 30.0,
+   "widths": [
+    5.0,
+    5.0,
+    5.0,
+    5.0,
+    5.0,
+    5.0,
+    5.0,
+    5.0,
+    5.0,
+    5.0,
+    5.0,
+    5.0
+   ]
+  },
+  {
+   "durations_ms": [
+    1500000,
+    300000,
+    1500000
+   ],
+   "usable": 0.0,
+   "widths": [
+    5.0,
+    5.0,
+    5.0
+   ]
+  }
+ ]
+}

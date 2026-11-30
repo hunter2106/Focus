@@ -63,8 +63,17 @@ data class BarBoard(
  * [progress] is null when the PC sent nothing, sent something unreadable, or
  * sent something too old to believe. All three mean the figure is unknown,
  * which is why they are one argument and not three.
+ *
+ * [chosen] is the task the hours are currently going to, which marks one bar
+ * as live. It defaults to whatever the report carried, so a PC that is tracking
+ * marks the same bar here as it does on its own screen, and this phone's own
+ * choice overrides it when it has made one.
  */
-fun barsFor(day: Day, progress: ReportedProgress?): BarBoard {
+fun barsFor(
+    day: Day,
+    progress: ReportedProgress?,
+    chosen: String = progress?.chosen.orEmpty(),
+): BarBoard {
     val workedToday = (progress?.workedMs ?: 0L).coerceAtLeast(0L)
     val times = progress?.byTask ?: emptyMap()
     val known = progress != null
@@ -97,9 +106,33 @@ fun barsFor(day: Day, progress: ReportedProgress?): BarBoard {
     val nextUp = behind(rows)
     val attributed = times.values.sumOf { maxOf(0L, it) }
 
+    val live = chosen.trim()
     val bars = rows.map { row ->
         when {
-            !known || (attributed <= 0L && workedToday > 0L) -> BarRow(
+            !known -> BarRow(
+                label = row.name,
+                detail = "? / ${formatWorked(row.allocatedMs)}",
+                fraction = 0.0,
+                state = BarState.UNKNOWN,
+                measured = false,
+            )
+            // Where the next second is going. It beats both "done" and the
+            // suggestion, because what is actually happening is more use than
+            // what was planned, and seeing it is how you catch having left the
+            // choice on the wrong task.
+            row.name == live -> BarRow(
+                label = row.name,
+                detail = "${formatWorked(row.workedMs)} / ${formatWorked(row.allocatedMs)}",
+                fraction = row.fraction,
+                state = BarState.CURRENT,
+                remaining = if (row.done) "done" else "${formatWorked(row.remainingMs)} left",
+            )
+            // Worked, and nothing says on what. Drawn as unknown rather than as
+            // nothing done, because the first is a setup problem and the second
+            // would be an accusation. Only when nothing is selected: a task
+            // picked a minute ago has earned nothing yet and that is an honest
+            // zero, not an unknown.
+            live.isEmpty() && attributed <= 0L && workedToday > 0L -> BarRow(
                 label = row.name,
                 detail = "? / ${formatWorked(row.allocatedMs)}",
                 fraction = 0.0,
@@ -125,8 +158,10 @@ fun barsFor(day: Day, progress: ReportedProgress?): BarBoard {
 
     val note = when {
         !known -> "The PC has not reported any hours yet."
+        live.isEmpty() && attributed <= 0L && workedToday > 0L ->
+            "No task is selected, so the time is counted but not claimed. Pick one below."
         attributed <= 0L && workedToday > 0L ->
-            "No task is claiming the time. Pick one on the PC."
+            "Nothing claimed any time yet. The day bar above is real."
         workedToday > attributed && attributed > 0L ->
             "${formatWorked(workedToday - attributed)} worked on nothing recognised."
         else -> ""

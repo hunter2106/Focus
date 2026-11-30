@@ -15,7 +15,9 @@ import dev.rakshit.focuslock.core.RemoteState
 import dev.rakshit.focuslock.core.remoteStateOf
 import dev.rakshit.focuslock.core.SyncAction
 import dev.rakshit.focuslock.core.adopt
+import dev.rakshit.focuslock.core.chosenTask
 import dev.rakshit.focuslock.core.cleanToken
+import dev.rakshit.focuslock.core.dayStartWallMs
 import dev.rakshit.focuslock.core.parseAddress
 import dev.rakshit.focuslock.core.syncAction
 import dev.rakshit.focuslock.data.FocusApi
@@ -366,7 +368,17 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
             // tasks were set. What the phone sends back is the PC's own
             // list, which the PC gave it in the first place.
             val day = store.dayNow()
-            when (val result = api(pairing).startSession(local.settings, "", blocked, day)) {
+            // The task this phone insisted on before it would start. The PC
+            // takes it as its own standing choice, so the hours land on the
+            // same task on both machines; sending nothing is what had a
+            // phone started session tracked against nothing at all. Empty
+            // when None was chosen, which is also the honest answer.
+            val task = chosenTask(
+                day = day,
+                chosen = store.chosenNow(),
+                dayStartWallMs = dayStartWallMs(System.currentTimeMillis()),
+            )?.name.orEmpty()
+            when (val result = api(pairing).startSession(local.settings, task, blocked, day)) {
                 is ApiResult.Ok -> {
                     val accepted = result.session
                     if (accepted != null) {

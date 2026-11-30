@@ -242,5 +242,56 @@ class WhatThePhoneIsTold(unittest.TestCase):
         self.assertEqual(self._payload(10_000)["progress"]["day_start_wall_ms"], 500)
 
 
+class WhichTaskTheHoursAreGoingTo(unittest.TestCase):
+    """
+    The chosen task travels with the figures, not with the session.
+
+    The daemon cannot know it: the choice is a file in the user's home, the
+    daemon runs as root from boot, and the phone cannot reach the file at
+    all. The floating timer owns the file and is already saying the figures
+    out loud once every fifteen seconds, so it says this too.
+    """
+
+    def _sent(self, **kwargs):
+        daemon = Daemon()
+        reporter = ProgressReporter(send=daemon, in_background=False)
+        reporter.report(now_wall_ms=REPORT_EVERY_MS, day_start_wall_ms=0,
+                        worked_ms=0, **kwargs)
+        return daemon.calls[0][1]
+
+    def test_it_is_sent(self):
+        self.assertEqual(self._sent(chosen="DSA")["chosen"], "DSA")
+
+    def test_nothing_chosen_sends_an_empty_name_rather_than_no_field(self):
+        # The receiver reads this to decide which bar is current. A missing
+        # field and an empty one have to mean the same thing, because
+        # "nothing chosen" and "chose none" both mean no bar is current.
+        self.assertEqual(self._sent()["chosen"], "")
+
+    def test_surrounding_space_is_taken_off_before_it_travels(self):
+        # Names are the key the other device looks a task up by, so a name
+        # with a space on it would match nothing there.
+        self.assertEqual(self._sent(chosen="  DSA  ")["chosen"], "DSA")
+
+    def test_it_survives_the_round_trip_to_the_phone(self):
+        from focus.core.api import parse_report
+
+        import json
+
+        body = json.dumps(self._sent(chosen="DSA")).encode()
+        report = parse_report(body, now_wall_ms=1_000)
+        self.assertEqual(report.chosen, "DSA")
+        self.assertEqual(report.to_dict()["chosen"], "DSA")
+
+    def test_a_report_from_an_older_timer_has_no_chosen_and_still_reads(self):
+        # The timer and the daemon are updated separately, and a daemon that
+        # refused a report without this field would lose the bars entirely.
+        from focus.core.api import parse_report
+
+        report = parse_report(b'{"day_start_wall_ms": 0, "worked_ms": 60000}', 1_000)
+        self.assertIsNotNone(report)
+        self.assertEqual(report.chosen, "")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1159,3 +1159,53 @@ class StoppingSticksTest {
     }
 }
 
+
+
+/**
+ * The chosen task crossing the wire with the figures.
+ *
+ * It cannot travel with the session: the PC's daemon runs as root from boot
+ * and the choice is a file in the user's home, so the only thing that can say
+ * it is the PC's floating timer, which is already saying the figures.
+ */
+class ProgressChosenTest {
+
+    private fun payload(body: String) = parseProgress(org.json.JSONObject(body))
+
+    @Test
+    fun `the chosen task is read off a report`() {
+        val report = payload(
+            """{"day_start_wall_ms":0,"worked_ms":60000,"reported_wall_ms":1,"chosen":"DSA"}""",
+        )
+        assertEquals("DSA", report!!.chosen)
+    }
+
+    @Test
+    fun `a report from an older pc has none and still reads`() {
+        // The timer and the daemon are updated separately, and refusing a
+        // report without this field would lose the bars entirely.
+        val report = payload(
+            """{"day_start_wall_ms":0,"worked_ms":60000,"reported_wall_ms":1}""",
+        )
+        assertEquals("", report!!.chosen)
+    }
+
+    @Test
+    fun `surrounding space is taken off, because the name is a key`() {
+        val report = payload(
+            """{"day_start_wall_ms":0,"worked_ms":1,"reported_wall_ms":1,"chosen":"  a  "}""",
+        )
+        assertEquals("a", report!!.chosen)
+    }
+
+    @Test
+    fun `it survives being kept on this phone and read back`() {
+        // The bars are drawn from storage so they work with the laptop
+        // asleep, so the current task has to survive the same trip.
+        val kept = ReportedProgress(
+            dayStartWallMs = 0L, workedMs = 60_000L,
+            byTask = mapOf("a" to 60_000L), reportedWallMs = 1L, chosen = "a",
+        )
+        assertEquals(kept, progressFromJson(progressToJson(kept)))
+    }
+}

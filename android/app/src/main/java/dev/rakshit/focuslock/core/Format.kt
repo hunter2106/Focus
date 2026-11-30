@@ -44,3 +44,21 @@ fun formatWorked(ms: Long): String {
     return if (safe < MINUTE_MS) "${safe / 1000L}s" else formatSpan(safe)
 }
 
+
+/**
+ * A wall clock time, as 24 hour HH:MM, in whatever zone the phone is in.
+ *
+ * Mirrors format_time_of_day in desktop/focus/core/format.py. Takes the
+ * milliseconds rather than reading a clock, so this file stays a function over
+ * values and a test can pin a time without pretending to be in a particular
+ * minute of a particular day.
+ *
+ * The zone is a parameter for the same reason: a test should not depend on
+ * where the phone running it happens to be.
+ */
+fun formatTimeOfDay(
+    wallMs: Long,
+    zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+): String = java.time.Instant.ofEpochMilli(maxOf(0L, wallMs))
+    .atZone(zone)
+    .let { "%02d:%02d".format(it.hour, it.minute) }

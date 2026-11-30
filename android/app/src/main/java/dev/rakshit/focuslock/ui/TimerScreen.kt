@@ -19,6 +19,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -43,20 +44,34 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.rakshit.focuslock.R
+import dev.rakshit.focuslock.core.Chosen
 import dev.rakshit.focuslock.core.FocusSettings
 import dev.rakshit.focuslock.core.barsFor
+import dev.rakshit.focuslock.core.choiceState
 import dev.rakshit.focuslock.core.Day
 import dev.rakshit.focuslock.core.PhaseKind
 import dev.rakshit.focuslock.core.TimerLayout
+import dev.rakshit.focuslock.core.mayStart
 import dev.rakshit.focuslock.core.timerMetrics
 import dev.rakshit.focuslock.core.buildPlan
+import dev.rakshit.focuslock.core.chosenTask
 import dev.rakshit.focuslock.core.formatClock
 import dev.rakshit.focuslock.core.formatSpan
+import dev.rakshit.focuslock.core.whyNotStart
 import dev.rakshit.focuslock.data.Graph
 import dev.rakshit.focuslock.service.FocusService
 import dev.rakshit.focuslock.service.Permissions
 import kotlinx.coroutines.launch
 
+/**
+ * The Timer tab, arranged in the same order as the laptop's window.
+ *
+ * Top to bottom: what this is, how long it has left, what you can do about it,
+ * how far through the plan you are, the day's figures, what the next hour is
+ * going for, and the plan itself. The two screens were laid out independently
+ * and read differently as a result, which for one session on two devices is a
+ * cost with nothing on the other side of it.
+ */
 @Composable
 fun TimerScreen() {
     val context = LocalContext.current
@@ -68,7 +83,11 @@ fun TimerScreen() {
     val blocked by store.blockedPackages.collectAsStateWithLifecycle(emptySet())
     val day by store.day.collectAsStateWithLifecycle(Day())
     val progress by store.progress.collectAsStateWithLifecycle(null)
+    val chosen by store.chosen.collectAsStateWithLifecycle(null)
     val snapshot by rememberPhaseSnapshot(session)
+    val board by rememberSegments(session)
+    val face by rememberTimerFace(session)
+    val dayStart by rememberDayStart()
 
     var readiness by remember { mutableStateOf(Readiness.unknown()) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -76,9 +95,18 @@ fun TimerScreen() {
     }
 
     var confirmEnd by remember { mutableStateOf(false) }
+    var planOpen by remember { mutableStateOf(true) }
 
     val plan = remember(settings) { settings.buildPlan() }
     val running = session != null && snapshot != null
+
+    val choice = choiceState(day, chosen, dayStart)
+    val chosenName = chosenTask(day, chosen, dayStart)?.name.orEmpty()
+    // The task gate and the accessibility grant are both reasons start is
+    // refused, and they are answered in different places, so they are reported
+    // separately rather than as one disabled button.
+    val taskReason = whyNotStart(day, choice)
+    val canStart = readiness.canStart && mayStart(day, choice)
 
     val ring: @Composable (Int) -> Unit = { ringDp ->
         PhaseRing(
@@ -90,14 +118,24 @@ fun TimerScreen() {
                 null -> stringResource(R.string.phase_ready)
             },
             time = formatClock(snapshot?.remainingMs ?: (settings.focusMinutes * 60_000L)),
-            sub = snapshot?.let {
-                stringResource(R.string.phase_of, it.humanIndex, it.totalPhases)
-            } ?: formatSpan(plan.totalMs),
+            // The phase, then the whole session. Two figures because they
+            // answer different questions: the clock above says how long this
+            // block has left, and the line below says when the plan is over,
+            // breaks included. Worded exactly as the laptop words it.
+            sub = face.phaseOf.ifEmpty { formatSpan(plan.totalMs) },
             diameterDp = ringDp,
         )
     }
 
     val controls: @Composable ColumnScope.() -> Unit = {
+        if (face.remainder.isNotEmpty()) {
+            Text(
+                text = face.remainder,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
         if (running) {
             OutlinedButton(onClick = { confirmEnd = true }, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.action_end_session))
@@ -106,17 +144,26 @@ fun TimerScreen() {
             Button(
                 onClick = { FocusService.startSession(context) },
                 modifier = Modifier.fillMaxWidth(),
-                enabled = readiness.canStart,
+                enabled = canStart,
             ) {
                 Text(stringResource(R.string.action_start_session))
             }
         }
 
+        // Why start is refused, in words, under the button. A greyed button
+        // with no reason beside it is the app refusing to say what it wants.
+        if (!running && taskReason.isNotEmpty()) {
+            Text(
+                text = taskReason,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+
         if (!readiness.canStart) {
-            // With a button on it. The blocker being off is the one thing
-            // that makes this app do nothing at all, and the old card said
-            // so and then left you to find the right page of Settings
-            // yourself. One tap now.
+            // With a button on it. The blocker being off is the one thing that
+            // makes this app do nothing at all, and the old card said so and
+            // then left you to find the right page of Settings yourself.
             WarningCard(
                 message = stringResource(R.string.warning_setup_incomplete),
                 actionLabel = stringResource(R.string.warning_turn_it_on),
@@ -126,22 +173,56 @@ fun TimerScreen() {
             WarningCard(stringResource(R.string.warning_no_apps_blocked))
         }
 
-        // The day's bars, here rather than on a tab of their own. They are
-        // the same facts whichever device you are holding, and a session you
-        // have to go and look at on another screen is one you do not look
-        // at. Drawn from what the PC last said, so they survive it sleeping.
+        // How far through the whole plan, then the plan as blocks. The bar and
+        // the strip show different numbers on purpose: the bar is the session
+        // including breaks, the strip is each block on its own.
+        if (board.any) {
+            LinearProgressIndicator(
+                progress = { face.sessionFraction.toFloat() },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            BlockStrip(board)
+        }
+
+        // The day's bars and the picker, here rather than on a tab of their
+        // own. They are the same facts whichever device you are holding, and a
+        // session you have to go and look at on another screen is one you do
+        // not look at. Drawn from what the PC last said, so they survive it
+        // sleeping.
         if (day.tasks.isNotEmpty() || progress != null) {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    TaskBars(barsFor(day, progress))
+                    TaskBars(barsFor(day, progress, chosenName))
+                    TaskPicker(
+                        day = day,
+                        choice = choice,
+                        chosenName = chosenName,
+                        // Locked once a session is under way, like the plan
+                        // below. Moving the hours mid session would move them
+                        // on this device only, and the laptop would carry on
+                        // crediting the task the session was started with.
+                        enabled = !running,
+                        onPick = { name ->
+                            scope.launch {
+                                store.setChoice(
+                                    Chosen(name = name, setWallMs = System.currentTimeMillis()),
+                                )
+                            }
+                        },
+                    )
                 }
             }
         }
 
-        PlanCard(settings = settings, enabled = !running) { change ->
+        PlanCard(
+            settings = settings,
+            enabled = !running,
+            open = planOpen,
+            onToggle = { planOpen = !planOpen },
+        ) { change ->
             scope.launch { store.updateSettings(change) }
         }
     }
@@ -305,10 +386,20 @@ private fun WarningCard(
     }
 }
 
+/**
+ * The plan, open by default and foldable away.
+ *
+ * Open by default because the laptop's is: a panel behind a button is a panel
+ * nobody opens, and the five numbers in here are the ones worth checking
+ * before a two hour session. Foldable because once they are right they are
+ * right for weeks, and the bars above are what you actually come back for.
+ */
 @Composable
 private fun PlanCard(
     settings: FocusSettings,
     enabled: Boolean,
+    open: Boolean,
+    onToggle: () -> Unit,
     onChange: ((FocusSettings) -> FocusSettings) -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -316,10 +407,25 @@ private fun PlanCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(
-                text = stringResource(R.string.plan_title),
-                style = MaterialTheme.typography.titleMedium,
-            )
+            TextButton(onClick = onToggle, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = if (open) "▾" else "▸",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(end = 8.dp),
+                )
+                Text(
+                    text = stringResource(R.string.plan_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f, fill = true),
+                )
+                Text(
+                    text = formatSpan(settings.buildPlan().totalMs),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+
+            if (!open) return@Column
+
             if (!enabled) {
                 Text(
                     text = stringResource(R.string.plan_locked),

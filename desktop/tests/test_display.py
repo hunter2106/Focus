@@ -761,9 +761,10 @@ class TheBarWordingBothDevicesShare(unittest.TestCase):
     one way on the laptop and another on the phone is two facts, not one.
     Same arrangement as allocations.json, for the same reason.
 
-    Only the comparable part is in the fixture. The phone knows less: no
-    selected task, no tracking of its own, so the current state, the desk row
-    and the note have no counterpart there and are deliberately left out.
+    Only the comparable part is in the fixture. The phone has no tracking of
+    its own, so the desk row has no counterpart there, and the note under the
+    bars is deliberately worded differently because the two devices word the
+    way out differently.
     """
 
     @staticmethod
@@ -782,6 +783,7 @@ class TheBarWordingBothDevicesShare(unittest.TestCase):
             tracking=True, working=True, studied=None,
             worked_today_ms=case["worked_ms"],
             today_by_task=tuple(sorted(case["by_task"].items())),
+            chosen=case["chosen"],
         )
 
     def _row(self, bar):
@@ -932,3 +934,136 @@ class ThePlanAsBlocks(unittest.TestCase):
         self.assertEqual(len(board.segments), 1)
         self.assertEqual(board.blocks_total, 1)
         self.assertEqual(board.caption, "Block 1 of 1 · 0 done")
+
+
+class HowWideEachBlockIsDrawn(unittest.TestCase):
+    """
+    The one piece of the strip with no clock in it.
+
+    It was inside the GTK draw handler, where the only way to check it was to
+    look at the window, and the phone was about to get a second copy of the
+    same judgement written by hand. Now it is a function over values, so both
+    screens draw one plan the same way and a test can say what "the same"
+    means.
+    """
+
+    def widths(self, minutes, usable, minimum=5.0):
+        from focus.core.display import segment_widths
+
+        return segment_widths([m * MINUTE_MS for m in minutes], usable, minimum)
+
+    def test_one_block_takes_the_whole_row(self):
+        self.assertEqual(self.widths([25], 250.0), (250.0,))
+
+    def test_equal_blocks_get_equal_widths(self):
+        self.assertEqual(self.widths([25, 25], 250.0), (125.0, 125.0))
+
+    def test_a_block_twice_as_long_is_twice_as_wide(self):
+        short, long = self.widths([10, 20], 300.0)
+        self.assertAlmostEqual(long, short * 2)
+
+    def test_the_widths_fill_the_row_exactly(self):
+        widths = self.widths([25, 5, 25, 5, 25, 5, 25], 250.0)
+        self.assertAlmostEqual(sum(widths), 250.0)
+
+    def test_nothing_to_draw_is_no_widths(self):
+        from focus.core.display import segment_widths
+
+        self.assertEqual(segment_widths([], 250.0), ())
+
+    def test_a_short_break_is_still_a_visible_box(self):
+        # Five minutes beside fifty is a eleventh of the row, which in a strip
+        # this narrow is a line rather than a box. Its honest share is 3.6 and
+        # the minimum is the whole reason this is not one division.
+        widths = self.widths([5, 50], 40.0)
+        self.assertAlmostEqual(widths[0], 5.0)
+
+    def test_the_minimum_is_paid_for_by_the_widest(self):
+        # Not by scaling everything down, which would undo the minimum that
+        # was just applied. The small box keeps its floor and the big one
+        # gives up the difference, so the row still ends where it should.
+        widths = self.widths([5, 50], 40.0)
+        self.assertAlmostEqual(widths[0], 5.0)
+        self.assertAlmostEqual(widths[1], 35.0)
+        self.assertAlmostEqual(sum(widths), 40.0)
+
+    def test_a_block_wide_enough_already_is_left_alone(self):
+        # The floor is a floor, not a target: at a sane width the five minute
+        # break is simply drawn to scale.
+        widths = self.widths([5, 50], 220.0)
+        self.assertAlmostEqual(widths[0], 20.0)
+        self.assertAlmostEqual(widths[1], 200.0)
+
+    def test_a_row_too_narrow_for_its_minimums_overflows_rather_than_vanishing(self):
+        # Twelve boxes at five pixels need sixty and there are thirty. A
+        # clipped row still reads as a count; an empty one does not.
+        widths = self.widths([5] * 12, 30.0)
+        self.assertEqual(widths, (5.0,) * 12)
+
+    def test_no_room_at_all_still_returns_one_width_per_block(self):
+        widths = self.widths([25, 5, 25], 0.0)
+        self.assertEqual(len(widths), 3)
+        self.assertTrue(all(w >= 5.0 for w in widths))
+
+    def test_a_zero_duration_is_treated_as_the_smallest_real_one(self):
+        from focus.core.display import segment_widths
+
+        # Phase refuses a zero length, so this cannot arrive through a plan.
+        # It takes a plain sequence, so it does not get to assume that.
+        widths = segment_widths([0, 60_000], 200.0)
+        self.assertEqual(len(widths), 2)
+        self.assertLess(widths[0], widths[1])
+
+
+class TheBlockStripBothDevicesShare(unittest.TestCase):
+    """
+    The contract with the phone's segmentsFor and segmentWidths.
+
+    Same arrangement as allocations.json and bars.json, for the same reason:
+    neither side can call the other, so both are checked against one file
+    generated from this one. A change on either side turns one of these red.
+    """
+
+    @staticmethod
+    def _fixture():
+        import json
+        import pathlib
+
+        path = (pathlib.Path(__file__).resolve().parent.parent.parent
+                / "android" / "app" / "src" / "test" / "resources" / "segments.json")
+        return json.loads(path.read_text())
+
+    def test_the_fixture_is_there_at_all(self):
+        data = self._fixture()
+        self.assertTrue(data["blocks"], "no block cases; run tools/write_segments.py")
+        self.assertTrue(data["widths"], "no width cases; run tools/write_segments.py")
+
+    def test_every_block_case_matches_what_this_file_says(self):
+        from focus.core.display import segments_for
+
+        for case in self._fixture()["blocks"]:
+            with self.subTest(settings=case["settings"], elapsed=case["elapsed_ms"]):
+                settings = FocusSettings(**case["settings"])
+                session = Session(settings=settings, start=SessionStart(0, 0))
+                board = segments_for(session, case["elapsed_ms"], case["elapsed_ms"])
+                self.assertEqual(board.caption, case["caption"])
+                self.assertEqual(board.blocks_done, case["blocks_done"])
+                self.assertEqual(board.blocks_total, case["blocks_total"])
+                self.assertEqual(board.block_now, case["block_now"])
+                self.assertEqual(len(board.segments), len(case["segments"]))
+                for segment, want in zip(board.segments, case["segments"]):
+                    self.assertEqual(segment.index, want["index"])
+                    self.assertEqual(segment.is_focus, want["focus"])
+                    self.assertEqual(segment.state, want["state"])
+                    self.assertEqual(segment.duration_ms, want["duration_ms"])
+                    self.assertAlmostEqual(segment.fraction, want["fraction"], places=12)
+
+    def test_every_width_case_matches_what_this_file_says(self):
+        from focus.core.display import segment_widths
+
+        for case in self._fixture()["widths"]:
+            with self.subTest(durations=case["durations_ms"], usable=case["usable"]):
+                widths = segment_widths(case["durations_ms"], case["usable"])
+                self.assertEqual(len(widths), len(case["widths"]))
+                for got, want in zip(widths, case["widths"]):
+                    self.assertAlmostEqual(got, want, places=9)

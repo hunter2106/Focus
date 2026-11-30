@@ -277,3 +277,190 @@ class TasksTest {
         assertEquals("a", behind(progressFor(day, emptyMap()))?.name)
     }
 }
+
+/**
+ * The three states a choice can be in, and what each one allows.
+ *
+ * A mirror of the same tests in desktop/tests/test_tasks.py, because the rule
+ * is the rule on both devices: a session that claims no task counts hours
+ * against nothing, so the bars that are supposed to tell you whether the day
+ * went where you meant it to stay empty and the app quietly becomes a clock.
+ */
+class ChoiceTest {
+
+    private val dayStart = 1_763_913_600_000L
+    private val morning = dayStart + 9 * 60 * MINUTE_MS
+
+    private fun day(vararg names: String) = Day(names.map { Task(it) }, 360)
+
+    @Test
+    fun `nothing stored is nothing chosen`() {
+        assertEquals(Choice.NOTHING, choiceState(day("a"), null, dayStart))
+    }
+
+    @Test
+    fun `a named task is a task`() {
+        val choice = choiceState(day("a", "b"), Chosen("b", morning), dayStart)
+        assertEquals(Choice.TASK, choice)
+    }
+
+    @Test
+    fun `an empty name with a real time is a deliberate none`() {
+        // The whole reason Chosen is not just a string. There are three
+        // states, not two, and this is the one that is a decision.
+        val choice = choiceState(day("a"), Chosen.noneAt(morning), dayStart)
+        assertEquals(Choice.NONE, choice)
+        assertTrue(Chosen.noneAt(morning).isNone)
+    }
+
+    @Test
+    fun `a task that has left the day reads as nothing chosen`() {
+        // The safe failure is being asked to choose again. The unsafe one is
+        // crediting hours to a task the day no longer contains.
+        val choice = choiceState(day("a"), Chosen("gone", morning), dayStart)
+        assertEquals(Choice.NOTHING, choice)
+    }
+
+    @Test
+    fun `yesterdays choice has expired`() {
+        // A standing choice should survive a break and a walk to the kitchen,
+        // but not a night's sleep.
+        val choice = choiceState(day("a"), Chosen("a", dayStart - 1), dayStart)
+        assertEquals(Choice.NOTHING, choice)
+    }
+
+    @Test
+    fun `yesterdays none has expired too`() {
+        val choice = choiceState(day("a"), Chosen.noneAt(dayStart - 1), dayStart)
+        assertEquals(Choice.NOTHING, choice)
+    }
+
+    @Test
+    fun `a session may not start with nothing chosen`() {
+        assertTrue(!mayStart(day("a"), Choice.NOTHING))
+        assertTrue(whyNotStart(day("a"), Choice.NOTHING).isNotEmpty())
+    }
+
+    @Test
+    fun `a deliberate none may start`() {
+        assertTrue(mayStart(day("a"), Choice.NONE))
+        assertEquals("", whyNotStart(day("a"), Choice.NONE))
+    }
+
+    @Test
+    fun `a task may start`() {
+        assertTrue(mayStart(day("a"), Choice.TASK))
+    }
+
+    @Test
+    fun `a day with no tasks may always start`() {
+        // Nothing to choose, so refusing would leave the app unusable before
+        // the PC has ever sent a task list.
+        assertTrue(mayStart(Day(), Choice.NOTHING))
+        assertEquals("", whyNotStart(Day(), Choice.NOTHING))
+    }
+
+    @Test
+    fun `the reason names both ways out`() {
+        // Refusing a session without saying that None is an option would make
+        // None undiscoverable.
+        val reason = whyNotStart(day("a"), Choice.NOTHING)
+        assertTrue(reason.contains("task"))
+        assertTrue(reason.contains("None"))
+    }
+
+    @Test
+    fun `midnight is the start of the day the moment is in`() {
+        val zone = java.time.ZoneId.of("Asia/Kolkata")
+        val afternoon = java.time.ZonedDateTime.of(2025, 11, 24, 13, 30, 0, 0, zone)
+        val midnight = java.time.ZonedDateTime.of(2025, 11, 24, 0, 0, 0, 0, zone)
+        assertEquals(
+            midnight.toInstant().toEpochMilli(),
+            dayStartWallMs(afternoon.toInstant().toEpochMilli(), zone),
+        )
+    }
+
+    @Test
+    fun `work past midnight counts towards the day it started`() {
+        // A session begun at half past eleven and finished at one belongs to
+        // the day it started, which is how anyone describes a night's work.
+        val zone = java.time.ZoneId.of("Asia/Kolkata")
+        val lateNight = java.time.ZonedDateTime.of(2025, 11, 24, 23, 30, 0, 0, zone)
+        val afterOne = java.time.ZonedDateTime.of(2025, 11, 25, 1, 0, 0, 0, zone)
+        val before = dayStartWallMs(lateNight.toInstant().toEpochMilli(), zone)
+        val after = dayStartWallMs(afterOne.toInstant().toEpochMilli(), zone)
+        assertTrue("the boundary has to be crossed", after > before)
+        assertEquals(Choice.TASK, choiceState(day("a"), Chosen("a", before), before))
+        assertEquals(Choice.NOTHING, choiceState(day("a"), Chosen("a", before), after))
+    }
+}
+
+/**
+ * adoptChoice: what each device does with the task the other insisted on.
+ *
+ * Mirrors adopt_choice in tasks.py, and is the other half of the same rule.
+ * Both devices refuse to start without a task and send the name with the
+ * session, so both take the other's name as their own standing choice.
+ * Without it a session pushed across was tracked against nothing.
+ */
+class AdoptChoiceTest {
+
+    private val sessionStart = 5_000_000L
+
+    private fun day(vararg names: String) = Day(names.map { Task(it) }, 360)
+
+    @Test
+    fun `a named task becomes the choice`() {
+        val choice = adoptChoice(day("a", "b"), null, "b", sessionStart)
+        assertEquals(Chosen("b", sessionStart), choice)
+    }
+
+    @Test
+    fun `an unnamed session says nothing so nothing changes`() {
+        assertNull(adoptChoice(day("a"), null, "", sessionStart))
+    }
+
+    @Test
+    fun `a task the day does not contain is refused`() {
+        assertNull(adoptChoice(day("a"), null, "gone", sessionStart))
+    }
+
+    @Test
+    fun `your own later choice outranks the session`() {
+        val mine = Chosen("a", sessionStart + 60_000L)
+        assertNull(adoptChoice(day("a", "b"), mine, "b", sessionStart))
+    }
+
+    @Test
+    fun `an earlier choice is replaced`() {
+        val stale = Chosen("a", sessionStart - 60_000L)
+        assertEquals(Chosen("b", sessionStart), adoptChoice(day("a", "b"), stale, "b", sessionStart))
+    }
+
+    @Test
+    fun `the same task again is not a change`() {
+        // This is read on every poll. Returning a choice every time would
+        // rewrite storage for the length of the session.
+        val already = Chosen("b", sessionStart - 1)
+        assertNull(adoptChoice(day("b"), already, "b", sessionStart))
+    }
+
+    @Test
+    fun `a deliberate none made after the session is left alone`() {
+        assertNull(adoptChoice(day("b"), Chosen.noneAt(sessionStart + 1), "b", sessionStart))
+    }
+
+    @Test
+    fun `the name is taken from the day rather than the wire`() {
+        // So surrounding space in a pushed name cannot create a choice that
+        // then matches no task when it is read back.
+        assertEquals(Chosen("b", sessionStart), adoptChoice(day("b"), null, "  b  ", sessionStart))
+    }
+
+    @Test
+    fun `it does not expire at the day boundary`() {
+        // Unlike choiceState. The session is now, and a session is evidence
+        // about now whatever hour it began in.
+        assertEquals(Chosen("b", 1L), adoptChoice(day("b"), null, "b", 1L))
+    }
+}

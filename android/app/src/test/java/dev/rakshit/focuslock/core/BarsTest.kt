@@ -59,7 +59,11 @@ class BarsTest {
             val raw = case.getJSONObject("by_task")
             for (key in raw.keys()) byTask[key] = raw.getLong(key)
 
-            val board = barsFor(day, progress(case.getLong("worked_ms"), byTask))
+            val board = barsFor(
+                day = day,
+                progress = progress(case.getLong("worked_ms"), byTask),
+                chosen = case.getString("chosen"),
+            )
             check(board.day, case.getJSONObject("day"), "case $i day")
 
             val rows = case.getJSONArray("rows")
@@ -89,7 +93,66 @@ class BarsTest {
         val board = barsFor(day, progress(45L * 60 * MINUTE_MS, emptyMap()))
         assertEquals(BarState.DAY, board.day.state)
         assertEquals(BarState.UNKNOWN, board.tasks.first().state)
-        assertTrue(board.note.contains("Pick one on the PC"))
+        // The picker is on this screen now, so the way out is here rather
+        // than on the other machine.
+        assertTrue(board.note.contains("Pick one below"))
+    }
+
+    // -- which bar the hours are going to ------------------------------
+
+    @Test
+    fun `the chosen task is the current bar`() {
+        val day = Day(listOf(Task("a"), Task("b")), 360)
+        val board = barsFor(day, progress(60_000L, mapOf("a" to 60_000L)), chosen = "b")
+        assertEquals(BarState.CURRENT, board.tasks[1].state)
+        assertEquals(1, board.tasks.count { it.state == BarState.CURRENT })
+    }
+
+    @Test
+    fun `current beats done, so a bar you are still on keeps its figures`() {
+        // The one case worth having. A task already past its allocation that
+        // you have not moved off should say how much you have, because that
+        // is how you notice you have overrun it.
+        val sixHours = 6L * 60 * MINUTE_MS
+        val day = Day(listOf(Task("a")), 360)
+        val board = barsFor(day, progress(sixHours, mapOf("a" to sixHours)), chosen = "a")
+        assertEquals(BarState.CURRENT, board.tasks.first().state)
+        assertEquals("6 h / 6 h", board.tasks.first().detail)
+        assertEquals("done", board.tasks.first().remaining)
+    }
+
+    @Test
+    fun `a chosen task that has earned nothing yet is an honest zero`() {
+        // Not washed out as unknown. A task picked a minute ago has earned
+        // nothing, and drawing that as "we do not know" told you the app had
+        // not noticed your choice, which was the opposite of true.
+        val day = Day(listOf(Task("a")), 360)
+        val board = barsFor(day, progress(45L * 60 * MINUTE_MS, emptyMap()), chosen = "a")
+        assertEquals(BarState.CURRENT, board.tasks.first().state)
+        assertTrue(board.tasks.first().measured)
+        // The note still says the hours are unclaimed, because they are: the
+        // choice is new and the PC has not credited anything to it yet. What
+        // it no longer says is "pick a task", which would be wrong now.
+        assertEquals("Nothing claimed any time yet. The day bar above is real.", board.note)
+    }
+
+    @Test
+    fun `the report says which task when nobody passes one`() {
+        // The PC's own choice, arriving with the figures. The phone marks the
+        // same bar the laptop marks without being told twice.
+        val day = Day(listOf(Task("a"), Task("b")), 360)
+        val reported = ReportedProgress(
+            dayStartWallMs = 0L, workedMs = 60_000L,
+            byTask = mapOf("a" to 60_000L), reportedWallMs = 0L, chosen = "b",
+        )
+        assertEquals(BarState.CURRENT, barsFor(day, reported).tasks[1].state)
+    }
+
+    @Test
+    fun `a name no task matches marks nothing rather than the first one`() {
+        val day = Day(listOf(Task("a"), Task("b")), 360)
+        val board = barsFor(day, progress(60_000L, mapOf("a" to 60_000L)), chosen = "gone")
+        assertTrue(board.tasks.none { it.state == BarState.CURRENT })
     }
 
     @Test

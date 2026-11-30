@@ -15,6 +15,7 @@ import dev.rakshit.focuslock.core.progressFromJson
 import dev.rakshit.focuslock.core.dayToJson
 import dev.rakshit.focuslock.core.dayFromJson
 import dev.rakshit.focuslock.core.ReportedProgress
+import dev.rakshit.focuslock.core.Chosen
 import dev.rakshit.focuslock.core.Day
 import dev.rakshit.focuslock.core.SessionStart
 import dev.rakshit.focuslock.core.blockedFor
@@ -99,6 +100,16 @@ class FocusStore(context: Context) {
         // made of it. It is also what gets sent back when this phone offers
         // a session, so the PC gets process names it can actually freeze.
         val remoteFreeze = stringSetPreferencesKey("remote_freeze")
+
+        // The task you said you are on, and when you said it.
+        //
+        // Two keys rather than one blob, because the timestamp is the part
+        // that has to be readable on its own: it is what expires the choice
+        // at midnight, and a stored name with no usable time is garbage
+        // rather than a decision. An empty name with a good time is a real
+        // answer, and means a deliberate "not a task" session.
+        val choiceName = stringPreferencesKey("choice_name")
+        val choiceSetWall = longPreferencesKey("choice_set_wall")
     }
 
     val settings: Flow<FocusSettings> = dataStore.data.map { it.readSettings() }
@@ -129,6 +140,9 @@ class FocusStore(context: Context) {
 
     val activeSession: Flow<ActiveSession?> = dataStore.data.map { it.readSession() }
 
+    /** The task you said you are on, or null if you have not said. */
+    val chosen: Flow<Chosen?> = dataStore.data.map { it.readChosen() }
+
     /** [activeSession], but a reader can tell "not read yet" from "no session". */
     val pairing: Flow<Pairing> = dataStore.data.map { it.readPairing() }
 
@@ -149,6 +163,30 @@ class FocusStore(context: Context) {
     suspend fun pairingNow(): Pairing = dataStore.data.first().readPairing()
 
     suspend fun dayNow(): Day = dayFromJson(dataStore.data.first()[Keys.dayJson])
+
+    suspend fun chosenNow(): Chosen? = dataStore.data.first().readChosen()
+
+    /**
+     * Records what you are working on.
+     *
+     * Not cleared when a session ends. The choice is a standing one and should
+     * survive a session, a break and a walk to the kitchen; choiceState
+     * expires it at the day boundary instead, because yesterday's choice is
+     * not evidence about today.
+     */
+    suspend fun setChoice(chosen: Chosen) {
+        dataStore.edit { prefs ->
+            prefs[Keys.choiceName] = chosen.name.trim()
+            prefs[Keys.choiceSetWall] = chosen.setWallMs
+        }
+    }
+
+    suspend fun clearChoice() {
+        dataStore.edit { prefs ->
+            prefs.remove(Keys.choiceName)
+            prefs.remove(Keys.choiceSetWall)
+        }
+    }
 
     suspend fun blockedPackagesNow(): Set<String> {
         val prefs = dataStore.data.first()
@@ -303,6 +341,20 @@ class FocusStore(context: Context) {
             focusBlocksPerSet = this[Keys.blocks] ?: defaults.focusBlocksPerSet,
             sets = this[Keys.sets] ?: defaults.sets,
         ).sanitized()
+    }
+
+    /**
+     * The stored choice, or null.
+     *
+     * The timestamp decides whether there is a choice at all. A name with no
+     * time cannot be expired at the day boundary, so it would be a choice that
+     * never ran out, which is the one thing the timestamp exists to prevent. A
+     * time with no name is a deliberate none and is kept.
+     */
+    private fun Preferences.readChosen(): Chosen? {
+        val setWall = this[Keys.choiceSetWall] ?: return null
+        if (setWall < 0L) return null
+        return Chosen(name = this[Keys.choiceName].orEmpty().trim(), setWallMs = setWall)
     }
 
     private fun Preferences.readPairing(): Pairing = Pairing(

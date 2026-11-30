@@ -136,8 +136,20 @@ data class PhaseSnapshot(
 ) {
     val remainingMs: Long get() = (phaseDurationMs - elapsedInPhaseMs).coerceAtLeast(0L)
 
-    val fractionDone: Float
-        get() = (elapsedInPhaseMs.toFloat() / phaseDurationMs.toFloat()).coerceIn(0f, 1f)
+    /**
+     * How far through this phase, in double precision.
+     *
+     * The ring wants a Float and Compose takes one, but the block strip is
+     * checked against a fixture generated from the Python, whose arithmetic is
+     * double throughout. Computing it once here and narrowing below means the
+     * two readings cannot differ: a Float division and a double division of
+     * the same two numbers disagree in the seventh decimal, which is nothing
+     * on screen and enough to fail a contract test for the wrong reason.
+     */
+    val fraction: Double
+        get() = (elapsedInPhaseMs.toDouble() / phaseDurationMs.toDouble()).coerceIn(0.0, 1.0)
+
+    val fractionDone: Float get() = fraction.toFloat()
 
     /** For display: phase 3 of 7 rather than index 2. */
     val humanIndex: Int get() = index + 1

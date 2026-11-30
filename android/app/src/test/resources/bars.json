@@ -8,6 +8,7 @@
    "daily_minutes": 360,
    "worked_ms": 0,
    "by_task": {},
+   "chosen": "",
    "day": {
     "label": "Today",
     "detail": "0s / 6 h",
@@ -34,6 +35,7 @@
    "daily_minutes": 360,
    "worked_ms": 2700000,
    "by_task": {},
+   "chosen": "",
    "day": {
     "label": "Today",
     "detail": "45 min / 6 h",
@@ -62,6 +64,36 @@
    "by_task": {
     "prep": 2700000
    },
+   "chosen": "",
+   "day": {
+    "label": "Today",
+    "detail": "45 min / 6 h",
+    "remaining": "5 h 15 min left",
+    "done_percent": "12.50%",
+    "left_percent": "87.50%",
+    "measured": true
+   },
+   "rows": [
+    {
+     "label": "prep",
+     "detail": "45 min / 6 h",
+     "remaining": "5 h 15 min left",
+     "done_percent": "12.50%",
+     "left_percent": "87.50%",
+     "measured": true
+    }
+   ]
+  },
+  {
+   "tasks": [
+    "prep"
+   ],
+   "daily_minutes": 360,
+   "worked_ms": 2700000,
+   "by_task": {
+    "prep": 2700000
+   },
+   "chosen": "prep",
    "day": {
     "label": "Today",
     "detail": "45 min / 6 h",
@@ -92,6 +124,46 @@
     "prep": 5400000,
     "guide": 1800000
    },
+   "chosen": "",
+   "day": {
+    "label": "Today",
+    "detail": "2 h / 6 h",
+    "remaining": "4 h left",
+    "done_percent": "33.33%",
+    "left_percent": "66.67%",
+    "measured": true
+   },
+   "rows": [
+    {
+     "label": "prep",
+     "detail": "1 h 30 min / 4 h",
+     "remaining": "2 h 30 min left",
+     "done_percent": "37.50%",
+     "left_percent": "62.50%",
+     "measured": true
+    },
+    {
+     "label": "guide",
+     "detail": "30 min / 2 h",
+     "remaining": "1 h 30 min left",
+     "done_percent": "25.00%",
+     "left_percent": "75.00%",
+     "measured": true
+    }
+   ]
+  },
+  {
+   "tasks": [
+    "prep",
+    "guide"
+   ],
+   "daily_minutes": 360,
+   "worked_ms": 7200000,
+   "by_task": {
+    "prep": 5400000,
+    "guide": 1800000
+   },
+   "chosen": "guide",
    "day": {
     "label": "Today",
     "detail": "2 h / 6 h",
@@ -131,6 +203,55 @@
     "prep": 6000000,
     "guide": 3600000
    },
+   "chosen": "",
+   "day": {
+    "label": "Today",
+    "detail": "3 h / 6 h",
+    "remaining": "3 h left",
+    "done_percent": "50.00%",
+    "left_percent": "50.00%",
+    "measured": true
+   },
+   "rows": [
+    {
+     "label": "prep",
+     "detail": "1 h 40 min / 3 h",
+     "remaining": "1 h 20 min left",
+     "done_percent": "55.56%",
+     "left_percent": "44.44%",
+     "measured": true
+    },
+    {
+     "label": "guide",
+     "detail": "1 h / 2 h",
+     "remaining": "1 h left",
+     "done_percent": "50.00%",
+     "left_percent": "50.00%",
+     "measured": true
+    },
+    {
+     "label": "ref",
+     "detail": "0s / 1 h",
+     "remaining": "1 h left",
+     "done_percent": "0.00%",
+     "left_percent": "100.00%",
+     "measured": true
+    }
+   ]
+  },
+  {
+   "tasks": [
+    "prep",
+    "guide",
+    "ref"
+   ],
+   "daily_minutes": 360,
+   "worked_ms": 10800000,
+   "by_task": {
+    "prep": 6000000,
+    "guide": 3600000
+   },
+   "chosen": "prep",
    "day": {
     "label": "Today",
     "detail": "3 h / 6 h",
@@ -179,6 +300,7 @@
     "guide": 7200000,
     "ref": 3600000
    },
+   "chosen": "",
    "day": {
     "label": "Today",
     "detail": "6 h / 6 h",
@@ -221,10 +343,60 @@
     "ref"
    ],
    "daily_minutes": 360,
+   "worked_ms": 21600000,
+   "by_task": {
+    "prep": 10800000,
+    "guide": 7200000,
+    "ref": 3600000
+   },
+   "chosen": "prep",
+   "day": {
+    "label": "Today",
+    "detail": "6 h / 6 h",
+    "remaining": "done",
+    "done_percent": "100.00%",
+    "left_percent": "0.00%",
+    "measured": true
+   },
+   "rows": [
+    {
+     "label": "prep",
+     "detail": "3 h / 3 h",
+     "remaining": "done",
+     "done_percent": "100.00%",
+     "left_percent": "0.00%",
+     "measured": true
+    },
+    {
+     "label": "guide",
+     "detail": "done",
+     "remaining": "done",
+     "done_percent": "100.00%",
+     "left_percent": "0.00%",
+     "measured": true
+    },
+    {
+     "label": "ref",
+     "detail": "done",
+     "remaining": "done",
+     "done_percent": "100.00%",
+     "left_percent": "0.00%",
+     "measured": true
+    }
+   ]
+  },
+  {
+   "tasks": [
+    "prep",
+    "guide",
+    "ref"
+   ],
+   "daily_minutes": 360,
    "worked_ms": 25200000,
    "by_task": {
     "prep": 14400000
    },
+   "chosen": "",
    "day": {
     "label": "Today",
     "detail": "7 h / 6 h",
@@ -273,6 +445,7 @@
     "a": 3000000,
     "b": 2400000
    },
+   "chosen": "c",
    "day": {
     "label": "Today",
     "detail": "1 h 30 min / 8 h",
@@ -325,6 +498,7 @@
    "by_task": {
     "only": 1740000
    },
+   "chosen": "",
    "day": {
     "label": "Today",
     "detail": "29 min / 30 min",
@@ -353,6 +527,7 @@
    "by_task": {
     "only": 1860000
    },
+   "chosen": "only",
    "day": {
     "label": "Today",
     "detail": "31 min / 30 min",
@@ -364,7 +539,7 @@
    "rows": [
     {
      "label": "only",
-     "detail": "done",
+     "detail": "31 min / 30 min",
      "remaining": "done",
      "done_percent": "100.00%",
      "left_percent": "0.00%",
@@ -381,6 +556,7 @@
    "by_task": {
     "x": 30000
    },
+   "chosen": "",
    "day": {
     "label": "Today",
     "detail": "30s / 6 h",

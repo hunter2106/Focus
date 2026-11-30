@@ -158,7 +158,122 @@ data class Day(
  * application: not the window title, not the active window, not a screenshot.
  * The phone has the same problem for its own reasons, and the same answer.
  */
-data class Chosen(val name: String, val setWallMs: Long)
+data class Chosen(
+    /**
+     * The task's name, or empty for a deliberate "not a task" session.
+     *
+     * Empty is a real answer here, and that is the whole reason this type is
+     * not just a string. There are three states, not two: nothing chosen,
+     * chosen to be nothing, and a task. A session may not start in the first,
+     * because starting with no task is how a day of focus turns into a day of
+     * sitting at a timer. The second is a choice and is allowed, which is why
+     * it has to be storable.
+     */
+    val name: String,
+    val setWallMs: Long,
+) {
+    /** Whether this is a deliberate choice of no task. */
+    val isNone: Boolean get() = name.isEmpty()
+
+    companion object {
+        /** A deliberate choice of no task, made now. */
+        fun noneAt(nowWallMs: Long) = Chosen(name = "", setWallMs = nowWallMs)
+    }
+}
+
+/**
+ * What a stored choice amounts to right now.
+ *
+ * Three states rather than two, because "I have not said" and "I have said
+ * none" lead to opposite behaviour: the first refuses to start a session, the
+ * second starts one that claims no time. Mirrors CHOICE_NOTHING, CHOICE_NONE
+ * and CHOICE_TASK in tasks.py.
+ */
+enum class Choice { NOTHING, NONE, TASK }
+
+/**
+ * Which of the three states the stored choice is in.
+ *
+ * A choice naming a task that has since left the day reads as nothing chosen
+ * rather than as a task. That is deliberate: the safe failure is being asked
+ * to choose again, and the unsafe one is crediting hours to a task the day no
+ * longer contains.
+ *
+ * Yesterday's choice expires, "none" included. A standing choice should
+ * survive a break and a walk to the kitchen, but not a night's sleep: the
+ * point of requiring one is that you decide what today is for.
+ */
+fun choiceState(day: Day, chosen: Chosen?, dayStartWallMs: Long): Choice = when {
+    chosen == null || chosen.setWallMs < dayStartWallMs -> Choice.NOTHING
+    chosen.isNone -> Choice.NONE
+    day.taskNamed(chosen.name) != null -> Choice.TASK
+    else -> Choice.NOTHING
+}
+
+/**
+ * Whether a session may begin, given what has been chosen.
+ *
+ * A day with no tasks in it may always start. There is nothing to choose, so
+ * refusing would leave the app unusable before the PC has sent a task list,
+ * and the bars already say the list is empty.
+ */
+fun mayStart(day: Day, choice: Choice): Boolean =
+    if (day.tasks.isEmpty()) true else choice != Choice.NOTHING
+
+/** The reason, in words, or empty when it may start. */
+fun whyNotStart(day: Day, choice: Choice): String =
+    if (mayStart(day, choice)) ""
+    else "Pick a task first, or choose None for a session that claims no time."
+
+/**
+ * The choice a session arriving from the other device should leave behind.
+ *
+ * Mirrors adopt_choice in tasks.py, and is the other half of the same rule:
+ * each device refuses to start without a task and sends the name with the
+ * session, so each device takes the other's name as its own standing choice.
+ * Without it a session pushed across was tracked against nothing.
+ *
+ * Null means leave the choice alone, and there are three ways to get it. An
+ * unnamed session says nothing about what you are working on. A name this day
+ * does not contain is not a task here, and inventing one would credit hours to
+ * something not in the list. And a choice made after this session began
+ * outranks the session, because overwriting the later act with the earlier one
+ * would be the app arguing with you.
+ */
+fun adoptChoice(
+    day: Day,
+    chosen: Chosen?,
+    taskName: String,
+    sessionStartWallMs: Long,
+): Chosen? {
+    val name = taskName.trim()
+    val task = day.taskNamed(name)
+    if (name.isEmpty() || task == null) return null
+    if (chosen != null && chosen.setWallMs >= sessionStartWallMs) return null
+    if (chosen != null && chosen.name == task.name) return null
+    return Chosen(name = task.name, setWallMs = sessionStartWallMs)
+}
+
+/**
+ * Local midnight before a moment, on the wall clock.
+ *
+ * Mirrors day_start_wall_ms in desktop/focus/tracking.py. A session begun at
+ * half past eleven and finished at one counts towards the day it started,
+ * which is how anyone describes a night's work.
+ *
+ * The zone is a parameter so a test can pin one. Reading the device's zone
+ * inside would make this the one thing in core that depends on where the phone
+ * is, and a test would have to pretend to be in a particular country.
+ */
+fun dayStartWallMs(
+    nowWallMs: Long,
+    zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+): Long = java.time.Instant.ofEpochMilli(maxOf(0L, nowWallMs))
+    .atZone(zone)
+    .toLocalDate()
+    .atStartOfDay(zone)
+    .toInstant()
+    .toEpochMilli()
 
 /**
  * The task a manual choice points at, if it still counts.
@@ -252,6 +367,19 @@ data class ReportedProgress(
     val workedMs: Long,
     val byTask: Map<String, Long> = emptyMap(),
     val reportedWallMs: Long = 0L,
+    /**
+     * The task the sender says it is on, or empty.
+     *
+     * It travels with the figures rather than with the session because the
+     * daemon cannot know it: the choice is a file in the user's home, the
+     * daemon runs as root from boot, and this phone cannot reach the file at
+     * all. The PC's floating timer owns it and is already saying the figures
+     * out loud, so it says this too.
+     *
+     * Empty covers both "nothing chosen" and "chose none", on purpose. Both
+     * mean no bar is the current one, which is the only question asked of it.
+     */
+    val chosen: String = "",
 ) {
     /**
      * Whether this is still worth drawing.

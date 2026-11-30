@@ -16,7 +16,10 @@ import dev.rakshit.focuslock.core.PhaseKind
 import dev.rakshit.focuslock.core.PhaseSnapshot
 import dev.rakshit.focuslock.core.SessionStart
 import dev.rakshit.focuslock.core.buildPlan
+import dev.rakshit.focuslock.core.choiceState
+import dev.rakshit.focuslock.core.dayStartWallMs
 import dev.rakshit.focuslock.core.elapsedMs
+import dev.rakshit.focuslock.core.mayStart
 import dev.rakshit.focuslock.data.FocusStore
 import dev.rakshit.focuslock.data.Graph
 import dev.rakshit.focuslock.data.endOnPc
@@ -88,7 +91,31 @@ class FocusService : Service() {
         return START_STICKY
     }
 
+    /**
+     * Starts a session, unless no task has been chosen.
+     *
+     * The button on the Timer tab is already greyed out with the reason beside
+     * it, so this is the backstop rather than the message: a start can also
+     * arrive from a notification action or an intent, and the rule is about
+     * the session rather than about the button. The same guard is in
+     * focusctl start on the laptop, for the same reason.
+     *
+     * A session with no task attached counts hours against nothing, so the
+     * bars that are supposed to tell you whether the day went where you meant
+     * it to stay empty and the app quietly becomes a clock. Choosing None is
+     * still allowed, and is a different act from not choosing.
+     */
     private suspend fun beginSession() {
+        val day = store.dayNow()
+        val choice = choiceState(
+            day = day,
+            chosen = store.chosenNow(),
+            dayStartWallMs = dayStartWallMs(System.currentTimeMillis()),
+        )
+        if (!mayStart(day, choice)) {
+            stopEverything()
+            return
+        }
         store.startSession(
             SessionStart(
                 wallMs = System.currentTimeMillis(),
