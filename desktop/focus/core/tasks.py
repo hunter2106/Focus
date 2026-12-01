@@ -68,6 +68,18 @@ class Task:
     domains: tuple[str, ...] = ()
     urls: tuple[str, ...] = ()
 
+    #: The one page this task is worked on, when there is one.
+    #:
+    #: Here rather than in a map of its own because it belongs to the task:
+    #: "DSA" means a particular Claude conversation, and keeping the two
+    #: together is what stops a renamed task pointing at the wrong chat.
+    #:
+    #: It is what the phone opens when you switch to the application that
+    #: page lives in. The desktop app does not say which conversation is on
+    #: screen, through any route that exists, so this is you saying it once
+    #: instead of the machine guessing every time.
+    mirror: str = ""
+
     @property
     def allowlist(self) -> Allowlist:
         """This task's sites, as the thing the blocker already understands."""
@@ -85,18 +97,28 @@ class Task:
         return explain(self.allowlist, url) in (Reason.DOMAIN, Reason.URL)
 
     def to_dict(self) -> dict:
-        return {
+        encoded = {
             "name": self.name,
             "sites": {"domains": list(self.domains), "urls": list(self.urls)},
         }
+        # Left out when empty, so a task written before this existed and one
+        # written now with no page are the same bytes.
+        if self.mirror:
+            encoded["mirror"] = self.mirror
+        return encoded
 
     @staticmethod
     def from_dict(raw: Mapping) -> "Task":
         sites = raw.get("sites") or {}
+        mirror = str(raw.get("mirror") or "").strip()
         return Task(
             name=str(raw.get("name") or "").strip(),
             domains=_clean(sites.get("domains")),
             urls=_clean(sites.get("urls")),
+            # Only a page. This one is opened on the phone without being
+            # asked about, so it goes through the same gate as every other
+            # url that crosses.
+            mirror=mirror if mirror.lower().startswith(("http://", "https://")) else "",
         )
 
 

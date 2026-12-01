@@ -9,7 +9,14 @@ appears on your phone.
 
 import unittest
 
-from focus.core.mirror import MAX_MAPPINGS, read_mirror_map, url_for_app
+from focus.core.mirror import (
+    MAX_MAPPINGS,
+    read_mirror_map,
+    same_site,
+    url_for_app,
+    url_for_focus,
+)
+from focus.core.tasks import Task
 from focus.core.tabs import (
     FOCUS_STALE_MS,
     TABS_STALE_MS,
@@ -73,6 +80,112 @@ class LookingAnAppUp(unittest.TestCase):
         found = read_mirror_map({"mirror": {"code": "https://code.test"}})
         self.assertEqual("", url_for_app("codeforces-desktop", found))
         self.assertEqual("https://code.test", url_for_app("Code", found))
+
+
+class TheTasksOwnPage(unittest.TestCase):
+    """
+    A task may name the page it is worked on, and when you switch to the
+    application that page lives in, that is where the phone should land.
+
+    The desktop app does not say which conversation is on screen, through
+    any route that exists, so this is the user saying it once rather than
+    the machine guessing every time.
+    """
+
+    MAP = {"claude-desktop": "https://claude.ai"}
+    CHAT = "https://claude.ai/chat/0fe8622-7110"
+
+    def test_the_tasks_page_wins_over_the_apps_home(self):
+        self.assertEqual(
+            self.CHAT, url_for_focus("claude-desktop", self.MAP, self.CHAT)
+        )
+
+    def test_without_one_the_apps_home_stands(self):
+        self.assertEqual(
+            "https://claude.ai", url_for_focus("claude-desktop", self.MAP, "")
+        )
+
+    def test_a_task_page_on_another_site_does_not_follow_you_around(self):
+        # Having a Claude chat on today's task must not send you to Claude
+        # every time you switch to your editor. A task's page replaces the
+        # app's page; it does not become the answer for every app.
+        editors = {"obsidian": "https://obsidian.md"}
+        self.assertEqual("https://obsidian.md", url_for_focus("obsidian", editors, self.CHAT))
+
+    def test_an_unmapped_app_stays_unmapped(self):
+        self.assertEqual("", url_for_focus("gedit", self.MAP, self.CHAT))
+
+    def test_a_task_page_that_is_not_a_page_is_ignored(self):
+        for bad in ("file:///etc/passwd", "chrome://x", "claude.ai/chat/x", ""):
+            with self.subTest(bad=bad):
+                self.assertEqual(
+                    "https://claude.ai", url_for_focus("claude-desktop", self.MAP, bad)
+                )
+
+
+class WhatATaskMayPointAt(unittest.TestCase):
+    """
+    The page on a task is opened on the phone without being asked about, so
+    it goes through the same gate as every other url that crosses. A
+    negative control found this had no test at all: the check could be
+    deleted and the suite stayed green.
+    """
+
+    def task(self, mirror):
+        return Task.from_dict({"name": "DSA", "mirror": mirror})
+
+    def test_a_page_is_kept(self):
+        self.assertEqual(
+            "https://claude.ai/chat/x", self.task("https://claude.ai/chat/x").mirror
+        )
+        self.assertEqual("http://localhost:3000", self.task("http://localhost:3000").mirror)
+
+    def test_anything_else_is_dropped(self):
+        for bad in (
+            "file:///etc/passwd",
+            "chrome://settings",
+            "javascript:alert(1)",
+            "claude.ai/chat/x",
+            "intent://evil#Intent;end",
+            "",
+            None,
+        ):
+            with self.subTest(bad=bad):
+                self.assertEqual("", self.task(bad).mirror)
+
+    def test_it_survives_the_round_trip(self):
+        task = self.task("https://claude.ai/chat/x")
+        self.assertEqual(task, Task.from_dict(task.to_dict()))
+
+    def test_a_task_with_no_page_writes_no_key(self):
+        # So a task written before this existed and one written now with no
+        # page are the same bytes.
+        self.assertNotIn("mirror", Task.from_dict({"name": "DSA"}).to_dict())
+
+
+class WhetherTwoUrlsAreTheSameSite(unittest.TestCase):
+    def test_the_obvious_cases(self):
+        self.assertTrue(same_site("https://claude.ai/chat/x", "https://claude.ai"))
+        self.assertTrue(same_site("http://claude.ai", "https://claude.ai/"))
+        self.assertFalse(same_site("https://leetcode.com/x", "https://claude.ai"))
+
+    def test_a_lookalike_host_is_not_the_same_site(self):
+        # Compared on the host rather than by prefix, because a prefix
+        # match treats this as part of claude.ai, and what is being decided
+        # is which page the phone opens.
+        self.assertFalse(same_site("https://claude.ai.evil.test/x", "https://claude.ai"))
+        self.assertFalse(same_site("https://notclaude.ai/x", "https://claude.ai"))
+
+    def test_credentials_in_the_authority_do_not_fool_it(self):
+        # The oldest trick for making one site look like another.
+        self.assertFalse(same_site("https://claude.ai@evil.test/x", "https://claude.ai"))
+
+    def test_a_port_does_not_make_it_a_different_site(self):
+        self.assertTrue(same_site("https://claude.ai:443/x", "https://claude.ai"))
+
+    def test_nothing_is_not_the_same_as_anything(self):
+        self.assertFalse(same_site("", "https://claude.ai"))
+        self.assertFalse(same_site("not a url", "https://claude.ai"))
 
 
 class WhichUrlTheLaptopSettlesOn(unittest.TestCase):
@@ -155,6 +268,32 @@ class TheWatcher(unittest.TestCase):
             url="http://127.0.0.1:1/focus",
             send=lambda url, payload: self.sent.append(payload),
         )
+
+    def test_the_chosen_tasks_page_is_what_gets_sent(self):
+        watcher = FocusWatcher(
+            read_mirror_map(CLAUDE),
+            send=lambda url, payload: self.sent.append(payload),
+            task_url=lambda: "https://claude.ai/chat/abc",
+        )
+        watcher.on_focus("claude-desktop")
+        self.assertEqual(
+            [{"app": "claude-desktop", "url": "https://claude.ai/chat/abc"}], self.sent
+        )
+
+    def test_the_task_is_read_at_the_switch_rather_than_held(self):
+        # The choice changes through the day, and a copy taken at startup
+        # would send you to this morning's conversation all afternoon.
+        current = ["https://claude.ai/chat/morning"]
+        watcher = FocusWatcher(
+            read_mirror_map(CLAUDE),
+            send=lambda url, payload: self.sent.append(payload),
+            task_url=lambda: current[0],
+        )
+        watcher.on_focus("claude-desktop")
+        current[0] = "https://claude.ai/chat/afternoon"
+        watcher.on_focus("Google Chrome")
+        watcher.on_focus("claude-desktop")
+        self.assertEqual("https://claude.ai/chat/afternoon", self.sent[-1]["url"])
 
     def test_a_switch_is_sent_with_its_url(self):
         self.assertTrue(self.watcher.on_focus("claude-desktop"))

@@ -77,3 +77,53 @@ def url_for_app(app: str, mirror_map: Mapping[str, str]) -> str:
     ask for.
     """
     return mirror_map.get(" ".join(str(app or "").split()).lower(), "")
+
+
+def same_site(a: str, b: str) -> bool:
+    """
+    Whether two urls are the same host, ignoring scheme and path.
+
+    Compared on the host alone rather than by prefix, because a prefix
+    match treats https://claude.ai.evil.test as part of claude.ai, and the
+    thing being decided is which of two pages the phone opens.
+    """
+    return bool(_host(a)) and _host(a) == _host(b)
+
+
+def _host(url: str) -> str:
+    text = str(url or "").strip().lower()
+    for scheme in ALLOWED_SCHEMES:
+        if text.startswith(scheme):
+            text = text[len(scheme):]
+            break
+    else:
+        return ""
+    host = text.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
+    # Credentials and ports are not part of which site this is, and a url
+    # with an @ in the authority is the oldest trick for making one site
+    # look like another.
+    return host.rsplit("@", 1)[-1].split(":", 1)[0]
+
+
+def url_for_focus(app: str, mirror_map: Mapping[str, str], task_url: str = "") -> str:
+    """
+    The page to mirror when this application comes to the front.
+
+    The application's own mapping is the base: Claude's desktop app means
+    claude.ai. A task may name a page of its own, and when that page is on
+    the same site it wins, because "the Claude app" and "the conversation I
+    am working in" are the same screen and the conversation is the more
+    useful of the two to arrive at.
+
+    Same site rather than unconditionally, so that having a Claude chat on
+    today's task does not send you there every time you switch to your
+    editor. A task's page replaces the app's page; it does not become the
+    answer for every app.
+    """
+    base = url_for_app(app, mirror_map)
+    if not base:
+        return ""
+    target = str(task_url or "").strip()
+    if target and same_site(target, base):
+        return target
+    return base

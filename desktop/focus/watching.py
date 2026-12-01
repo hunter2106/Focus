@@ -36,7 +36,7 @@ import urllib.request
 import json
 from typing import Callable, Mapping
 
-from .core.mirror import url_for_app
+from .core.mirror import url_for_focus
 
 #: Where the daemon listens, matching the progress reporter.
 FOCUS_URL = "http://127.0.0.1:46337/focus"
@@ -66,8 +66,14 @@ class FocusWatcher:
         mirror_map: Mapping[str, str],
         url: str = FOCUS_URL,
         send: Callable[[str, dict], None] | None = None,
+        task_url: Callable[[], str] | None = None,
     ):
         self.mirror_map = dict(mirror_map)
+        #: Where today's chosen task is worked, read at the moment of a
+        #: switch rather than held, because the choice changes during a day
+        #: and a copy taken at startup would send you to this morning's
+        #: conversation all afternoon.
+        self.task_url = task_url or (lambda: "")
         self.url = url
         self._send = send or _post
         self._thread: threading.Thread | None = None
@@ -87,7 +93,10 @@ class FocusWatcher:
         if not name or name == self._last_app:
             return False
         self._last_app = name
-        payload = {"app": name, "url": url_for_app(name, self.mirror_map)}
+        payload = {
+            "app": name,
+            "url": url_for_focus(name, self.mirror_map, self.task_url()),
+        }
         try:
             self._send(self.url, payload)
             self.note = ""

@@ -993,6 +993,28 @@ than the tab behind it, or the phone would land on a page you walked away
 from twenty minutes ago. The phone needs no changes at all for any of this,
 because it goes on opening whatever `active` says.
 
+A task may name the page it is worked on, and when you switch to the
+application that page lives in, that is where the phone lands:
+
+```json
+{"name": "DSA", "mirror": "https://claude.ai/chat/<id>"}
+```
+
+Switch to the Claude desktop app with DSA chosen and the phone opens that
+conversation rather than claude.ai's front page. This exists because the
+desktop app does not say which conversation is on screen through any route
+that exists: its accessibility tree is empty below the frame, its window
+title is just "Claude", and forcing the tree open costs both it and Chrome a
+permanent performance hit. So it is you saying it once instead of the
+machine guessing every time.
+
+The task's page wins only when it is on the **same site** as the
+application's, compared by host rather than by prefix, because a prefix
+match treats `claude.ai.evil.test` as part of `claude.ai`. That also stops a
+Claude chat on today's task sending you to Claude every time you switch to
+your editor: a task's page replaces the app's page, it does not become the
+answer for every app.
+
 **No map, no listener.** Registering an accessibility listener makes Chromium
 and Electron applications build their full accessibility tree, which they
 otherwise skip, and that cost should be paid by people using the feature
@@ -1548,7 +1570,7 @@ transcribed wrongly.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 1113 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 1129 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked

@@ -618,7 +618,7 @@ class Overlay(Gtk.Window):
         self.watcher = None
         mirror_map = read_mirror_map(load_config(config_path()))
         if mirror_map:
-            watcher = FocusWatcher(mirror_map)
+            watcher = FocusWatcher(mirror_map, task_url=self._chosen_task_url)
             try:
                 watcher.start()
                 self.watcher = watcher
@@ -1213,6 +1213,18 @@ class Overlay(Gtk.Window):
         base = FocusSettings(focus_minutes=int(self.block_minutes.get_value()))
         chosen = plan_for_target(self._chosen_target(), base)
         self.plan_label.set_text(chosen.describe())
+
+    def _chosen_task_url(self) -> str:
+        """
+        Where the task you picked is worked, or empty.
+
+        Read at the moment of a window switch rather than cached, because
+        the choice changes through the day and a copy taken at startup
+        would keep sending you to this morning's conversation.
+        """
+        day = self.days.get()
+        picked = chosen_task(day, self.choices.load(), day_start_wall_ms(now_wall_ms()))
+        return picked.mirror if picked is not None else ""
 
     def _control(self, label: str, handler) -> Gtk.Button:
         button = Gtk.Button(label=label)
