@@ -636,10 +636,18 @@ it ever arrives it arrives on purpose.
 
 Because the play button lives on the timer, the timer no longer hides itself
 when nothing is running: it stays on screen showing Ready. A button on a
-hidden window cannot be pressed. The x beside play and stop closes it; there
-is no right click action, because a window whose only way out was a gesture
-nothing on screen mentioned was a window people closed by killing the
-process.
+hidden window cannot be pressed.
+
+The way out is a close button in the top right corner, where every other
+window on the desktop keeps one. It used to stand beside play and stop, which
+made it read as a third thing you do to the session rather than as the way
+out, and before that there was no button at all: a right click, which is a
+gesture nothing on screen mentions, and a window whose only way out is a
+gesture is a window people close by killing the process. The icon is the
+desktop's own `window-close-symbolic` rather than a cross typed as text,
+because a character sits on the text baseline and takes the font's weight,
+and that is the detail that stops it looking like a close button. A spacer
+the width of the button balances the title, which is what a titlebar does.
 
 Only one timer can run at a time, enforced by the timer itself rather than
 by whatever launched it: the button, the drawer entry's right click action,
@@ -1386,7 +1394,7 @@ transcribed wrongly.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 1043 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 1047 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked

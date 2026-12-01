@@ -264,9 +264,29 @@ progressbar progress { min-height: 7px; border-radius: 2px; }
   margin-top: 2px;
 }
 
-/* The close button, which must not be the brightest thing in the row. */
-.focus-close { color: rgba(250, 250, 250, 0.45); }
-.focus-close:hover { color: #fca5a5; }
+/*
+ * The close button, in the top right corner like every other window's.
+ *
+ * Round, quiet until the pointer is on it, and no red: GNOME's own close
+ * button does not turn red, and a timer that flashed a warning colour at
+ * the one control you press when you are finished would be reading more
+ * into it than there is.
+ */
+.focus-close {
+  background: transparent;
+  border: none;
+  border-radius: 50%;
+  padding: 0;
+  margin: 0;
+  min-width: 22px;
+  min-height: 22px;
+  color: rgba(250, 250, 250, 0.55);
+}
+.focus-close:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fafafa;
+}
+.focus-close:active { background: rgba(255, 255, 255, 0.26); }
 
 /*
  * The task picker, one row each. Full width and left aligned, so it reads as
@@ -346,6 +366,15 @@ CARD_WIDTH = 320
 
 #: How much text a wrapped label may claim before it wraps. In characters
 #: because that is the unit GTK measures a label's natural width in.
+#: The close button, square and the size of a titlebar one. The spacer on
+#: the other side of the title matches it, so the title stays centred.
+CLOSE_SIZE = 22
+
+#: The desktop's own close icon, so this reads as a close button rather than
+#: as a cross someone typed. Falls back to the character if the theme has
+#: none, because a missing icon renders as a broken image.
+CLOSE_ICON = "window-close-symbolic"
+
 NOTE_WIDTH_CHARS = 38
 
 
@@ -649,6 +678,10 @@ class Overlay(Gtk.Window):
         box.set_size_request(CARD_WIDTH, -1)
         self.label = Gtk.Label(label="Focus")
         self.label.get_style_context().add_class("focus-label")
+        # Built here because the title row below needs it. A close button
+        # rather than a right click: there is no titlebar, so the way out
+        # used to be a gesture, which is a thing you have to be told.
+        self.close_button = self._close_control(self._on_close)
         self.clock = Gtk.Label(label="0:00")
         self.clock.get_style_context().add_class("focus-clock")
         self.detail = Gtk.Label(label="")
@@ -680,7 +713,24 @@ class Overlay(Gtk.Window):
         # only then the day's figures. The controls used to sit between the
         # day bar and the task bars, which split the one group of numbers
         # that belong together.
-        for widget in (self.label, self.clock, self.detail):
+        # The title row, with the way out at the right of it. A close button
+        # in the middle of a row of actions is not where anyone looks for
+        # one: every other window on the desktop puts it in the top right
+        # corner, and a floating window with no titlebar has to borrow that
+        # convention rather than invent its own.
+        #
+        # The spacer is the same width as the button, so the title stays
+        # centred over the whole card rather than being pushed off centre by
+        # the thing beside it. It is what a titlebar does.
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        spacer = Gtk.Box()
+        spacer.set_size_request(CLOSE_SIZE, -1)
+        header.pack_start(spacer, False, False, 0)
+        header.pack_start(self.label, True, True, 0)
+        header.pack_end(self.close_button, False, False, 0)
+        self.header = header
+
+        for widget in (header, self.clock, self.detail):
             box.pack_start(widget, False, False, 0)
 
         # The controls row is always allocated, and only its opacity and
@@ -692,12 +742,7 @@ class Overlay(Gtk.Window):
         self.controls.set_margin_top(4)
         self.start_button = self._control("\u25b6", self._on_start)
         self.stop_button = self._control("\u25a0", self._on_stop)
-        # A close button rather than a right click. There is no titlebar, so
-        # the way out used to be a right click, which is a thing you have to
-        # be told. A visible cross is not.
-        self.close_button = self._control("\u2715", self._on_close)
-        self.close_button.get_style_context().add_class("focus-close")
-        for button in (self.start_button, self.stop_button, self.close_button):
+        for button in (self.start_button, self.stop_button):
             self.controls.pack_start(button, False, False, 0)
         box.pack_start(self.controls, False, False, 0)
         self.controls.set_margin_bottom(2)
@@ -1152,6 +1197,35 @@ class Overlay(Gtk.Window):
         button = Gtk.Button(label=label)
         button.get_style_context().add_class("focus-control")
         button.set_relief(Gtk.ReliefStyle.NONE)
+        button.connect("clicked", handler)
+        return button
+
+    def _close_control(self, handler) -> Gtk.Button:
+        """
+        The close button, built to look like every other one on the desktop.
+
+        The icon comes from the system theme rather than being drawn as a
+        character, so it is the same glyph at the same weight as the close
+        button on every other window. A cross typed as text is recognisably
+        not one: it sits on the text baseline, it takes the font's weight,
+        and it is the detail that made this read as a third action in a row
+        of actions rather than as the way out.
+
+        It falls back to the character when the theme has no such icon,
+        because a missing icon in GTK renders as a broken image, and a
+        broken image where the close button should be is worse than a cross.
+        """
+        button = Gtk.Button()
+        button.set_relief(Gtk.ReliefStyle.NONE)
+        button.set_focus_on_click(False)
+        theme = Gtk.IconTheme.get_default()
+        if theme is not None and theme.has_icon(CLOSE_ICON):
+            button.add(Gtk.Image.new_from_icon_name(CLOSE_ICON, Gtk.IconSize.MENU))
+        else:
+            button.add(Gtk.Label(label="\u2715"))
+        button.get_style_context().add_class("focus-close")
+        button.set_size_request(CLOSE_SIZE, CLOSE_SIZE)
+        button.set_valign(Gtk.Align.CENTER)
         button.connect("clicked", handler)
         return button
 

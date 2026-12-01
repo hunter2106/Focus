@@ -232,9 +232,68 @@ class HoverControls(unittest.TestCase):
         self.window._on_leave(None, self._leave(Gdk.NotifyType.INFERIOR))
         self.assertTrue(self.window._hovered)
 
-    def test_it_offers_start_stop_and_close(self):
+    def test_the_actions_row_is_the_two_actions(self):
+        # Close is not one of them any more. It is a way out rather than a
+        # thing you do to the session, and standing it beside play and stop
+        # made it read as a third action.
         labels = [child.get_label() for child in self.window.controls.get_children()]
-        self.assertEqual(labels, ["▶", "■", "✕"])
+        self.assertEqual(labels, ["▶", "■"])
+
+    def test_close_sits_at_the_right_of_the_title_row(self):
+        # Where every other window on the desktop keeps it. A floating
+        # window with no titlebar has to borrow the convention rather than
+        # invent one.
+        #
+        # The packing type rather than the position in get_children(), which
+        # a negative control showed proves nothing: packing it on the left
+        # leaves it last in that list too, and the test stayed green while
+        # the button moved to the wrong side of the window.
+        from gi.repository import Gtk
+
+        children = self.window.header.get_children()
+        self.assertIn(self.window.close_button, children)
+        self.assertIn(self.window.label, children)
+        packing = self.window.header.query_child_packing(self.window.close_button)
+        self.assertEqual(Gtk.PackType.END, packing.pack_type)
+        self.assertEqual(
+            Gtk.PackType.START,
+            self.window.header.query_child_packing(self.window.label).pack_type,
+        )
+
+    def test_close_is_not_one_of_the_session_actions(self):
+        # The other half of moving it. Checked against the row's children
+        # rather than its labels, because the button holds an icon and has
+        # no label to compare.
+        self.assertNotIn(self.window.close_button, self.window.controls.get_children())
+
+    def test_the_title_stays_centred_despite_the_button(self):
+        # A spacer the width of the button on the other side, which is what
+        # a titlebar does. Without it the title sits off centre by half a
+        # button and looks like a mistake.
+        from focus.overlay import CLOSE_SIZE
+
+        spacer = self.window.header.get_children()[0]
+        self.assertIsNot(spacer, self.window.label)
+        self.assertEqual(CLOSE_SIZE, spacer.get_size_request().width)
+        self.assertEqual(CLOSE_SIZE, self.window.close_button.get_size_request().width)
+
+    def test_the_close_button_uses_the_desktop_icon(self):
+        # Rather than a cross typed as text, which sits on the text baseline
+        # and takes the font's weight, and is the detail that made this read
+        # as a third action rather than as the way out.
+        from gi.repository import Gtk
+
+        from focus.overlay import CLOSE_ICON
+
+        child = self.window.close_button.get_child()
+        theme = Gtk.IconTheme.get_default()
+        if theme is not None and theme.has_icon(CLOSE_ICON):
+            self.assertIsInstance(child, Gtk.Image)
+            self.assertEqual(CLOSE_ICON, child.get_icon_name().icon_name)
+        else:
+            # The fallback, which must still be a close button rather than
+            # the broken image GTK draws for a missing icon.
+            self.assertEqual("✕", child.get_label())
 
     def test_with_no_session_start_is_the_one_that_works(self):
         self.window.apply_controls()
@@ -552,9 +611,17 @@ class TheOneWindow(unittest.TestCase):
 
     # -- the shrunk view ------------------------------------------------
 
-    def test_shrunk_it_has_play_stop_and_close(self):
+    def test_shrunk_it_has_play_and_stop_and_the_way_out(self):
         labels = [child.get_label() for child in self.window.controls.get_children()]
-        self.assertEqual(labels, ["▶", "■", "✕"])
+        self.assertEqual(labels, ["▶", "■"])
+        # Folded or not, the corner button is there: the way out must not be
+        # something you have to unfold the window to find. Checked as
+        # no_show_all rather than as visible, because these tests build the
+        # window without ever showing it, and the blocked label beside it is
+        # the one widget here that genuinely opts out of show_all.
+        self.assertIs(self.window.header.get_children()[-1], self.window.close_button)
+        self.assertFalse(self.window.close_button.get_no_show_all())
+        self.assertTrue(self.window.blocked.get_no_show_all())
 
     def test_shrunk_it_has_the_phase_bar_and_the_day_strip(self):
         self.assertIsNotNone(self.window.bar)
