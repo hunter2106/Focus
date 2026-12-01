@@ -210,6 +210,44 @@ class OverRealHttp(Harness):
         self.assertLess(payload["phase"]["remaining_ms"], 18 * 60_000 + 2_000)
         self.assertGreater(payload["phase"]["remaining_ms"], 18 * 60_000 - 2_000)
 
+    def test_a_hundred_routine_requests_leave_one_line_in_the_journal(self):
+        """
+        The whole of the logging change, over a real socket.
+
+        Not a unit test of the rule, which test_access.py covers: this is the
+        test that goes red if anyone puts log_message back. The timer posts
+        every fifteen seconds for as long as you are logged in, and the
+        journal filled with lines saying that something routine had gone as
+        expected. The night the machine locked up hard, the last fourteen
+        lines before it died were fourteen successful POSTs.
+        """
+        before = len(self.logged)
+        for _ in range(100):
+            status, _ = self._call("GET", "/session", token=self.token)
+            self.assertEqual(status, 200)
+        said = self.logged[before:]
+        self.assertEqual(
+            1, len(said), f"expected one line for a new client, got {said!r}"
+        )
+        self.assertIn("talking to this daemon", said[0])
+
+    def test_a_refused_request_is_never_swallowed(self):
+        # The negative control for the one above. Going quiet is only right
+        # if the things worth hearing still get through, and a phone with a
+        # stale token is the case this has to catch.
+        #
+        # A POST rather than a GET, because reading the session from
+        # loopback is deliberately exempt from the token: anything on this
+        # machine can already read the file. Writing needs it everywhere.
+        before = len(self.logged)
+        self._call("GET", "/session", token=self.token)
+        status, _ = self._call("POST", "/session", {}, token="a-wrong-token")
+        self.assertEqual(status, 401)
+        said = self.logged[before:]
+        self.assertTrue(
+            any("401" in line for line in said), f"nothing said about it: {said!r}"
+        )
+
     def test_an_oversized_body_is_not_read_into_memory(self):
         status, _ = self._call("POST", "/session", {"filler": "x" * 200_000}, token=self.token)
         # The body is ignored rather than parsed, so it reads as an empty one

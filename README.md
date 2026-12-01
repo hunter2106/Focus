@@ -106,6 +106,40 @@ Starting a session while one is already running is refused, rather than
 queued. Otherwise it would be a way to end a session early without sudo:
 replace it with a plan whose first phase is a break.
 
+#### What it says, and what it keeps quiet about
+
+The daemon used to log every request it answered. The floating timer posts
+today's figures every fifteen seconds and a phone with the PC tab open asks
+every ten, so that was four to ten lines a minute, for ever, every one of them
+reporting that something routine had gone exactly as expected.
+
+The cost was not disk. It was that the journal stopped being readable. In one
+boot, 9,495 of 14,165 lines were this. When the machine locked up hard, the
+last fourteen lines before it died were fourteen successful POSTs: the one
+place to look for the cause of a crash was full of our own noise, and five
+separate hangs were indistinguishable from each other for that reason alone.
+
+So `core/access.py` holds one rule. A line is worth writing when it tells you
+something you did not already know:
+
+- a request that failed, always, with the status and the path
+- a device heard from for the first time, once per address per run
+- an hour of routine traffic, as one summary line, so that silence is not
+  mistaken for a daemon that has died
+- anything else, nothing
+
+`AccessLog` is immutable and returns the next log alongside the line, so a
+caller cannot take one without the other and end up with counters that
+disagree with what was printed. The server keeps the latest under the lock and
+`log_message` is silent, because what is worth saying is decided from the
+method, path and status as values rather than by formatting a line and parsing
+it back. `log_error` is not silenced: it fires for requests that never reach
+the handler at all, a malformed request line or an unsupported version, and
+those are rare and always worth seeing.
+
+An hour of the timer posting is now one line instead of 240, and
+`test_server.py` holds that number over a real socket rather than trusting it.
+
 ### The window
 
 One. There were two, and the second one is gone: a separate main window
@@ -1352,7 +1386,7 @@ transcribed wrongly.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 1021 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 1043 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked

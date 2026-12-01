@@ -22,6 +22,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable
 
+from .core.access import AccessLog
 from .core.api import Request, handle
 from .daemon import now_boot_ms, now_wall_ms
 from .store import SessionStore, TokenStore
@@ -103,6 +104,30 @@ class SessionServer:
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
         self._report = None
+        self._access = AccessLog()
+
+    def note_access(self, method: str, path: str, status: int, client: str) -> None:
+        """
+        Fold one answered request into the access log, and write a line only
+        if that request said something new.
+
+        The daemon used to log every request. The floating timer posts the
+        figures every fifteen seconds, so the journal filled with lines
+        saying that something routine had gone as expected, and the night the
+        machine locked up hard the last fourteen lines before it died were
+        fourteen successful POSTs. core/access.py holds the rule; this holds
+        the lock.
+        """
+        with self._lock:
+            self._access, line = self._access.note(
+                method=method,
+                path=path,
+                status=status,
+                client=client,
+                now_wall_ms=now_wall_ms(),
+            )
+        if line:
+            self.log(line)
 
     def respond_to(self, request: Request) -> tuple[int, dict]:
         """The whole request path, minus the socket. Used directly by tests."""
@@ -194,15 +219,17 @@ def _make_handler(owner: SessionServer):
             return self.rfile.read(length)
 
         def _serve(self) -> None:
+            client = self.client_address[0] if self.client_address else ""
             status, payload = owner.respond_to(
                 Request(
                     method=self.command,
                     path=self.path,
                     token=self._token(),
                     body=self._body(),
-                    client=self.client_address[0] if self.client_address else "",
+                    client=client,
                 )
             )
+            owner.note_access(self.command, self.path, status, client)
             body = (json.dumps(payload) + "\n").encode()
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
@@ -218,8 +245,18 @@ def _make_handler(owner: SessionServer):
         do_HEAD = _serve
 
         def log_message(self, fmt: str, *args) -> None:
-            # Through the daemon's logger, and never the headers, so the token
-            # cannot end up in the journal.
+            # Silent. What is worth saying about an answered request is
+            # decided in _serve from the method, path and status as values,
+            # rather than by formatting a line here and parsing it back. The
+            # headers are never logged either way, so the token cannot reach
+            # the journal.
+            return
+
+        def log_error(self, fmt: str, *args) -> None:
+            # Not silent. This fires for the requests that never reach
+            # _serve at all, a malformed request line or an unsupported
+            # version, which the base class answers by itself. Those are rare
+            # and every one of them is worth seeing.
             owner.log(f"api: {self.address_string()} {fmt % args}")
 
     return Handler
