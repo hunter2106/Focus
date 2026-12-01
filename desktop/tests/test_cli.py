@@ -13,6 +13,8 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 
+from tests.isolation import isolate_home
+
 from focus import cli
 from focus.core.holding import DEFAULT_HOLDER
 
@@ -151,6 +153,12 @@ class StartingASessionWhenOneIsRunning(unittest.TestCase):
         from focus.core.state import StoredState
         from focus.daemon import now_boot_ms, now_wall_ms
         from focus.store import SessionStore
+
+        # An empty home, so the task gate reads an empty task list and lets
+        # a session start. Without this the test reads whatever is in the
+        # real config: it passed for days because a task happened to be
+        # chosen, then went red at midnight when that choice expired.
+        isolate_home(self)
 
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)

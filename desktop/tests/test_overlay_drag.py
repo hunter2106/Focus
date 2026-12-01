@@ -15,6 +15,8 @@ import os
 import types
 import unittest
 
+from tests.isolation import isolate_home
+
 
 def have_display() -> bool:
     return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
@@ -39,6 +41,12 @@ class DraggingTheOverlay(unittest.TestCase):
         from pathlib import Path
 
         from focus.store import SessionStore
+
+        # Before the window is built, because it reads the task list and the
+        # chosen task out of whatever home it finds. Reading the real one
+        # made this class pass or fail according to what was in the config
+        # and what day it was.
+        isolate_home(self)
 
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -173,6 +181,12 @@ class HoverControls(unittest.TestCase):
         from pathlib import Path
 
         from focus.store import SessionStore
+
+        # Before the window is built, because it reads the task list and the
+        # chosen task out of whatever home it finds. Reading the real one
+        # made this class pass or fail according to what was in the config
+        # and what day it was.
+        isolate_home(self)
 
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -366,6 +380,12 @@ class TheTrackedTimeOnTheTimer(unittest.TestCase):
 
         from focus.core.activity import Live, Studied
         from focus.store import SessionStore
+
+        # Before the window is built, because it reads the task list and the
+        # chosen task out of whatever home it finds. Reading the real one
+        # made this class pass or fail according to what was in the config
+        # and what day it was.
+        isolate_home(self)
 
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
