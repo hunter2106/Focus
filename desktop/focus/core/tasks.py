@@ -22,7 +22,7 @@ allocation follows, because there is only ever one number written down.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Iterable, Mapping
 
 from .allowlist import Allowlist, Reason, explain
@@ -322,7 +322,14 @@ class Day:
             if not name or name in seen:
                 continue
             seen.add(name)
-            kept.append(Task(name=name, domains=task.domains, urls=task.urls))
+            # replace() rather than rebuilding field by field. The hand
+            # written version silently drops whatever field is added to Task
+            # next, and it already did: the page a task is worked on was
+            # lost here on every read, so the phone opened claude.ai's front
+            # page instead of the conversation. tracking.py carries the same
+            # comment about Record, which is where this was learned the
+            # first time.
+            kept.append(replace(task, name=name))
             if len(kept) >= MAX_TASKS:
                 break
         return Day(tasks=tuple(kept), daily_minutes=clamp_daily_minutes(self.daily_minutes))

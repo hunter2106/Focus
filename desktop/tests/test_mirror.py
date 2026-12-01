@@ -16,7 +16,7 @@ from focus.core.mirror import (
     url_for_app,
     url_for_focus,
 )
-from focus.core.tasks import Task
+from focus.core.tasks import Day, Task
 from focus.core.tabs import (
     FOCUS_STALE_MS,
     TABS_STALE_MS,
@@ -161,6 +161,57 @@ class WhatATaskMayPointAt(unittest.TestCase):
         # So a task written before this existed and one written now with no
         # page are the same bytes.
         self.assertNotIn("mirror", Task.from_dict({"name": "DSA"}).to_dict())
+
+
+class SanitisingADayKeepsEveryField(unittest.TestCase):
+    """
+    The bug this guards is not about the page; it is about the next field.
+
+    Day.sanitized rebuilt each task by naming its fields, so it silently
+    dropped whatever was added to Task last. It had already done it once:
+    the page a task is worked on was lost on every read, and the phone
+    opened claude.ai's front page instead of the conversation. tracking.py
+    carries the same comment about Record, which is where this was learned
+    the first time, so this is the second occurrence of one mistake.
+
+    Asserted over dataclasses.fields rather than by listing them, so a
+    field added tomorrow is covered by this test today.
+    """
+
+    def test_no_field_is_dropped(self):
+        import dataclasses
+
+        task = Task(
+            name="  DSA  ",
+            domains=("leetcode.com",),
+            urls=("https://leetcode.com/problemset/",),
+            mirror="https://claude.ai/chat/x",
+        )
+        kept = Day(tasks=(task,), daily_minutes=360).sanitized().tasks[0]
+        for field in dataclasses.fields(Task):
+            before = getattr(task, field.name)
+            after = getattr(kept, field.name)
+            if field.name == "name":
+                # The one field sanitising is meant to change.
+                self.assertEqual("DSA", after)
+                continue
+            self.assertEqual(before, after, f"{field.name} was lost")
+
+    def test_every_field_is_actually_set_in_this_test(self):
+        # Otherwise the test above passes by comparing defaults to
+        # defaults, which is the way a test like this quietly stops
+        # testing anything.
+        import dataclasses
+
+        task = Task(
+            name="DSA",
+            domains=("leetcode.com",),
+            urls=("https://leetcode.com/problemset/",),
+            mirror="https://claude.ai/chat/x",
+        )
+        for field in dataclasses.fields(Task):
+            value = getattr(task, field.name)
+            self.assertTrue(value, f"{field.name} is empty, so it proves nothing")
 
 
 class WhetherTwoUrlsAreTheSameSite(unittest.TestCase):
