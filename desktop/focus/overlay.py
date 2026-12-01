@@ -79,7 +79,9 @@ from .core.target import (  # noqa: E402
     preset_label,
 )
 from .bridge import CableBridge  # noqa: E402
-from .reporting import ProgressReporter  # noqa: E402
+from .core.mirror import read_mirror_map
+from .reporting import ProgressReporter
+from .watching import FocusUnavailable, FocusWatcher  # noqa: E402
 from .single import OVERLAY_INSTANCE, claim  # noqa: E402
 from .daemon import now_boot_ms, now_wall_ms  # noqa: E402
 from .store import SessionStore  # noqa: E402
@@ -89,6 +91,7 @@ from .tracking import (  # noqa: E402
     ChoiceStore,
     DayCache,
     config_path,
+    load_config,
     day_start_wall_ms,
     Tracker,
     read_only_live,
@@ -605,6 +608,24 @@ class Overlay(Gtk.Window):
         # also the only one that may say what they are. Anything else saying
         # so would be a second answer to one question.
         self.reporter = ProgressReporter()
+
+        # Following an application rather than a browser tab, and only when
+        # there is a map in your config saying which application means
+        # which page. No map, no listener: registering one makes Chromium
+        # and Electron applications build their full accessibility tree,
+        # and that cost should be paid by people using the feature rather
+        # than by everyone.
+        self.watcher = None
+        mirror_map = read_mirror_map(load_config(config_path()))
+        if mirror_map:
+            watcher = FocusWatcher(mirror_map)
+            try:
+                watcher.start()
+                self.watcher = watcher
+            except FocusUnavailable as error:
+                # A desktop without an accessibility bus. Everything else
+                # works; the phone simply follows the browser alone.
+                print(f"not watching which app is in front: {error}", flush=True)
         # Keeps a port forwarded to whatever phone is on the cable, so the
         # phone has a way to reach this machine that needs no network at all.
         # Checked on a slow tick: a cable is plugged in at human speed.

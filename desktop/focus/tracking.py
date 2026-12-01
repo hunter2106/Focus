@@ -145,6 +145,23 @@ def config_path() -> pathlib.Path:
     return base / "focus" / "allowlist.json"
 
 
+def load_config(path: pathlib.Path | str | None = None) -> dict:
+    """
+    The whole config as it sits on disk, or an empty one. Never raises.
+
+    load_day below turns the same file into the day's tasks. This hands
+    back the raw mapping, for the parts of the config that are not tasks:
+    at present the mirror map, which says which application stands for
+    which page.
+    """
+    target = pathlib.Path(path) if path is not None else config_path()
+    try:
+        raw = json.loads(target.read_text())
+    except (FileNotFoundError, json.JSONDecodeError, OSError, UnicodeDecodeError):
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
 def load_day(path: pathlib.Path | str | None = None) -> Day:
     """The day's tasks, or an empty day. Never raises."""
     target = pathlib.Path(path) if path is not None else config_path()

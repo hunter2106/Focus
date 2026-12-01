@@ -105,6 +105,7 @@ class SessionServer:
         self._thread: threading.Thread | None = None
         self._report = None
         self._tabs = None
+        self._focused = None
         self._access = AccessLog()
 
     def note_access(self, method: str, path: str, status: int, client: str) -> None:
@@ -135,6 +136,7 @@ class SessionServer:
         with self._lock:
             report = self._report
             tabs = self._tabs
+            focused = self._focused
         outcome = handle(
             request=request,
             state=self.session_store.load(),
@@ -143,7 +145,11 @@ class SessionServer:
             token=self.token_store.read(),
             report=report,
             tabs=tabs,
+            focused=focused,
         )
+        if outcome.focused is not None:
+            with self._lock:
+                self._focused = outcome.focused
         if outcome.tabs is not None:
             # In memory and nowhere else, like the figures above. A root
             # owned file listing everything open in your browser is not a

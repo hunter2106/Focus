@@ -182,3 +182,102 @@ def parse_tabs(raw: Any, now_wall_ms: int) -> TabSet | None:
         seen_wall_ms=int(now_wall_ms),
         active=active.url if active is not None else "",
     )
+
+
+# -- what is in front of you, when it is not a browser ------------------
+
+#: How long a published focused app stays believable. Shorter than the tab
+#: list, because this one changes every time you alt-tab and a stale answer
+#: here opens the wrong page rather than merely showing an old list.
+FOCUS_STALE_MS = 30_000
+
+
+@dataclass(frozen=True)
+class FocusedApp:
+    """
+    Which application is in front of you on the laptop, and where that maps.
+
+    The url is resolved before it travels rather than here, because the map
+    lives in the user's config and the daemon runs as root and cannot read
+    it. The floating timer owns the file, knows the focus, and is already
+    talking to the daemon, so it is the one thing that can answer this.
+
+    An app with no mapping still travels, with an empty url. The daemon uses
+    it to know that the browser is not in front, which is a different fact
+    from not knowing what is.
+    """
+
+    app: str = ""
+    url: str = ""
+    seen_wall_ms: int = 0
+
+    def fresh(self, now_wall_ms: int, stale_ms: int = FOCUS_STALE_MS) -> bool:
+        age = now_wall_ms - self.seen_wall_ms
+        return 0 <= age <= stale_ms
+
+    def to_dict(self) -> dict:
+        return {
+            "app": self.app,
+            "url": self.url,
+            "seen_wall_ms": int(self.seen_wall_ms),
+        }
+
+
+def parse_focus(raw: Any, now_wall_ms: int) -> FocusedApp | None:
+    """The focused app from a request body, or None if it cannot be read."""
+    if not isinstance(raw, Mapping):
+        return None
+    app = " ".join(str(raw.get("app") or "").split())[:TITLE_LIMIT]
+    if not app:
+        return None
+    # Through the same gate as every url that may reach the phone.
+    mapped = clean_tab({"url": raw.get("url"), "title": ""})
+    return FocusedApp(
+        app=app,
+        url=mapped.url if mapped is not None else "",
+        seen_wall_ms=int(now_wall_ms),
+    )
+
+
+def url_to_mirror(
+    tabs: TabSet | None,
+    focused: FocusedApp | None,
+    now_wall_ms: int,
+) -> str:
+    """
+    The one url the phone should be on, from everything the laptop knows.
+
+    Two sources and one answer, decided here rather than on the phone, so
+    that the phone keeps opening whatever "active" says and needs no idea
+    that applications exist.
+
+    The focused application wins when it has a mapping, because it is the
+    more specific fact: you are looking at that app right now. The browser's
+    active tab is what it falls back to, and it is only right while the
+    browser is actually in front, which is why a fresh focus naming some
+    other unmapped app returns nothing at all rather than the tab you last
+    had open behind it.
+    """
+    if focused is not None and focused.fresh(now_wall_ms):
+        if focused.url:
+            return focused.url
+        if not _is_browser(focused.app):
+            # Something else is in front and it maps nowhere. Offering the
+            # browser's tab here is how the phone would end up opening a
+            # page you walked away from twenty minutes ago.
+            return ""
+    if tabs is not None and tabs.fresh(now_wall_ms):
+        return tabs.active
+    return ""
+
+
+#: Names the accessibility bus gives browsers, lowercased and matched loosely
+#: because the same browser is "Google Chrome" on one machine and "chromium"
+#: on another. Only used to decide whether the active tab is what is in
+#: front of you, so a miss costs a mirror rather than anything worse.
+BROWSERS = ("chrome", "chromium", "firefox", "brave", "edge", "vivaldi", "opera")
+
+
+def _is_browser(app: str) -> bool:
+    name = app.lower()
+    return any(browser in name for browser in BROWSERS)

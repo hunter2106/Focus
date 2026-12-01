@@ -959,6 +959,45 @@ quiet for two minutes, and the same url as last time. That last one is not a
 nicety: without it every poll relaunches the browser on top of whatever you
 were doing, twelve times a minute.
 
+#### Following an application, not just a tab
+
+Switching to the Claude desktop app should put claude.ai on the phone, and
+the app is not a browser tab, so none of the above sees it. Four routes were
+tried before one worked, and the dead ends are worth recording because they
+are all the obvious ones:
+
+| route | result on this desktop |
+|---|---|
+| `org.gnome.Shell.Introspect.GetWindows` | "GetWindows is not allowed", reserved for the shell's own tooling |
+| `xdotool`, `xwininfo` | blind: the applications worth mirroring are native Wayland clients |
+| `ext-foreign-toplevel-list-v1` | not in Mutter 42, which is what Ubuntu 22.04 ships |
+| polling accessibility state | every app marks its own front window ACTIVE, so two are ACTIVE at once |
+
+What works is the accessibility bus's `window:activate` event, which is how a
+screen reader follows you around, and which named `claude-desktop` correctly
+in testing. `focus/watching.py` listens for it.
+
+The map is yours, in `~/.config/focus/allowlist.json`, because only you know
+which of your applications has a web version worth opening:
+
+```json
+"mirror": { "claude-desktop": "https://claude.ai" }
+```
+
+The floating timer resolves the name to a url and posts it, because the
+daemon runs as root and cannot read your config. The daemon then decides the
+one url the phone should be on, in `url_to_mirror`: a mapped application
+wins, because it is the more specific fact; the browser's active tab is the
+fallback; and an unmapped application in front mirrors **nothing** rather
+than the tab behind it, or the phone would land on a page you walked away
+from twenty minutes ago. The phone needs no changes at all for any of this,
+because it goes on opening whatever `active` says.
+
+**No map, no listener.** Registering an accessibility listener makes Chromium
+and Electron applications build their full accessibility tree, which they
+otherwise skip, and that cost should be paid by people using the feature
+rather than by everyone.
+
 One tab, not a hundred. The intent carries `Browser.EXTRA_APPLICATION_ID`, so
 the browser keeps a single tab for this app and navigates it in place;
 without it, following the laptop for an afternoon leaves the phone with a
@@ -1500,7 +1539,7 @@ transcribed wrongly.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 1088 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 1113 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked

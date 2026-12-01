@@ -61,7 +61,7 @@ from .activity import ReportedProgress
 from .allowlist import Allowlist
 from .plan import FocusSettings, Session, adopt, offered_start
 from .state import StoredState
-from .tabs import TabSet, parse_tabs
+from .tabs import FocusedApp, TabSet, parse_focus, parse_tabs, url_to_mirror
 from .tasks import Day
 
 PROTOCOL = 1
@@ -110,6 +110,9 @@ class Outcome:
     #: write, and held in memory rather than written anywhere.
     tabs: TabSet | None = None
 
+    #: Which application is in front of you, when the request said so.
+    focused: FocusedApp | None = None
+
     @property
     def ok(self) -> bool:
         return 200 <= self.status < 300
@@ -149,7 +152,7 @@ def needs_token(method: str, path: str, from_loopback: bool) -> bool:
         return False
     if from_loopback and method == "GET" and path == "/session":
         return False
-    if from_loopback and path in ("/progress", "/tabs"):
+    if from_loopback and path in ("/progress", "/tabs", "/focus"):
         # Whatever the method, because the route itself refuses anything that
         # is not loopback, so this cannot widen what is reachable. Exempting
         # only POST made a local GET answer 401 while a local POST worked,
@@ -193,6 +196,7 @@ def session_payload(
     now_boot_ms: int,
     report: ReportedProgress | None = None,
     tabs: TabSet | None = None,
+    focused: FocusedApp | None = None,
 ) -> dict[str, Any]:
     """
     The session as it travels.
@@ -207,6 +211,20 @@ def session_payload(
     # want them when nothing is running: you put the laptop down mid article
     # and picked the phone up.
     open_tabs = tabs.to_dict() if tabs is not None and tabs.fresh(now_wall_ms) else None
+    if open_tabs is not None:
+        # The one url the phone should be on, decided here from everything
+        # this machine knows. The phone goes on opening whatever "active"
+        # says and needs no idea that applications exist.
+        open_tabs["active"] = url_to_mirror(tabs, focused, now_wall_ms)
+    elif focused is not None and focused.fresh(now_wall_ms) and focused.url:
+        # No browser has spoken, but something mapped is in front. Worth a
+        # payload of its own, or switching to the Claude app with the
+        # browser shut would mirror nothing.
+        open_tabs = {
+            "tabs": [],
+            "seen_wall_ms": int(focused.seen_wall_ms),
+            "active": focused.url,
+        }
     if state is None:
         return {
             "protocol": PROTOCOL,
@@ -326,6 +344,7 @@ def handle(
     token: str,
     report: ReportedProgress | None = None,
     tabs: TabSet | None = None,
+    focused: FocusedApp | None = None,
 ) -> Outcome:
     """
     The whole decision.
@@ -380,6 +399,20 @@ def handle(
             return Outcome(400, {"error": "could not read the published tabs"})
         return Outcome(200, {"accepted": True, "tabs": len(published)}, tabs=published)
 
+    if path == "/focus":
+        # Loopback only, like /tabs and /progress. The floating timer runs
+        # as you and can already see your screen; a paired phone has no
+        # business telling this daemon what is in front of you on a machine
+        # it cannot see.
+        if not request.from_loopback:
+            return Outcome(403, {"error": "only this machine may say what is focused"})
+        if request.method != "POST":
+            return Outcome(405, {"error": "method not allowed", "allowed": ["POST"]})
+        said = parse_focus(_body_json(request.body), now_wall_ms)
+        if said is None:
+            return Outcome(400, {"error": "could not read the focused app"})
+        return Outcome(200, {"accepted": True, "app": said.app}, focused=said)
+
     if path == "/health":
         if request.method != "GET":
             return Outcome(405, {"error": "method not allowed"})
@@ -396,7 +429,7 @@ def handle(
 
     if request.method == "GET":
         return Outcome(
-            200, session_payload(state, now_wall_ms, now_boot_ms, report, tabs)
+            200, session_payload(state, now_wall_ms, now_boot_ms, report, tabs, focused)
         )
 
     if request.method == "DELETE":
