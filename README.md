@@ -959,6 +959,11 @@ quiet for two minutes, and the same url as last time. That last one is not a
 nicety: without it every poll relaunches the browser on top of whatever you
 were doing, twelve times a minute.
 
+One tab, not a hundred. The intent carries `Browser.EXTRA_APPLICATION_ID`, so
+the browser keeps a single tab for this app and navigates it in place;
+without it, following the laptop for an afternoon leaves the phone with a
+tab per switch, which is its own kind of mess to come back to.
+
 Off until you turn it on, and the switch is disabled until the permission is
 granted, because a switch that silently does nothing is worse than no switch.
 Android's own documentation says of that permission: "Very few apps should use
