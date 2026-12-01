@@ -2,6 +2,7 @@ package dev.rakshit.focuslock.service
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.PowerManager
 import android.provider.Browser
 import android.os.SystemClock
@@ -9,6 +10,7 @@ import android.view.accessibility.AccessibilityEvent
 import androidx.core.net.toUri
 import dev.rakshit.focuslock.core.ApiResult
 import dev.rakshit.focuslock.core.FocusPlan
+import dev.rakshit.focuslock.core.browserPackage
 import dev.rakshit.focuslock.core.buildPlan
 import dev.rakshit.focuslock.core.elapsedMs
 import dev.rakshit.focuslock.core.raceToReach
@@ -154,17 +156,26 @@ class BlockerAccessibilityService : AccessibilityService() {
             // nothing happens, which is why the setup screen asks for it
             // beside the switch rather than somewhere else.
             runCatching {
-                startActivity(
-                    Intent(Intent.ACTION_VIEW, url.toUri())
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        // Reuse the tab this app opened last time instead of
-                        // adding one. A browser handed EXTRA_APPLICATION_ID
-                        // keeps one tab per app and navigates it; without
-                        // this, following the laptop for an afternoon leaves
-                        // a hundred tabs on the phone, which is its own kind
-                        // of mess to come back to.
-                        .putExtra(Browser.EXTRA_APPLICATION_ID, packageName),
-                )
+                val intent = Intent(Intent.ACTION_VIEW, url.toUri())
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    // Reuse the tab this app opened last time instead of
+                    // adding one. A browser handed EXTRA_APPLICATION_ID
+                    // keeps one tab per app and navigates it; without this,
+                    // following the laptop for an afternoon leaves a hundred
+                    // tabs on the phone, which is its own kind of mess.
+                    .putExtra(Browser.EXTRA_APPLICATION_ID, packageName)
+                // A browser rather than whatever claims the link. Android
+                // hands https://claude.ai to the Claude app, because it is a
+                // verified app link and that is app links working as
+                // designed: right for a link you tapped, wrong for "put the
+                // laptop's page on my phone", where the page is a page.
+                browserPackage { candidate ->
+                    packageManager.resolveActivity(
+                        Intent(intent).setPackage(candidate),
+                        PackageManager.MATCH_DEFAULT_ONLY,
+                    ) != null
+                }?.let { intent.setPackage(it) }
+                startActivity(intent)
             }
         }
     }

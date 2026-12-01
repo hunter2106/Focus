@@ -278,6 +278,33 @@ class TabsTest {
         assertEquals("https://claude.ai/x", parseOpenTabs(openTabsToJson(tabs))!!.active)
     }
 
+    // -- which app opens it ---------------------------------------------
+
+    @Test
+    fun `chrome is preferred when it is there`() {
+        // Android hands https://claude.ai to the Claude app, because it is
+        // a verified app link. Right for a link you tapped, wrong for "put
+        // the laptop's page on my phone", where the page is a page.
+        assertEquals("com.android.chrome", browserPackage { it == "com.android.chrome" })
+    }
+
+    @Test
+    fun `a chrome channel is used when the stable one is absent`() {
+        assertEquals("com.chrome.beta", browserPackage { it == "com.chrome.beta" })
+    }
+
+    @Test
+    fun `the first preference wins when several are present`() {
+        assertEquals("com.android.chrome", browserPackage { true })
+    }
+
+    @Test
+    fun `with no browser it lets android choose rather than opening nothing`() {
+        // Refusing to open because Chrome is missing would be choosing
+        // nothing over something.
+        assertNull(browserPackage { false })
+    }
+
     // -- the stored copy ------------------------------------------------
 
     @Test

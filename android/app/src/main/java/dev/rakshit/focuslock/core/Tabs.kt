@@ -189,3 +189,33 @@ fun urlToOpen(
     if (active.isEmpty() || active == lastOpened) return null
     return active
 }
+
+// -- which app opens it ------------------------------------------------
+
+/**
+ * Browsers to prefer, in order, when opening a mirrored page.
+ *
+ * Chrome first because that is where the laptop's tabs are, so the page
+ * arrives signed in and with the same history behind it.
+ */
+val PREFERRED_BROWSERS = listOf(
+    "com.android.chrome",
+    "com.chrome.beta",
+    "com.chrome.dev",
+)
+
+/**
+ * Which package to hand a mirrored page to, or null to let Android choose.
+ *
+ * Without this, Android gives https://claude.ai to the Claude app, because
+ * the url is a verified app link and that is app links working exactly as
+ * designed. It is the right default for a link you tapped and the wrong one
+ * here: mirroring is "put the laptop's page on my phone", and the laptop's
+ * page is a page.
+ *
+ * Null rather than insisting, when no preferred browser is installed or
+ * visible. Refusing to open anything because Chrome is missing would be
+ * choosing nothing over something.
+ */
+fun browserPackage(isAvailable: (String) -> Boolean): String? =
+    PREFERRED_BROWSERS.firstOrNull(isAvailable)

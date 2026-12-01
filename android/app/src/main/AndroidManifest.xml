@@ -53,6 +53,19 @@
     -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <!--
+      Seeing which browsers are installed. Android 11 hides other packages
+      by default, so without this the check for Chrome always answers "not
+      there" and a mirrored page goes to whichever app claims the link.
+      Narrowed to apps that open https, which is the question being asked.
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"

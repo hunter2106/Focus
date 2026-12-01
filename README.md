@@ -998,6 +998,15 @@ and Electron applications build their full accessibility tree, which they
 otherwise skip, and that cost should be paid by people using the feature
 rather than by everyone.
 
+A browser, not whatever claims the link. Android hands `https://claude.ai`
+to the Claude app, because it is a verified app link and that is app links
+working exactly as designed: right for a link you tapped, wrong for "put the
+laptop's page on my phone", where the page is a page. `browserPackage`
+prefers Chrome and its channels, and returns null when none is installed,
+because refusing to open anything would be choosing nothing over something.
+The manifest needs a `<queries>` entry for https, or Android 11's package
+visibility rules make the check always answer "not there".
+
 One tab, not a hundred. The intent carries `Browser.EXTRA_APPLICATION_ID`, so
 the browser keeps a single tab for this app and navigates it in place;
 without it, following the laptop for an afternoon leaves the phone with a
@@ -1103,7 +1112,7 @@ clone builds without touching any shell profile:
 
 ```
 cd android
-./gw :app:testDebugUnitTest     # 413 unit tests
+./gw :app:testDebugUnitTest     # 417 unit tests
 ./gw :app:assembleDebug         # app/build/outputs/apk/debug/app-debug.apk
 ./gw :app:lintDebug
 ```
@@ -1130,7 +1139,7 @@ Two things worth remembering about this combination:
 ### The phone
 
 `core/` is pure Kotlin with no Android imports, so it is tested on the JVM with
-no device and no emulator. 413 tests cover the plan shape, phase boundaries,
+no device and no emulator. 417 tests cover the plan shape, phase boundaries,
 clock tampering, settings clamping, the lockout case, time formatting, what the
 block screen should do before anything has loaded, how the timer screen sizes
 itself, the day's task split, the three states a task choice can be in, the
