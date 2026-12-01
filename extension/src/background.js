@@ -15,7 +15,7 @@
 
 import { ownedRuleIds, rulesFor } from "./rules.js";
 import { UNKNOWN, nextDelayMs, readSession } from "./session.js";
-import { tabsToPublish, worthSending } from "./tabs.js";
+import { activeUrl, tabsToPublish, worthSending } from "./tabs.js";
 
 const SESSION_URL = "http://127.0.0.1:46337/session";
 const TABS_URL = "http://127.0.0.1:46337/tabs";
@@ -96,6 +96,7 @@ async function refresh(reason) {
  * would be worse than one that quietly does nothing.
  */
 let lastPublished = null;
+let lastActive = "";
 
 async function publishTabs(reason) {
   let raw;
@@ -104,14 +105,16 @@ async function publishTabs(reason) {
   } catch {
     return;
   }
-  const tabs = tabsToPublish(raw.filter((tab) => tab?.incognito !== true));
-  if (!worthSending(tabs, lastPublished)) return;
+  const normal = raw.filter((tab) => tab?.incognito !== true);
+  const tabs = tabsToPublish(normal);
+  const active = activeUrl(normal);
+  if (!worthSending(tabs, lastPublished, active, lastActive)) return;
   try {
     const response = await fetch(TABS_URL, {
       method: "POST",
       cache: "no-store",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ tabs }),
+      body: JSON.stringify({ tabs, active }),
     });
     if (!response.ok) return;
   } catch {
@@ -120,6 +123,7 @@ async function publishTabs(reason) {
     return;
   }
   lastPublished = tabs;
+  lastActive = active;
   console.log(`[focus] published ${tabs.length} tabs (${reason})`);
 }
 
@@ -130,6 +134,11 @@ chrome.tabs.onCreated.addListener(() => publishTabs("tab opened"));
 chrome.tabs.onRemoved.addListener(() => publishTabs("tab closed"));
 chrome.tabs.onUpdated.addListener(() => publishTabs("tab changed"));
 chrome.tabs.onMoved.addListener(() => publishTabs("tab moved"));
+// The one that mirroring lives on. Switching tabs changes no tab, so none of
+// the listeners above fire for it, and without this the phone would follow
+// pages being opened and closed but never the one you are actually looking at.
+chrome.tabs.onActivated.addListener(() => publishTabs("tab switched"));
+chrome.windows.onFocusChanged.addListener(() => publishTabs("window switched"));
 
 chrome.runtime.onInstalled.addListener(() => refresh("installed"));
 chrome.runtime.onStartup.addListener(() => refresh("browser started"));

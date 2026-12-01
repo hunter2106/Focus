@@ -103,6 +103,11 @@
     <string name="pc_check">Check</string>
     <string name="pc_adopt">Use the PC\'s session</string>
     <string name="pc_push">Offer this session</string>
+    <string name="mirror_title">Follow the laptop</string>
+    <string name="mirror_body">Opens whatever page your laptop is on, here, as you switch. Off by default, because it takes over the screen. Nothing happens while the phone is asleep.</string>
+    <string name="mirror_needs_overlay">This needs "Display over other apps". It is the only way Android lets an app open a page while it is not in front of you, and Focus never draws anything over anything.</string>
+    <string name="mirror_grant">Allow it</string>
+
     <string name="tabs_title">Open on your laptop</string>
     <string name="tabs_body">Tap one to open it here. This phone never opens a page on its own: Android only allows that from something you tapped, and a laptop that opened tabs on your phone by itself would be the opposite of focus.</string>
 

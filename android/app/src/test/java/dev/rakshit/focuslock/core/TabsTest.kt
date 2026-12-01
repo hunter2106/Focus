@@ -196,6 +196,88 @@ class TabsTest {
         assertNull(parseSessionPayload(real))
     }
 
+    // -- following the laptop -------------------------------------------
+
+    private fun withActive(active: String, seen: Long = now) = OpenTabs(
+        tabs = listOf(OpenTab("Claude", "https://claude.ai")),
+        seenWallMs = seen,
+        active = active,
+    )
+
+    @Test
+    fun `the active tab is carried and gated like the rest`() {
+        val body = """
+            {"protocol": 1, "session": null,
+             "tabs": {"tabs": [], "seen_wall_ms": $now, "active": "https://claude.ai/x"}}
+        """.trimIndent()
+        assertEquals("https://claude.ai/x", parseOpenTabs(body)!!.active)
+
+        val bad = """
+            {"protocol": 1, "session": null,
+             "tabs": {"tabs": [], "seen_wall_ms": $now, "active": "file:///etc/passwd"}}
+        """.trimIndent()
+        assertEquals("", parseOpenTabs(bad)!!.active)
+    }
+
+    @Test
+    fun `with everything true it opens the page the laptop is on`() {
+        assertEquals(
+            "https://claude.ai/x",
+            urlToOpen(withActive("https://claude.ai/x"), "", true, true, now),
+        )
+    }
+
+    @Test
+    fun `off by default means nothing opens`() {
+        // The single most important of these. This feature takes over the
+        // screen, and it does nothing at all until it is switched on.
+        assertNull(urlToOpen(withActive("https://claude.ai/x"), "", false, true, now))
+    }
+
+    @Test
+    fun `nothing opens while the screen is off`() {
+        // A browser launched into a dark screen is a page nobody sees and a
+        // radio nobody asked for.
+        assertNull(urlToOpen(withActive("https://claude.ai/x"), "", true, false, now))
+    }
+
+    @Test
+    fun `the same page is not opened twice`() {
+        // Without this, every poll relaunches the browser on top of whatever
+        // you were doing, twelve times a minute.
+        val tabs = withActive("https://claude.ai/x")
+        assertNull(urlToOpen(tabs, "https://claude.ai/x", true, true, now))
+    }
+
+    @Test
+    fun `switching tabs on the laptop opens the new one`() {
+        val tabs = withActive("https://leetcode.com/problemset/")
+        assertEquals(
+            "https://leetcode.com/problemset/",
+            urlToOpen(tabs, "https://claude.ai/x", true, true, now),
+        )
+    }
+
+    @Test
+    fun `a laptop that has gone quiet stops moving the phone`() {
+        // Two minutes without a word and what it last said is not where it
+        // is now. Opening it would be acting on a guess.
+        val tabs = withActive("https://claude.ai/x")
+        assertNull(urlToOpen(tabs, "", true, true, now + TABS_STALE_MS + 1))
+    }
+
+    @Test
+    fun `no active tab is nothing to open`() {
+        assertNull(urlToOpen(withActive(""), "", true, true, now))
+        assertNull(urlToOpen(null, "", true, true, now))
+    }
+
+    @Test
+    fun `the active url survives the stored round trip`() {
+        val tabs = withActive("https://claude.ai/x")
+        assertEquals("https://claude.ai/x", parseOpenTabs(openTabsToJson(tabs))!!.active)
+    }
+
     // -- the stored copy ------------------------------------------------
 
     @Test

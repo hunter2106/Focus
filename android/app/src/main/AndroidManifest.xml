@@ -42,6 +42,17 @@
         </intent>
     </queries>
 
+    <!--
+      Display over other apps. Asked for one reason only: it is the
+      documented exemption from Android's background activity start rules,
+      so it is what lets this phone open the page the laptop is on while
+      the app is not in front of you. Nothing is ever drawn over anything.
+
+      Granted on a settings screen rather than a dialog, and the feature it
+      unlocks is off until you turn it on.
+    -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"

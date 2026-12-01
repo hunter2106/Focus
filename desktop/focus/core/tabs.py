@@ -87,6 +87,15 @@ class TabSet:
     tabs: tuple[Tab, ...] = ()
     seen_wall_ms: int = 0
 
+    #: The url of the tab in front of you, or empty.
+    #:
+    #: Separate from the list rather than a flag on a Tab, because the phone
+    #: asks a different question of it: the list answers "where was I", and
+    #: this answers "where am I", which is the one that drives mirroring. It
+    #: is also allowed to be a url that is not in the list, since the list is
+    #: capped and the active tab must never be the one that got cut.
+    active: str = ""
+
     def __len__(self) -> int:
         return len(self.tabs)
 
@@ -104,6 +113,7 @@ class TabSet:
         return {
             "tabs": [tab.to_dict() for tab in self.tabs],
             "seen_wall_ms": int(self.seen_wall_ms),
+            "active": self.active,
         }
 
 
@@ -163,4 +173,12 @@ def parse_tabs(raw: Any, now_wall_ms: int) -> TabSet | None:
     tabs = raw.get("tabs")
     if not isinstance(tabs, list):
         return None
-    return TabSet(tabs=clean_tabs(tabs), seen_wall_ms=int(now_wall_ms))
+    # Through the same gate as every other url. The active one is the one
+    # the phone may be told to open by itself, so if anything it deserves
+    # the check more than the rest of the list does.
+    active = clean_tab({"url": raw.get("active"), "title": ""})
+    return TabSet(
+        tabs=clean_tabs(tabs),
+        seen_wall_ms=int(now_wall_ms),
+        active=active.url if active is not None else "",
+    )

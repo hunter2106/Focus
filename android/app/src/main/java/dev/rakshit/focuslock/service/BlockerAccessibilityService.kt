@@ -2,19 +2,31 @@ package dev.rakshit.focuslock.service
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import android.os.PowerManager
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
+import androidx.core.net.toUri
+import dev.rakshit.focuslock.core.ApiResult
 import dev.rakshit.focuslock.core.FocusPlan
 import dev.rakshit.focuslock.core.buildPlan
 import dev.rakshit.focuslock.core.elapsedMs
+import dev.rakshit.focuslock.core.raceToReach
 import dev.rakshit.focuslock.core.shouldBlock
+import dev.rakshit.focuslock.core.urlToOpen
 import dev.rakshit.focuslock.data.ActiveSession
+import dev.rakshit.focuslock.data.FocusApi
+import dev.rakshit.focuslock.data.FocusStore
 import dev.rakshit.focuslock.data.Graph
+import dev.rakshit.focuslock.data.endpoints
 import dev.rakshit.focuslock.data.neverBlockPackages
 import dev.rakshit.focuslock.ui.BlockActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -56,6 +68,24 @@ class BlockerAccessibilityService : AccessibilityService() {
     private var lastBlockedPackage: String? = null
     private var lastBlockAtMs = 0L
 
+    /**
+     * Following the laptop's active tab, while that is switched on.
+     *
+     * It lives here because this is the only part of the app that is awake
+     * when the app is not: the timer's service runs for the length of a
+     * session and mirroring is wanted outside one too. It is also the
+     * honest place for it, since mirroring is only useful on a phone that
+     * has been set up for blocking anyway.
+     *
+     * The loop exists only while the setting is on. Off, there is no timer,
+     * no socket and no wakeup.
+     */
+    private var mirroring: Job? = null
+
+    /** The last url opened, so the same page is not relaunched every poll. */
+    @Volatile
+    private var lastOpened: String = ""
+
     override fun onServiceConnected() {
         super.onServiceConnected()
 
@@ -71,6 +101,62 @@ class BlockerAccessibilityService : AccessibilityService() {
             store.activeSession.collectLatest { active ->
                 session = active
                 plan = active?.settings?.buildPlan()
+            }
+        }
+        scope.launch {
+            store.mirroring.collectLatest { on ->
+                mirroring?.cancel()
+                mirroring = if (on) scope.launch { followTheLaptop(store) } else null
+            }
+        }
+    }
+
+    /**
+     * Asks the laptop what it is looking at, and opens it here.
+     *
+     * Every five seconds, which is the cost of the word "live" in the
+     * request: slower and switching tabs on the laptop would feel broken,
+     * faster and this is a radio on a phone in your pocket.
+     *
+     * Nothing happens while the screen is off. There is no point opening a
+     * browser into a dark screen, and it is what keeps this from running the
+     * battery down while the phone is away.
+     *
+     * What to open is decided by urlToOpen in core, not here. A behaviour
+     * that takes over the screen belongs somewhere a test can reach.
+     */
+    private suspend fun followTheLaptop(store: FocusStore) {
+        while (currentCoroutineContext().isActive) {
+            delay(MIRROR_EVERY_MS)
+            val screenOn = getSystemService(PowerManager::class.java)?.isInteractive ?: false
+            if (!screenOn) continue
+
+            val pairing = store.pairingNow()
+            if (!pairing.isPaired) continue
+            val reached = raceToReach(pairing.endpoints()) { endpoint ->
+                FocusApi(endpoint.host, endpoint.port, pairing.token).session()
+            }
+            val tabs = (reached?.result as? ApiResult.Ok)?.tabs ?: continue
+            store.rememberOpenTabs(tabs)
+
+            val url = urlToOpen(
+                tabs = tabs,
+                lastOpened = lastOpened,
+                mirroring = true,
+                screenOn = true,
+                nowWallMs = System.currentTimeMillis(),
+            ) ?: continue
+
+            lastOpened = url
+            // The background start Android allows only because
+            // SYSTEM_ALERT_WINDOW is granted. Without it this is refused and
+            // nothing happens, which is why the setup screen asks for it
+            // beside the switch rather than somewhere else.
+            runCatching {
+                startActivity(
+                    Intent(Intent.ACTION_VIEW, url.toUri())
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
             }
         }
     }
@@ -133,5 +219,13 @@ class BlockerAccessibilityService : AccessibilityService() {
 
     private companion object {
         const val DEBOUNCE_MS = 800L
+
+        /**
+         * How often to ask the laptop what it is looking at, while
+         * mirroring is on and the screen is awake. Five seconds is the cost
+         * of the word "live": slower feels broken, faster is a radio on a
+         * phone in your pocket.
+         */
+        const val MIRROR_EVERY_MS = 5_000L
     }
 }

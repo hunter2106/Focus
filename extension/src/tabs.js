@@ -54,6 +54,18 @@ export function tabsToPublish(raw) {
 }
 
 /**
+ * The url of the tab in front of you, or "".
+ *
+ * Put through the same gate as the rest, because this is the one the phone
+ * may be told to open by itself.
+ */
+export function activeUrl(raw) {
+  const tab = (raw ?? []).find((candidate) => candidate?.active === true);
+  const url = String(tab?.url ?? "").trim();
+  return ALLOWED.some((scheme) => url.toLowerCase().startsWith(scheme)) ? url : "";
+}
+
+/**
  * Whether a new list is worth sending, given what was sent last.
  *
  * The extension hears about every tab event, and a page that updates its own
@@ -64,8 +76,11 @@ export function tabsToPublish(raw) {
  * Compared on the urls and titles rather than on object identity, because the
  * objects are rebuilt on every query and would never match.
  */
-export function worthSending(next, previous) {
+export function worthSending(next, previous, nextActive = "", previousActive = "") {
   if (previous === null || previous === undefined) return true;
+  // Switching tabs changes nothing about the list and is the whole of what
+  // mirroring follows, so it has to count as worth sending on its own.
+  if (nextActive !== previousActive) return true;
   if (next.length !== previous.length) return true;
   return next.some(
     (tab, index) =>

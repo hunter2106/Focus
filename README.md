@@ -927,6 +927,45 @@ that "not read yet" is a third state a reader has to think about rather than
 one that quietly means unpaired. For drawing the screen the two genuinely are
 the same, for a moment, and that is the only place the null is flattened.
 
+#### Following the active tab
+
+The first version of this offered a list and opened nothing, and I told you
+that was all Android allowed. That was wrong, and it was wrong because I
+stopped reading the exemption list at "a foreground service is not on it".
+`SYSTEM_ALERT_WINDOW`, the "Display over other apps" permission, **is** on it,
+with no conditions attached: granted once on a settings screen, it lets the
+app start an activity from the background.
+
+So the phone can follow the laptop, and does when you switch it on:
+
+- The extension publishes which tab is **active**, separately from the list,
+  because the list answers "where was I" and this answers "where am I". It
+  also travels separately because the list is capped at forty and the active
+  tab must never be the one that got cut.
+- `chrome.tabs.onActivated` and `windows.onFocusChanged` are listened to,
+  which the first version did not need. Switching tabs opens and closes
+  nothing, so none of the other listeners fire for it, and without these the
+  phone would follow pages appearing and disappearing but never the one you
+  are actually looking at.
+- The poller lives in the accessibility service, because it is the only part
+  of the app that is awake when the app is not. The timer's foreground
+  service runs for the length of a session, and this is wanted outside one.
+
+`urlToOpen` in `core/Tabs.kt` is the whole decision, as a function over
+values, because a behaviour that takes over your screen belongs somewhere a
+test can reach. Five reasons not to open something, each with a test and a
+negative control: mirroring off, screen off, nothing active, the laptop gone
+quiet for two minutes, and the same url as last time. That last one is not a
+nicety: without it every poll relaunches the browser on top of whatever you
+were doing, twelve times a minute.
+
+Off until you turn it on, and the switch is disabled until the permission is
+granted, because a switch that silently does nothing is worse than no switch.
+Android's own documentation says of that permission: "Very few apps should use
+this permission; these windows are intended for system-level interaction with
+the user." Focus never draws anything over anything; it holds it for the
+background start alone.
+
 The cost is a permission. Mirroring tabs cannot be done without reading them,
 so the extension now asks for `tabs` and Chrome says so on the prompt as "Read
 your browsing history". The test that used to forbid that permission was
@@ -1020,7 +1059,7 @@ clone builds without touching any shell profile:
 
 ```
 cd android
-./gw :app:testDebugUnitTest     # 404 unit tests
+./gw :app:testDebugUnitTest     # 413 unit tests
 ./gw :app:assembleDebug         # app/build/outputs/apk/debug/app-debug.apk
 ./gw :app:lintDebug
 ```
@@ -1047,7 +1086,7 @@ Two things worth remembering about this combination:
 ### The phone
 
 `core/` is pure Kotlin with no Android imports, so it is tested on the JVM with
-no device and no emulator. 404 tests cover the plan shape, phase boundaries,
+no device and no emulator. 413 tests cover the plan shape, phase boundaries,
 clock tampering, settings clamping, the lockout case, time formatting, what the
 block screen should do before anything has loaded, how the timer screen sizes
 itself, the day's task split, the three states a task choice can be in, the
@@ -1456,7 +1495,7 @@ transcribed wrongly.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 1083 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 1088 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked

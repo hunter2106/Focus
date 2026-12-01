@@ -1,6 +1,7 @@
 package dev.rakshit.focuslock.ui
 
 import android.content.Intent
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +18,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,12 +27,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.net.toUri
 import androidx.compose.ui.text.style.TextOverflow
 import dev.rakshit.focuslock.core.tabsToOffer
 import dev.rakshit.focuslock.data.Graph
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -293,6 +298,7 @@ private fun OpenTabsCard() {
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            MirrorSwitch()
             Text(
                 text = stringResource(R.string.tabs_title),
                 style = MaterialTheme.typography.titleMedium,
@@ -336,6 +342,66 @@ private fun OpenTabsCard() {
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * The switch that lets the laptop put pages in front of you.
+ *
+ * Beside the list rather than on the Setup tab, because it is the same
+ * feature: the list is what you get without it, and this is what you get
+ * with it. Turning it on with the overlay permission missing would be a
+ * switch that silently does nothing, so the ask appears under it instead.
+ */
+@Composable
+private fun MirrorSwitch() {
+    val context = LocalContext.current
+    val store = remember { Graph.store(context) }
+    val scope = rememberCoroutineScope()
+    val on by store.mirroring.collectAsStateWithLifecycle(false)
+    var allowed by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        allowed = Settings.canDrawOverlays(context)
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.mirror_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                text = stringResource(R.string.mirror_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(
+            checked = on,
+            onCheckedChange = { wanted -> scope.launch { store.setMirroring(wanted) } },
+            enabled = allowed,
+        )
+    }
+
+    if (!allowed) {
+        Text(
+            text = stringResource(R.string.mirror_needs_overlay),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+        OutlinedButton(onClick = {
+            context.startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    "package:${'$'}{context.packageName}".toUri(),
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }) {
+            Text(stringResource(R.string.mirror_grant))
         }
     }
 }

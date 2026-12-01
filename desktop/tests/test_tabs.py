@@ -172,6 +172,44 @@ class ReadingWhatTheBrowserSent(unittest.TestCase):
         self.assertEqual("https://claude.ai", found.tabs[0].url)
 
 
+class WhichTabIsInFront(unittest.TestCase):
+    """
+    The active tab, which is the one the phone may be told to open by
+    itself. It goes through the same gate as the rest of the list, and if
+    anything it deserves the check more than they do.
+    """
+
+    def test_it_is_carried(self):
+        found = parse_tabs(
+            {"tabs": [], "active": "https://claude.ai/new"}, NOW
+        )
+        self.assertEqual("https://claude.ai/new", found.active)
+
+    def test_it_is_refused_on_the_same_terms_as_the_list(self):
+        for url in ("file:///etc/passwd", "chrome://settings", "javascript:x", ""):
+            with self.subTest(url=url):
+                found = parse_tabs({"tabs": [], "active": url}, NOW)
+                self.assertEqual("", found.active)
+
+    def test_it_need_not_be_in_the_list(self):
+        # The list is capped at forty and the active tab must never be the
+        # one that got cut, so it travels on its own rather than as a flag.
+        raw = [{"title": str(i), "url": f"https://x.test/{i}"} for i in range(300)]
+        found = parse_tabs({"tabs": raw, "active": "https://x.test/299"}, NOW)
+        self.assertEqual(MAX_TABS, len(found))
+        self.assertEqual("https://x.test/299", found.active)
+        self.assertNotIn(found.active, [tab.url for tab in found.tabs])
+
+    def test_a_browser_that_sends_no_active_tab_is_not_an_error(self):
+        found = parse_tabs({"tabs": []}, NOW)
+        self.assertIsNotNone(found)
+        self.assertEqual("", found.active)
+
+    def test_it_travels_in_the_payload(self):
+        found = parse_tabs({"tabs": [], "active": "https://claude.ai"}, NOW)
+        self.assertEqual("https://claude.ai", found.to_dict()["active"])
+
+
 class HowLongItStaysBelievable(unittest.TestCase):
     def test_a_list_just_published_is_fresh(self):
         self.assertTrue(TabSet(seen_wall_ms=NOW).fresh(NOW))

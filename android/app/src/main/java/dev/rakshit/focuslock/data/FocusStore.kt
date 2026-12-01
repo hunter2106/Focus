@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -129,6 +130,11 @@ class FocusStore(context: Context) {
         // the laptop going to sleep, and stale-checked when it is shown
         // rather than when it is stored.
         val openTabs = stringPreferencesKey("open_tabs")
+
+        //: Whether this phone follows the laptop's active tab by opening it.
+        // Off until you turn it on, and it stays that way: a setting that
+        // takes over the screen is not one to arrive switched on.
+        val mirroring = booleanPreferencesKey("mirror_tabs")
     }
 
     val settings: Flow<FocusSettings> = dataStore.data.map { it.readSettings() }
@@ -183,6 +189,9 @@ class FocusStore(context: Context) {
      */
     val activityRecords: Flow<List<ActivityRecord>> =
         dataStore.data.map { decodeRecords(it[Keys.activityRecords]) }
+
+    /** Whether to follow the laptop's active tab. Off unless turned on. */
+    val mirroring: Flow<Boolean> = dataStore.data.map { it[Keys.mirroring] ?: false }
 
     /** What the laptop last said was open in its browser, or null. */
     val openTabs: Flow<OpenTabs?> =
@@ -314,6 +323,15 @@ class FocusStore(context: Context) {
     }
 
     /** The session this phone and the PC were last both in, or null. */
+    suspend fun setMirroring(on: Boolean) {
+        dataStore.edit { it[Keys.mirroring] = on }
+    }
+
+    suspend fun mirroringNow(): Boolean = dataStore.data.first()[Keys.mirroring] ?: false
+
+    suspend fun openTabsNow(): OpenTabs? =
+        dataStore.data.first()[Keys.openTabs]?.let { parseOpenTabs(it) }
+
     suspend fun rememberOpenTabs(tabs: OpenTabs) {
         val encoded = openTabsToJson(tabs)
         dataStore.edit { it[Keys.openTabs] = encoded }

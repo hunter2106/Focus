@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { MAX_TABS, TITLE_LIMIT, tabsToPublish, worthSending } from "../src/tabs.js";
+import { MAX_TABS, TITLE_LIMIT, activeUrl, tabsToPublish, worthSending } from "../src/tabs.js";
 
 /**
  * What leaves the browser, and how often.
@@ -86,6 +86,28 @@ describe("what is worth publishing", () => {
   });
 });
 
+describe("which tab is in front", () => {
+  it("is the active one", () => {
+    const url = activeUrl([
+      { url: "https://a.test", active: false },
+      { url: "https://b.test", active: true },
+    ]);
+    assert.equal(url, "https://b.test");
+  });
+
+  it("is refused on the same terms as the rest", () => {
+    // This is the one the phone may be told to open by itself.
+    assert.equal(activeUrl([{ url: "chrome://settings", active: true }]), "");
+    assert.equal(activeUrl([{ url: "file:///etc/passwd", active: true }]), "");
+  });
+
+  it("is empty when nothing is active", () => {
+    assert.equal(activeUrl([{ url: "https://a.test", active: false }]), "");
+    assert.equal(activeUrl([]), "");
+    assert.equal(activeUrl(undefined), "");
+  });
+});
+
 describe("when it is worth sending again", () => {
   const one = [{ title: "Claude", url: "https://claude.ai" }];
 
@@ -115,6 +137,17 @@ describe("when it is worth sending again", () => {
     const a = { title: "a", url: "https://a.test" };
     const b = { title: "b", url: "https://b.test" };
     assert.equal(worthSending([b, a], [a, b]), true);
+  });
+
+  it("sends when you switch tabs, even though the list did not change", () => {
+    // The whole of what mirroring follows. Switching tabs opens and closes
+    // nothing, so without this the phone would follow pages appearing and
+    // disappearing but never the one you are actually looking at.
+    assert.equal(
+      worthSending(one, one, "https://b.test", "https://a.test"),
+      true,
+    );
+    assert.equal(worthSending(one, one, "https://a.test", "https://a.test"), false);
   });
 
   it("treats an empty list and never having sent as different", () => {

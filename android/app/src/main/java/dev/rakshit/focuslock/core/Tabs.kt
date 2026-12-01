@@ -45,6 +45,15 @@ data class OpenTab(val title: String, val url: String) {
 data class OpenTabs(
     val tabs: List<OpenTab> = emptyList(),
     val seenWallMs: Long = 0L,
+
+    /**
+     * The url of the tab in front of you on the laptop, or empty.
+     *
+     * Separate from the list because the phone asks a different question of
+     * it: the list answers "where was I", this answers "where am I", and it
+     * is the second that mirroring follows.
+     */
+    val active: String = "",
 ) {
     val size: Int get() = tabs.size
 
@@ -105,7 +114,15 @@ fun parseOpenTabs(json: String): OpenTabs? {
     val tabs = root.optJSONObject("tabs") ?: return null
     val seen = tabs.optLong("seen_wall_ms", -1L)
     if (seen < 0L) return null
-    return OpenTabs(tabs = cleanTabs(tabs.optJSONArray("tabs")), seenWallMs = seen)
+    // Through the same gate as the rest of the list. This is the one the
+    // phone may be told to open by itself, so if anything it needs the check
+    // more than the others do.
+    val active = cleanTab(JSONObject().put("url", tabs.optString("active", "")))
+    return OpenTabs(
+        tabs = cleanTabs(tabs.optJSONArray("tabs")),
+        seenWallMs = seen,
+        active = active?.url.orEmpty(),
+    )
 }
 
 /** The same shape again, for the one stored on this phone. */
@@ -115,7 +132,13 @@ fun openTabsToJson(tabs: OpenTabs): String {
         rows.put(JSONObject().put("title", tab.title).put("url", tab.url))
     }
     return JSONObject()
-        .put("tabs", JSONObject().put("tabs", rows).put("seen_wall_ms", tabs.seenWallMs))
+        .put(
+            "tabs",
+            JSONObject()
+                .put("tabs", rows)
+                .put("seen_wall_ms", tabs.seenWallMs)
+                .put("active", tabs.active),
+        )
         .toString()
 }
 
@@ -128,3 +151,41 @@ fun openTabsToJson(tabs: OpenTabs): String {
  */
 fun tabsToOffer(tabs: OpenTabs?, nowWallMs: Long): List<OpenTab> =
     if (tabs != null && tabs.fresh(nowWallMs)) tabs.tabs else emptyList()
+
+
+// -- following the laptop ----------------------------------------------
+
+/**
+ * Which page to open on this phone, or null for none.
+ *
+ * The whole of mirroring, as one function over values, so that a behaviour
+ * which takes over your phone is decided somewhere a test can reach rather
+ * than inside a service.
+ *
+ * Every one of these is a reason not to open something, and each is here
+ * because the alternative is a phone that misbehaves:
+ *
+ *   mirroring off      the default. This is opt in, and it stays opt in.
+ *   screen off         opening a browser into a dark screen wakes nothing
+ *                      useful and costs battery for a page nobody sees.
+ *   nothing active     the laptop has no page in front, or sent one this
+ *                      build refused.
+ *   stale              the laptop has not spoken for two minutes, so what
+ *                      it last said is not where it is now.
+ *   already there      the same url again is the same page. Without this,
+ *                      every poll would relaunch the browser on top of
+ *                      whatever you were doing, four times a minute.
+ */
+fun urlToOpen(
+    tabs: OpenTabs?,
+    lastOpened: String,
+    mirroring: Boolean,
+    screenOn: Boolean,
+    nowWallMs: Long,
+): String? {
+    if (!mirroring || !screenOn) return null
+    if (tabs == null || !tabs.fresh(nowWallMs)) return null
+    val active = tabs.active
+    if (active.isEmpty() || active == lastOpened) return null
+    return active
+}
