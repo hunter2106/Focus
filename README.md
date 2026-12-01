@@ -873,6 +873,56 @@ The allowlist you prepare lives in `~/.config/focus/allowlist.json` and is read
 once, when a session starts, then stored inside the session. Editing it mid
 session does nothing, by design.
 
+### The tabs on the laptop, on the phone
+
+The ask was: open Claude and an interview tab on the laptop, and have them
+open on the phone too. The second half of that sentence turned out not to be
+ours to give, and it is worth being plain about why rather than quietly
+shipping something smaller.
+
+Android has restricted background activity starts since Android 10. The
+documented exemptions are a visible window, being the current IME, an activity
+started from a PendingIntent the system sent, `SYSTEM_ALERT_WINDOW`,
+`START_ACTIVITIES_FROM_BACKGROUND`, being bound by a service with that
+permission, the launcher, and core parts of the OS. **A foreground service is
+not among them.** So a phone in your pocket cannot be made to open a page
+because a laptop opened one, and the route that is allowed is a tap.
+
+So the phone holds the list and opens one when you ask. That is a tap instead
+of nothing, and it is also the version that does not hijack your phone every
+time a tab opens on the laptop, which for an app about focus would be an odd
+thing to build.
+
+The path is extension to daemon to phone. The extension collects on every tab
+event, publishes to `POST /tabs` on loopback, the daemon holds the latest set
+in memory, and it travels on `GET /session` beside everything else. Four
+decisions are worth naming:
+
+- **Nothing is written to disk.** The daemon keeps the set in memory beside
+  the progress report, for the same reason: a root owned file listing
+  everything open in your browser is not a thing this project will create.
+- **Only http and https cross.** `chrome://`, `file://` and extension pages
+  are either useless on a phone or a local path worth not sending. That is
+  refused three times, in the extension, in the daemon and on the phone, and
+  the three are not redundant: the first stops a url leaving the browser, the
+  second does not trust a sender, the third does not trust what came off a
+  socket. A phone that opens whatever it is handed can be made to open
+  anything.
+- **The tabs travel with no session running.** `parseSessionPayload` gives up
+  when nothing is running, which is exactly when these matter most, so they
+  are read separately from the same body rather than folded into the session.
+- **A shut browser has no open tabs.** The set goes stale two minutes after
+  the extension last spoke, and a stale set is offered as nothing rather than
+  as the last thing known.
+
+The cost is a permission. Mirroring tabs cannot be done without reading them,
+so the extension now asks for `tabs` and Chrome says so on the prompt as "Read
+your browsing history". The test that used to forbid that permission was
+changed deliberately rather than quietly, and still forbids the larger thing:
+`scripting`, `webRequest`, `<all_urls>`, `cookies` and `history` stay refused,
+so the extension sees that a tab exists, its title and its url, and nothing
+inside it.
+
 ## How it works
 
 Android gives no app the power to block another one outright. There are two
@@ -958,7 +1008,7 @@ clone builds without touching any shell profile:
 
 ```
 cd android
-./gw :app:testDebugUnitTest     # 382 unit tests
+./gw :app:testDebugUnitTest     # 404 unit tests
 ./gw :app:assembleDebug         # app/build/outputs/apk/debug/app-debug.apk
 ./gw :app:lintDebug
 ```
@@ -985,7 +1035,7 @@ Two things worth remembering about this combination:
 ### The phone
 
 `core/` is pure Kotlin with no Android imports, so it is tested on the JVM with
-no device and no emulator. 382 tests cover the plan shape, phase boundaries,
+no device and no emulator. 404 tests cover the plan shape, phase boundaries,
 clock tampering, settings clamping, the lockout case, time formatting, what the
 block screen should do before anything has loaded, how the timer screen sizes
 itself, the day's task split, the three states a task choice can be in, the
@@ -1394,7 +1444,7 @@ transcribed wrongly.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 1047 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 1083 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked

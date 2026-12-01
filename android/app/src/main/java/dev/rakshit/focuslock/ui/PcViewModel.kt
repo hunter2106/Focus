@@ -229,6 +229,10 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
             // and only from an answer: a failure tells us nothing new about
             // the day, and overwriting what we knew with nothing would make
             // the bars vanish every time wifi hiccuped.
+            // Kept whether or not a session is running, and only from an
+            // answer. The laptop idle with an article open is the case these
+            // exist for, and that is a reply with no session in it.
+            (reached?.result as? ApiResult.Ok)?.tabs?.let { store.rememberOpenTabs(it) }
             (reached?.result as? ApiResult.Ok)?.session?.let { session ->
                 // The freeze list travels with the day. Without it the two
                 // devices enforce two different lists, which is the thing

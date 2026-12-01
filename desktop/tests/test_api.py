@@ -23,8 +23,10 @@ from focus.core.api import (
 )
 from focus.core.plan import MINUTE_MS, FocusSettings, PhaseKind, Session, SessionStart
 from focus.core.state import StoredState
+from focus.core.tabs import parse_tabs
 
 TOKEN = "a-real-token-value"
+HERE = "127.0.0.1"
 NOW = 1_700_000_000_000
 BOOT = 900_000
 
@@ -414,6 +416,85 @@ class StartingASession(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PublishingTheOpenTabs(unittest.TestCase):
+    """
+    The browser says what is open; the phone is told. The route is loopback
+    only for the same reason /progress is: the extension runs on this machine
+    and can already see its own tabs, so a token would protect nothing, but a
+    paired phone has no business telling this daemon what a browser it cannot
+    see has open.
+    """
+
+    def _post(self, body, client=HERE, token=None, method="POST"):
+        return handle(
+            Request(method, "/tabs", token, json.dumps(body).encode(), client),
+            None, NOW, BOOT, TOKEN,
+        )
+
+    def test_a_published_list_is_accepted_and_handed_back(self):
+        outcome = self._post({"tabs": [{"title": "Claude", "url": "https://claude.ai"}]})
+        self.assertEqual(outcome.status, 200)
+        self.assertEqual(outcome.payload["tabs"], 1)
+        self.assertIsNotNone(outcome.tabs)
+        self.assertEqual("https://claude.ai", outcome.tabs.tabs[0].url)
+
+    def test_it_is_an_intent_rather_than_a_write(self):
+        # Same shape as the progress report: handle stays a function and the
+        # server is the only thing that holds anything.
+        outcome = self._post({"tabs": []})
+        self.assertIsNone(outcome.start)
+        self.assertFalse(outcome.stop)
+
+    def test_the_phone_may_not_publish_tabs(self):
+        outcome = self._post({"tabs": []}, client="192.168.1.26", token=TOKEN)
+        self.assertEqual(outcome.status, 403)
+        self.assertIsNone(outcome.tabs)
+
+    def test_a_token_is_not_needed_from_this_machine(self):
+        outcome = self._post({"tabs": []}, token=None)
+        self.assertEqual(outcome.status, 200)
+
+    def test_reading_the_route_is_not_a_way_to_ask_what_is_open(self):
+        # The tabs come back on /session, which needs the token from
+        # anywhere but loopback. A GET here would be a second way to the
+        # same thing with different rules.
+        outcome = self._post({"tabs": []}, method="GET")
+        self.assertEqual(outcome.status, 405)
+
+    def test_a_body_it_cannot_read_is_refused(self):
+        outcome = handle(
+            Request("POST", "/tabs", None, b"not json", HERE), None, NOW, BOOT, TOKEN
+        )
+        self.assertEqual(outcome.status, 400)
+        self.assertIsNone(outcome.tabs)
+
+
+class TheTabsOnTheWayOut(unittest.TestCase):
+    def test_they_travel_with_the_session(self):
+        tabs = parse_tabs({"tabs": [{"title": "Claude", "url": "https://claude.ai"}]}, NOW)
+        payload = session_payload(running(), NOW, BOOT, None, tabs)
+        self.assertEqual("https://claude.ai", payload["tabs"]["tabs"][0]["url"])
+
+    def test_they_travel_without_one_too(self):
+        # The case the phone most wants: you put the laptop down mid article
+        # with no session running, and picked the phone up.
+        tabs = parse_tabs({"tabs": [{"title": "Claude", "url": "https://claude.ai"}]}, NOW)
+        payload = session_payload(None, NOW, BOOT, None, tabs)
+        self.assertIsNone(payload["session"])
+        self.assertEqual(1, len(payload["tabs"]["tabs"]))
+
+    def test_a_stale_list_is_left_out_rather_than_sent(self):
+        # A browser that was closed an hour ago must not have its tabs
+        # offered on the phone as though they were open.
+        old = parse_tabs({"tabs": [{"title": "x", "url": "https://x.test"}]}, NOW)
+        payload = session_payload(running(), NOW + 10 * 60_000, BOOT, None, old)
+        self.assertIsNone(payload["tabs"])
+
+    def test_no_browser_at_all_reads_as_nothing_known(self):
+        self.assertIsNone(session_payload(running(), NOW, BOOT)["tabs"])
+        self.assertIsNone(session_payload(None, NOW, BOOT)["tabs"])
 
 
 class ReadingFromThisMachine(unittest.TestCase):

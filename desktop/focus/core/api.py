@@ -61,6 +61,7 @@ from .activity import ReportedProgress
 from .allowlist import Allowlist
 from .plan import FocusSettings, Session, adopt, offered_start
 from .state import StoredState
+from .tabs import TabSet, parse_tabs
 from .tasks import Day
 
 PROTOCOL = 1
@@ -104,6 +105,11 @@ class Outcome:
     #: server keeps the only mutable thing in the process.
     report: ReportedProgress | None = None
 
+    #: The tabs open in the browser, when the request was one publishing
+    #: them. Same shape and same reason as report: an intent rather than a
+    #: write, and held in memory rather than written anywhere.
+    tabs: TabSet | None = None
+
     @property
     def ok(self) -> bool:
         return 200 <= self.status < 300
@@ -143,7 +149,7 @@ def needs_token(method: str, path: str, from_loopback: bool) -> bool:
         return False
     if from_loopback and method == "GET" and path == "/session":
         return False
-    if from_loopback and path == "/progress":
+    if from_loopback and path in ("/progress", "/tabs"):
         # Whatever the method, because the route itself refuses anything that
         # is not loopback, so this cannot widen what is reachable. Exempting
         # only POST made a local GET answer 401 while a local POST worked,
@@ -186,6 +192,7 @@ def session_payload(
     now_wall_ms: int,
     now_boot_ms: int,
     report: ReportedProgress | None = None,
+    tabs: TabSet | None = None,
 ) -> dict[str, Any]:
     """
     The session as it travels.
@@ -195,8 +202,18 @@ def session_payload(
     stays tamper resistant on its own terms. Sending boot time would be
     meaningless on the other side and inviting it to be used.
     """
+    # Outside the session branch on purpose. The tabs are a fact about the
+    # browser rather than about the session, and the phone is most likely to
+    # want them when nothing is running: you put the laptop down mid article
+    # and picked the phone up.
+    open_tabs = tabs.to_dict() if tabs is not None and tabs.fresh(now_wall_ms) else None
     if state is None:
-        return {"protocol": PROTOCOL, "session": None, "phase": None}
+        return {
+            "protocol": PROTOCOL,
+            "session": None,
+            "phase": None,
+            "tabs": open_tabs,
+        }
     # Sent only while it is both recent and about today. A figure that fails
     # either test is worse than no figure: the phone would draw a bar from
     # yesterday's hours and have no way to tell.
@@ -218,8 +235,17 @@ def session_payload(
         # would be the one thing this design exists to avoid.
         "day": state.day.to_dict(),
         "progress": progress,
+        "tabs": open_tabs,
         "phase": phase_payload(state.session, now_wall_ms, now_boot_ms),
     }
+
+
+def _body_json(body: bytes) -> Any:
+    """Whatever a body decodes to, or None. Never raises."""
+    try:
+        return json.loads(body or b"{}")
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None
 
 
 def parse_report(body: bytes, now_wall_ms: int) -> ReportedProgress | None:
@@ -299,6 +325,7 @@ def handle(
     now_boot_ms: int,
     token: str,
     report: ReportedProgress | None = None,
+    tabs: TabSet | None = None,
 ) -> Outcome:
     """
     The whole decision.
@@ -337,6 +364,22 @@ def handle(
             return Outcome(400, {"error": "could not read the reported progress"})
         return Outcome(200, {"accepted": True}, report=reported)
 
+    if path == "/tabs":
+        # Loopback only, whatever token is presented, exactly as /progress
+        # is. The browser extension runs on this machine and can already see
+        # its own tabs, so a token here would protect nothing; but there is
+        # no reason for a paired phone to be able to tell this daemon what is
+        # open in a browser it cannot see, so it is refused rather than
+        # merely unauthenticated.
+        if not request.from_loopback:
+            return Outcome(403, {"error": "only this machine may publish tabs"})
+        if request.method != "POST":
+            return Outcome(405, {"error": "method not allowed", "allowed": ["POST"]})
+        published = parse_tabs(_body_json(request.body), now_wall_ms)
+        if published is None:
+            return Outcome(400, {"error": "could not read the published tabs"})
+        return Outcome(200, {"accepted": True, "tabs": len(published)}, tabs=published)
+
     if path == "/health":
         if request.method != "GET":
             return Outcome(405, {"error": "method not allowed"})
@@ -352,7 +395,9 @@ def handle(
         )
 
     if request.method == "GET":
-        return Outcome(200, session_payload(state, now_wall_ms, now_boot_ms, report))
+        return Outcome(
+            200, session_payload(state, now_wall_ms, now_boot_ms, report, tabs)
+        )
 
     if request.method == "DELETE":
         # The body is the same shape a GET would now return, which is to say

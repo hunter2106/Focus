@@ -22,8 +22,14 @@ describe("the manifest", () => {
 
   it("asks for exactly the permissions it uses", () => {
     // declarativeNetRequest to block, alarms to wake at a boundary, storage
-    // so the blocked page can read the session the worker fetched.
-    assert.deepEqual([...manifest.permissions].sort(), ["alarms", "declarativeNetRequest", "storage"]);
+    // so the blocked page can read the session the worker fetched, and tabs
+    // to read what is open so the phone can be offered it.
+    assert.deepEqual([...manifest.permissions].sort(), [
+      "alarms",
+      "declarativeNetRequest",
+      "storage",
+      "tabs",
+    ]);
   });
 
   it("asks for no host permission beyond the daemon on loopback", () => {
@@ -32,11 +38,31 @@ describe("the manifest", () => {
     assert.deepEqual(manifest.host_permissions, ["http://127.0.0.1:46337/*"]);
   });
 
-  it("does not ask for tabs, scripting or every url", () => {
+  it("does not ask to read or change what is on a page", () => {
+    // This list used to include "tabs", and it was removed deliberately
+    // rather than quietly: mirroring the open tabs to the phone cannot be
+    // done without reading them, and Chrome will say so on the permission
+    // prompt as "Read your browsing history". That is the whole cost of the
+    // feature and it is paid once, visibly.
+    //
+    // What stays refused is the much larger thing: reading or changing the
+    // contents of a page, the cookies on it, or the history behind it. The
+    // extension sees that a tab exists, its title and its url, and nothing
+    // inside it.
     const asked = [...(manifest.permissions ?? []), ...(manifest.host_permissions ?? [])];
-    for (const unwanted of ["tabs", "scripting", "webRequest", "<all_urls>", "cookies", "history"]) {
+    for (const unwanted of ["scripting", "webRequest", "<all_urls>", "cookies", "history"]) {
       assert.ok(!asked.includes(unwanted), `should not ask for ${unwanted}`);
     }
+  });
+
+  it("reaches the daemon's tabs route on the same loopback host permission", () => {
+    // A second url the worker posts to, and the host permission has to
+    // cover it or the fetch fails silently at runtime.
+    const worker = readFileSync(join(root, manifest.background.service_worker), "utf8");
+    const posted = worker.match(/TABS_URL = "([^"]+)"/)?.[1];
+    assert.ok(posted, "the worker should name the tabs url");
+    const allowed = manifest.host_permissions[0].replace("/*", "");
+    assert.ok(posted.startsWith(allowed), `${posted} is outside ${allowed}`);
   });
 
   it("runs the worker as a module, since the source uses imports", () => {

@@ -3,15 +3,25 @@
   "name": "Focus",
   "version": "0.1.0",
   "description": "Allows only the sites your focus session is for, and blocks the rest.",
-  "permissions": ["declarativeNetRequest", "alarms", "storage"],
-  "host_permissions": ["http://127.0.0.1:46337/*"],
+  "permissions": [
+    "declarativeNetRequest",
+    "alarms",
+    "storage",
+    "tabs"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:46337/*"
+  ],
   "background": {
     "service_worker": "src/background.js",
     "type": "module"
   },
   "action": {
     "default_title": "Focus: check the session now",
-    "default_icon": { "16": "icons/focus-16.png", "32": "icons/focus-32.png" }
+    "default_icon": {
+      "16": "icons/focus-16.png",
+      "32": "icons/focus-32.png"
+    }
   },
   "icons": {
     "16": "icons/focus-16.png",
@@ -21,8 +31,12 @@
   },
   "web_accessible_resources": [
     {
-      "resources": ["blocked.html"],
-      "matches": ["<all_urls>"],
+      "resources": [
+        "blocked.html"
+      ],
+      "matches": [
+        "<all_urls>"
+      ],
       "use_dynamic_url": true
     }
   ]

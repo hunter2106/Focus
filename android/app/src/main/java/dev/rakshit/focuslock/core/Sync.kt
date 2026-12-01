@@ -454,8 +454,18 @@ val PhaseKind.wireName: String
  * mistake the block screen made on the phone once already.
  */
 sealed interface ApiResult {
-    /** The PC answered. [session] is null when it has no session running. */
-    data class Ok(val session: RemoteSession?) : ApiResult
+    /**
+     * The PC answered. [session] is null when it has no session running.
+     *
+     * [tabs] is carried beside it rather than inside it, because the tabs
+     * are a fact about the browser and arrive whether or not a session is
+     * running. Folding them into the session would lose them in exactly the
+     * case they are most wanted: the laptop idle with an article open.
+     */
+    data class Ok(
+        val session: RemoteSession?,
+        val tabs: OpenTabs? = null,
+    ) : ApiResult
 
     /** The token was wrong or missing. Pairing needs redoing. */
     data object Unauthorised : ApiResult
@@ -478,11 +488,13 @@ sealed interface ApiResult {
 fun readSessionResponse(status: Int, body: String): ApiResult = when (status) {
     200 -> {
         val parsed = parseSessionPayload(body)
+        // Read from the same body either way, and never from the session.
+        val tabs = parseOpenTabs(body)
         when {
-            parsed != null -> ApiResult.Ok(parsed)
+            parsed != null -> ApiResult.Ok(parsed, tabs)
             // A deliberate "nothing here" says so in the payload, and that is
             // the one case where failing to parse a session is not an error.
-            looksLikeNoSession(body) -> ApiResult.Ok(null)
+            looksLikeNoSession(body) -> ApiResult.Ok(null, tabs)
             else -> ApiResult.Failed("the reply could not be read")
         }
     }

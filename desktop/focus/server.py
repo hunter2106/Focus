@@ -104,6 +104,7 @@ class SessionServer:
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
         self._report = None
+        self._tabs = None
         self._access = AccessLog()
 
     def note_access(self, method: str, path: str, status: int, client: str) -> None:
@@ -133,6 +134,7 @@ class SessionServer:
         """The whole request path, minus the socket. Used directly by tests."""
         with self._lock:
             report = self._report
+            tabs = self._tabs
         outcome = handle(
             request=request,
             state=self.session_store.load(),
@@ -140,7 +142,15 @@ class SessionServer:
             now_boot_ms=now_boot_ms(),
             token=self.token_store.read(),
             report=report,
+            tabs=tabs,
         )
+        if outcome.tabs is not None:
+            # In memory and nowhere else, like the figures above. A root
+            # owned file listing everything open in your browser is not a
+            # thing this project is going to put on disk, and the browser
+            # already knows: this is a cache of that, for the phone.
+            with self._lock:
+                self._tabs = outcome.tabs
         if outcome.report is not None:
             # In memory and nowhere else, on purpose. These are a cache of a
             # file that already exists in the user's home: writing a second

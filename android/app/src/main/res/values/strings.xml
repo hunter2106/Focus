@@ -103,5 +103,8 @@
     <string name="pc_check">Check</string>
     <string name="pc_adopt">Use the PC\'s session</string>
     <string name="pc_push">Offer this session</string>
+    <string name="tabs_title">Open on your laptop</string>
+    <string name="tabs_body">Tap one to open it here. This phone never opens a page on its own: Android only allows that from something you tapped, and a laptop that opened tabs on your phone by itself would be the opposite of focus.</string>
+
     <string name="pc_conflict_note">Both sides are running something different. Taking the PC\'s replaces the one on this phone; the PC keeps its own either way, since ending a session there needs root.</string>
 </resources>

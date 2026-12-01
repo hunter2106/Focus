@@ -11,6 +11,9 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.rakshit.focuslock.core.ActivityRecord
 import dev.rakshit.focuslock.core.FocusSettings
+import dev.rakshit.focuslock.core.OpenTabs
+import dev.rakshit.focuslock.core.openTabsToJson
+import dev.rakshit.focuslock.core.parseOpenTabs
 import dev.rakshit.focuslock.core.decodeRecords
 import dev.rakshit.focuslock.core.encodeRecords
 import dev.rakshit.focuslock.core.progressToJson
@@ -120,6 +123,12 @@ class FocusStore(context: Context) {
         // written whole and nothing ever asks for one session out of it. The
         // laptop keeps the same shape in a file in your home.
         val activityRecords = stringPreferencesKey("activity_records")
+
+        //: The tabs the laptop last said were open, as the JSON in
+        // core/Tabs.kt. Kept so the list survives the app being closed and
+        // the laptop going to sleep, and stale-checked when it is shown
+        // rather than when it is stored.
+        val openTabs = stringPreferencesKey("open_tabs")
     }
 
     val settings: Flow<FocusSettings> = dataStore.data.map { it.readSettings() }
@@ -174,6 +183,10 @@ class FocusStore(context: Context) {
      */
     val activityRecords: Flow<List<ActivityRecord>> =
         dataStore.data.map { decodeRecords(it[Keys.activityRecords]) }
+
+    /** What the laptop last said was open in its browser, or null. */
+    val openTabs: Flow<OpenTabs?> =
+        dataStore.data.map { raw -> raw[Keys.openTabs]?.let { parseOpenTabs(it) } }
 
     val sessionState: Flow<SessionState> =
         dataStore.data.map { SessionState.Loaded(it.readSession()) }
@@ -301,6 +314,11 @@ class FocusStore(context: Context) {
     }
 
     /** The session this phone and the PC were last both in, or null. */
+    suspend fun rememberOpenTabs(tabs: OpenTabs) {
+        val encoded = openTabsToJson(tabs)
+        dataStore.edit { it[Keys.openTabs] = encoded }
+    }
+
     suspend fun activityRecordsNow(): List<ActivityRecord> =
         decodeRecords(dataStore.data.first()[Keys.activityRecords])
 

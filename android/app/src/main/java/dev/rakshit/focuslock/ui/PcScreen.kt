@@ -1,5 +1,6 @@
 package dev.rakshit.focuslock.ui
 
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -18,8 +19,21 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.net.toUri
+import androidx.compose.ui.text.style.TextOverflow
+import dev.rakshit.focuslock.core.tabsToOffer
+import dev.rakshit.focuslock.data.Graph
+import kotlinx.coroutines.delay
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -239,5 +253,102 @@ fun PcScreen() {
                 }
             }
         }
+
+        OpenTabsCard()
     }
+}
+
+/**
+ * What is open in the laptop's browser, with one tap to open it here.
+ *
+ * It offers rather than opens. Android has restricted background activity
+ * starts since Android 10 and a foreground service is not one of the
+ * documented exemptions, so an app in the background cannot put a browser in
+ * front of you; the one route that is allowed is an activity started from a
+ * PendingIntent the system sent, such as a notification tap. A list you tap
+ * is the honest version of "it opens on the phone too", and it is also the
+ * one that does not hijack the phone every time a tab opens on the laptop.
+ *
+ * Absent entirely when there is nothing fresh to show, rather than an empty
+ * card saying so. A browser that was closed has no open tabs, and the card
+ * reappears the moment the laptop says otherwise.
+ */
+@Composable
+private fun OpenTabsCard() {
+    val context = LocalContext.current
+    val store = remember { Graph.store(context) }
+    val stored by store.openTabs.collectAsStateWithLifecycle(null)
+    val now by rememberTabClock()
+    val tabs = tabsToOffer(stored, now)
+    if (tabs.isEmpty()) return
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.tabs_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                text = stringResource(R.string.tabs_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            for (tab in tabs) {
+                OutlinedButton(
+                    onClick = {
+                        // From a tap in our own foreground window, which is
+                        // a start Android allows without argument.
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, tab.url.toUri())
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = tab.shown,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        // The host under the title, so you can tell two
+                        // pages with the same name apart before tapping.
+                        Text(
+                            text = runCatching { tab.url.toUri().host }.getOrNull()
+                                ?: tab.url,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Now, re-read every fifteen seconds.
+ *
+ * The list goes stale two minutes after the laptop last spoke, and without a
+ * clock of its own this card would keep offering a shut laptop's tabs until
+ * something else happened to recompose it.
+ */
+@Composable
+private fun rememberTabClock(): State<Long> {
+    val now = remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(15_000)
+            now.longValue = System.currentTimeMillis()
+        }
+    }
+    return now
 }
