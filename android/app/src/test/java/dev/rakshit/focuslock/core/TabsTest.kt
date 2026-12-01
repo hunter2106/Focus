@@ -223,7 +223,7 @@ class TabsTest {
     fun `with everything true it opens the page the laptop is on`() {
         assertEquals(
             "https://claude.ai/x",
-            urlToOpen(withActive("https://claude.ai/x"), "", true, true, now),
+            urlToOpen(withActive("https://claude.ai/x"), "", true, true, true, now),
         )
     }
 
@@ -231,14 +231,14 @@ class TabsTest {
     fun `off by default means nothing opens`() {
         // The single most important of these. This feature takes over the
         // screen, and it does nothing at all until it is switched on.
-        assertNull(urlToOpen(withActive("https://claude.ai/x"), "", false, true, now))
+        assertNull(urlToOpen(withActive("https://claude.ai/x"), "", false, true, true, now))
     }
 
     @Test
     fun `nothing opens while the screen is off`() {
         // A browser launched into a dark screen is a page nobody sees and a
         // radio nobody asked for.
-        assertNull(urlToOpen(withActive("https://claude.ai/x"), "", true, false, now))
+        assertNull(urlToOpen(withActive("https://claude.ai/x"), "", true, false, true, now))
     }
 
     @Test
@@ -246,7 +246,7 @@ class TabsTest {
         // Without this, every poll relaunches the browser on top of whatever
         // you were doing, twelve times a minute.
         val tabs = withActive("https://claude.ai/x")
-        assertNull(urlToOpen(tabs, "https://claude.ai/x", true, true, now))
+        assertNull(urlToOpen(tabs, "https://claude.ai/x", true, true, true, now))
     }
 
     @Test
@@ -254,7 +254,7 @@ class TabsTest {
         val tabs = withActive("https://leetcode.com/problemset/")
         assertEquals(
             "https://leetcode.com/problemset/",
-            urlToOpen(tabs, "https://claude.ai/x", true, true, now),
+            urlToOpen(tabs, "https://claude.ai/x", true, true, true, now),
         )
     }
 
@@ -263,13 +263,37 @@ class TabsTest {
         // Two minutes without a word and what it last said is not where it
         // is now. Opening it would be acting on a guess.
         val tabs = withActive("https://claude.ai/x")
-        assertNull(urlToOpen(tabs, "", true, true, now + TABS_STALE_MS + 1))
+        assertNull(urlToOpen(tabs, "", true, true, true, now + TABS_STALE_MS + 1))
+    }
+
+    @Test
+    fun `nothing opens outside a focus block`() {
+        // This is a focus tool before it is a mirror. Outside a block
+        // nobody asked the laptop to drag the phone anywhere, and during a
+        // break the phone should be yours.
+        val tabs = withActive("https://claude.ai/x")
+        assertNull(urlToOpen(tabs, "", true, true, false, now))
+    }
+
+    @Test
+    fun `a focus block is running only when one actually is`() {
+        val start = SessionStart(wallMs = now, realtimeMs = 0L)
+        val session = LocalSession(start, FocusSettings())
+        // Five minutes in: the first focus block.
+        assertTrue(inFocusBlock(session, now + 5 * MINUTE_MS, 5 * MINUTE_MS))
+        // Twenty seven minutes in: the first short break.
+        assertFalse(inFocusBlock(session, now + 27 * MINUTE_MS, 27 * MINUTE_MS))
+        // Past the end of the plan.
+        val over = FocusSettings().buildPlan().totalMs + MINUTE_MS
+        assertFalse(inFocusBlock(session, now + over, over))
+        // No session at all.
+        assertFalse(inFocusBlock(null, now, 0L))
     }
 
     @Test
     fun `no active tab is nothing to open`() {
-        assertNull(urlToOpen(withActive(""), "", true, true, now))
-        assertNull(urlToOpen(null, "", true, true, now))
+        assertNull(urlToOpen(withActive(""), "", true, true, true, now))
+        assertNull(urlToOpen(null, "", true, true, true, now))
     }
 
     @Test

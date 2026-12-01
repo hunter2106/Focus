@@ -1015,6 +1015,12 @@ Claude chat on today's task sending you to Claude every time you switch to
 your editor: a task's page replaces the app's page, it does not become the
 answer for every app.
 
+**Only during a focus block.** Not merely while a session runs: during a
+break the phone should be yours, and outside a session nobody asked the
+laptop to drag it anywhere. The phone checks the phase before it makes the
+network call rather than after, so the switch costs nothing at all outside a
+block, which is what stops an opt-in feature quietly polling all day.
+
 **No map, no listener.** Registering an accessibility listener makes Chromium
 and Electron applications build their full accessibility tree, which they
 otherwise skip, and that cost should be paid by people using the feature
@@ -1134,7 +1140,7 @@ clone builds without touching any shell profile:
 
 ```
 cd android
-./gw :app:testDebugUnitTest     # 417 unit tests
+./gw :app:testDebugUnitTest     # 419 unit tests
 ./gw :app:assembleDebug         # app/build/outputs/apk/debug/app-debug.apk
 ./gw :app:lintDebug
 ```
@@ -1161,7 +1167,7 @@ Two things worth remembering about this combination:
 ### The phone
 
 `core/` is pure Kotlin with no Android imports, so it is tested on the JVM with
-no device and no emulator. 417 tests cover the plan shape, phase boundaries,
+no device and no emulator. 419 tests cover the plan shape, phase boundaries,
 clock tampering, settings clamping, the lockout case, time formatting, what the
 block screen should do before anything has loaded, how the timer screen sizes
 itself, the day's task split, the three states a task choice can be in, the

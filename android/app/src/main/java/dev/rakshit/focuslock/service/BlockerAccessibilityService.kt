@@ -13,6 +13,8 @@ import dev.rakshit.focuslock.core.FocusPlan
 import dev.rakshit.focuslock.core.browserPackage
 import dev.rakshit.focuslock.core.buildPlan
 import dev.rakshit.focuslock.core.elapsedMs
+import dev.rakshit.focuslock.core.LocalSession
+import dev.rakshit.focuslock.core.inFocusBlock
 import dev.rakshit.focuslock.core.raceToReach
 import dev.rakshit.focuslock.core.shouldBlock
 import dev.rakshit.focuslock.core.urlToOpen
@@ -134,6 +136,18 @@ class BlockerAccessibilityService : AccessibilityService() {
             val screenOn = getSystemService(PowerManager::class.java)?.isInteractive ?: false
             if (!screenOn) continue
 
+            // Checked before the network call rather than after it. Outside
+            // a focus block there is nothing to mirror, so there is nothing
+            // worth waking the radio for either, and this is what keeps the
+            // switch from costing battery all day.
+            val here = store.activeSessionNow()
+            val inFocus = inFocusBlock(
+                session = here?.let { LocalSession(it.start, it.settings) },
+                nowWallMs = System.currentTimeMillis(),
+                nowRealtimeMs = SystemClock.elapsedRealtime(),
+            )
+            if (!inFocus) continue
+
             val pairing = store.pairingNow()
             if (!pairing.isPaired) continue
             val reached = raceToReach(pairing.endpoints()) { endpoint ->
@@ -147,6 +161,7 @@ class BlockerAccessibilityService : AccessibilityService() {
                 lastOpened = lastOpened,
                 mirroring = true,
                 screenOn = true,
+                inFocus = true,
                 nowWallMs = System.currentTimeMillis(),
             ) ?: continue
 

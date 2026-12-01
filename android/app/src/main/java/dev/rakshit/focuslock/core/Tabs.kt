@@ -168,6 +168,10 @@ fun tabsToOffer(tabs: OpenTabs?, nowWallMs: Long): List<OpenTab> =
  *   mirroring off      the default. This is opt in, and it stays opt in.
  *   screen off         opening a browser into a dark screen wakes nothing
  *                      useful and costs battery for a page nobody sees.
+ *   not a focus block  no session, or a break. This is a focus tool before
+ *                      it is a mirror: outside a block nobody asked the
+ *                      laptop to drag the phone anywhere, and during a
+ *                      break the phone should be yours.
  *   nothing active     the laptop has no page in front, or sent one this
  *                      build refused.
  *   stale              the laptop has not spoken for two minutes, so what
@@ -176,14 +180,21 @@ fun tabsToOffer(tabs: OpenTabs?, nowWallMs: Long): List<OpenTab> =
  *                      every poll would relaunch the browser on top of
  *                      whatever you were doing, four times a minute.
  */
+fun inFocusBlock(session: LocalSession?, nowWallMs: Long, nowRealtimeMs: Long): Boolean {
+    if (session == null) return false
+    val elapsed = elapsedMs(session.start, nowWallMs, nowRealtimeMs)
+    return session.settings.buildPlan().snapshotAt(elapsed)?.kind == PhaseKind.FOCUS
+}
+
 fun urlToOpen(
     tabs: OpenTabs?,
     lastOpened: String,
     mirroring: Boolean,
     screenOn: Boolean,
+    inFocus: Boolean,
     nowWallMs: Long,
 ): String? {
-    if (!mirroring || !screenOn) return null
+    if (!mirroring || !screenOn || !inFocus) return null
     if (tabs == null || !tabs.fresh(nowWallMs)) return null
     val active = tabs.active
     if (active.isEmpty() || active == lastOpened) return null
