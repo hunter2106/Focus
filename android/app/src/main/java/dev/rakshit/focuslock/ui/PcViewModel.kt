@@ -36,7 +36,21 @@ import kotlinx.coroutines.launch
 /** Everything the PC tab shows at once. */
 data class PcUiState(
     val hasPermission: Boolean = false,
-    val pairing: Pairing = Pairing(),
+    /**
+     * What this phone is paired with, or null until the store has said.
+     *
+     * Nullable on purpose. It arrives on a flow collected in init, so there
+     * is a third state besides paired and unpaired: not read yet. Collapsing
+     * that into Pairing() made the first poll of every launch read as
+     * unpaired and get thrown away, leaving the screen ten seconds behind on
+     * every launch for no reason at all. Null forces a reader to decide what
+     * it means rather than letting it mean the wrong thing silently.
+     *
+     * For display, "not read yet" and "not paired" genuinely are the same
+     * and read as unpaired for the moment it lasts. For a decision they are
+     * not, and those read the store instead, which suspends until it knows.
+     */
+    val pairing: Pairing? = null,
     val busy: Boolean = false,
     val remote: RemoteState = RemoteState.Unknown,
 
@@ -52,7 +66,8 @@ data class PcUiState(
     val message: String = "",
     val asked: Boolean = false,
 ) {
-    val canAsk: Boolean get() = hasPermission && pairing.isPaired && pairing.hasAddress
+    val canAsk: Boolean
+        get() = hasPermission && pairing?.isPaired == true && pairing.hasAddress
 
     /** The PC's session, when there is one to show. */
     val remoteSession: RemoteSession? get() = (remote as? RemoteState.Running)?.session
@@ -170,9 +185,20 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
      * worth avoiding.
      */
     fun poll() {
-        val state = _state.value
-        if (state.busy || !state.pairing.isPaired) return
-        check()
+        if (_state.value.busy) return
+        viewModelScope.launch {
+            // Read from the store rather than from the copy in state.
+            //
+            // That copy arrives on a flow collected in init, so for the first
+            // moments after launch it is the default Pairing, which reads as
+            // not paired. The timer fires its first ask immediately, lost
+            // that race every time, and threw the ask away: the screen then
+            // sat ten seconds behind on every single launch. Reading the
+            // store suspends until there is an answer, so there is no race
+            // left to lose rather than a longer delay to hope through.
+            if (!store.pairingNow().isPaired) return@launch
+            check()
+        }
     }
 
     /**
@@ -199,11 +225,6 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
      * which would act again, which would call them.
      */
     private fun refresh(andAct: Boolean) {
-        val pairing = _state.value.pairing
-        if (!pairing.isPaired) {
-            say("Paste the token first.")
-            return
-        }
         // No check for a saved address any more. The cable is an address in
         // its own right: a port forwarded to this phone answers on its own
         // loopback, so a PC that has never been found on wifi is still
@@ -211,6 +232,15 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
         // works the one path that is never tried.
         _state.value = _state.value.copy(busy = true)
         viewModelScope.launch {
+            // The store again, and for the same reason as in poll: the copy
+            // in state is empty for the first moments after launch, and this
+            // is exactly when the first ask happens. Fixing only poll would
+            // have left the ask getting this far and being refused here.
+            val pairing = store.pairingNow()
+            if (!pairing.isPaired) {
+                say("Paste the token first.")
+                return@launch
+            }
             val endpoints = pairing.endpoints()
             val nothingToTry = whyNothingToTry(endpoints, pairing.isPaired)
             if (nothingToTry.isNotEmpty()) {
@@ -353,9 +383,12 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
      * it will not accept a start in the future, so the reply is what decides.
      */
     fun pushLocal() {
-        val pairing = _state.value.pairing
         _state.value = _state.value.copy(busy = true)
         viewModelScope.launch {
+            // The store, like poll and refresh. The copy in state is for the
+            // screen to draw; a decision about where to send a session is
+            // not something to make from a cache that may not have arrived.
+            val pairing = store.pairingNow()
             val local = store.activeSessionNow()
             if (local == null) {
                 say("There is no session on this phone to offer.")

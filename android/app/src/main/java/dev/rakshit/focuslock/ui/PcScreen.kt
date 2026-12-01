@@ -122,13 +122,19 @@ fun PcScreen() {
                     style = MaterialTheme.typography.bodySmall,
                 )
 
-                if (state.pairing.isPaired) {
+                // Bound once, because the state is a delegated property and
+                // Kotlin will not smart cast through one. Null here means the
+                // store has not answered yet, which lasts a moment and reads
+                // as unpaired, and that is the one place where the two
+                // genuinely are the same thing.
+                val paired = state.pairing
+                if (paired != null && paired.isPaired) {
                     Text(
-                        text = if (state.pairing.hasAddress) {
+                        text = if (paired.hasAddress) {
                             stringResource(
                                 R.string.pc_paired_with,
-                                state.pairing.host,
-                                state.pairing.port,
+                                paired.host,
+                                paired.port,
                             )
                         } else {
                             stringResource(R.string.pc_paired_no_address)
@@ -162,7 +168,7 @@ fun PcScreen() {
                         enabled = !state.busy && state.hasPermission,
                     ) { Text(stringResource(R.string.pc_find)) }
                 }
-                if (state.pairing.isPaired) {
+                if (state.pairing?.isPaired == true) {
                     OutlinedButton(onClick = { model.forget() }, enabled = !state.busy) {
                         Text(stringResource(R.string.pc_forget))
                     }

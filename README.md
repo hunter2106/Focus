@@ -915,6 +915,18 @@ decisions are worth naming:
   the extension last spoke, and a stale set is offered as nothing rather than
   as the last thing known.
 
+The phone asks the laptop every ten seconds while the app is in front of you,
+on whichever tab, and has done since the bars moved to the Timer tab. What it
+did not do was ask on the *first* of those ten seconds. The pairing arrives on
+a flow collected in the view model's init, so for the first moments after
+launch the copy in the UI state is the default `Pairing()`, which reads as
+unpaired; the first ask lost that race every time and was thrown away, leaving
+the screen ten seconds behind on every launch. The decisions now read the
+store, which suspends until it knows, and `PcUiState.pairing` is nullable so
+that "not read yet" is a third state a reader has to think about rather than
+one that quietly means unpaired. For drawing the screen the two genuinely are
+the same, for a moment, and that is the only place the null is flattened.
+
 The cost is a permission. Mirroring tabs cannot be done without reading them,
 so the extension now asks for `tabs` and Chrome says so on the prompt as "Read
 your browsing history". The test that used to forbid that permission was
