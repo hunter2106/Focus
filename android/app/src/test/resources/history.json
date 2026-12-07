@@ -1,0 +1,2573 @@
+{
+ "note": "Generated from desktop/focus/core/history.py. The phone's historyFor is tested against it so the two devices cannot draw the same records differently. Day boundaries are stated per case so the fixture does not depend on a timezone. Regenerate with tools/write_history.py.",
+ "anchor_day_start_wall_ms": 1796169600000,
+ "cases": [
+  {
+   "name": "nothing at all",
+   "day_starts": [
+    1795651200000,
+    1795737600000,
+    1795824000000,
+    1795910400000,
+    1795996800000,
+    1796083200000,
+    1796169600000
+   ],
+   "daily_minutes": 360,
+   "records": [],
+   "goal_ms": 21600000,
+   "bars": [
+    {
+     "day_start_wall_ms": 1795651200000,
+     "worked_ms": 0,
+     "watched_ms": 0,
+     "state": "missed",
+     "share_percent": 0,
+     "worked": "0s"
+    },
+    {
+     "day_start_wall_ms": 1795737600000,
+     "worked_ms": 0,
+     "watched_ms": 0,
+     "state": "missed",
+     "share_percent": 0,
+     "worked": "0s"
+    },
+    {
+     "day_start_wall_ms": 1795824000000,
+     "worked_ms": 0,
+     "watched_ms": 0,
+     "state": "missed",
+     "share_percent": 0,
+     "worked": "0s"
+    },
+    {
+     "day_start_wall_ms": 1795910400000,
+     "worked_ms": 0,
+     "watched_ms": 0,
+     "state": "missed",
+     "share_percent": 0,
+     "worked": "0s"
+    },
+    {
+     "day_start_wall_ms": 1795996800000,
+     "worked_ms": 0,
+     "watched_ms": 0,
+     "state": "missed",
+     "share_percent": 0,
+     "worked": "0s"
+    },
+    {
+     "day_start_wall_ms": 1796083200000,
+     "worked_ms": 0,
+     "watched_ms": 0,
+     "state": "missed",
+     "share_percent": 0,
+     "worked": "0s"
+    },
+    {
+     "day_start_wall_ms": 1796169600000,
+     "worked_ms": 0,
+     "watched_ms": 0,
+     "state": "missed",
+     "share_percent": 0,
+     "worked": "0s"
+    }
+   ],
+   "days": 7,
+   "total_ms": 0,
+   "watched_ms": 0,
+   "average_ms": 0,
+   "weekly_average_ms": 0,
+   "week_ms": 0,
+   "previous_week_ms": 0,
+   "week_change_ms": 0,
+   "days_met": 0,
+   "best_ms": 0,
+   "streak": 0,
+   "best_streak": 0,
+   "describe_total": "0s over 7 days",
+   "describe_average": "0s a day \u00b7 0s a week",
+   "describe_goal": "Goal met 0 of 7 days",
+   "describe_streak": "No streak yet",
+   "describe_week": "0s this week"
+  },
+  {
+   "name": "one good day",
+   "day_starts": [
+    1795651200000,
+    1795737600000,
+    1795824000000,
+    1795910400000,
+    1795996800000,
+    1796083200000,
+    1796169600000
+   ],
+   "daily_minutes": 360,
+   "records": [
+    {
+     "start_wall_ms": 1796173200000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    }
+   ],
+   "goal_ms": 21600000,
+   "bars": [
+    {
+     "day_start_wall_ms": 1795651200000,
+     "worked_ms": 0,
+     "watched_ms": 0,
+     "state": "missed",
+     "share_percent": 0,
+     "worked": "0s"
+    },
+    {
+     "day_start_wall_ms": 1795737600000,
+     "worked_ms": 0,
+     "watched_ms": 0,
+     "state": "missed",
+     "share_percent": 0,
+     "worked": "0s"
+    },
+    {
+     "day_start_wall_ms": 1795824000000,
+     "worked_ms": 0,
+     "watched_ms": 0,
+     "state": "missed",
+     "share_percent": 0,
+     "worked": "0s"
+    },
+    {
+     "day_start_wall_ms": 1795910400000,
+     "worked_ms": 0,
+     "watched_ms": 0,
+     "state": "missed",
+     "share_percent": 0,
+     "worked": "0s"
+    },
+    {
+     "day_start_wall_ms": 1795996800000,
+     "worked_ms": 0,
+     "watched_ms": 0,
+     "state": "missed",
+     "share_percent": 0,
+     "worked": "0s"
+    },
+    {
+     "day_start_wall_ms": 1796083200000,
+     "worked_ms": 0,
+     "watched_ms": 0,
+     "state": "missed",
+     "share_percent": 0,
+     "worked": "0s"
+    },
+    {
+     "day_start_wall_ms": 1796169600000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "6 h"
+    }
+   ],
+   "days": 7,
+   "total_ms": 21600000,
+   "watched_ms": 21660000,
+   "average_ms": 3085714,
+   "weekly_average_ms": 21600000,
+   "week_ms": 21600000,
+   "previous_week_ms": 0,
+   "week_change_ms": 0,
+   "days_met": 1,
+   "best_ms": 21600000,
+   "streak": 1,
+   "best_streak": 1,
+   "describe_total": "6 h over 7 days",
+   "describe_average": "51 min a day \u00b7 6 h a week",
+   "describe_goal": "Goal met 1 of 7 day",
+   "describe_streak": "1 day running",
+   "describe_week": "6 h this week"
+  },
+  {
+   "name": "a gap in the middle",
+   "day_starts": [
+    1795651200000,
+    1795737600000,
+    1795824000000,
+    1795910400000,
+    1795996800000,
+    1796083200000,
+    1796169600000
+   ],
+   "daily_minutes": 360,
+   "records": [
+    {
+     "start_wall_ms": 1795654800000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    },
+    {
+     "start_wall_ms": 1795741200000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    },
+    {
+     "start_wall_ms": 1795914000000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    },
+    {
+     "start_wall_ms": 1796000400000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    },
+    {
+     "start_wall_ms": 1796086800000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    },
+    {
+     "start_wall_ms": 1796173200000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    }
+   ],
+   "goal_ms": 21600000,
+   "bars": [
+    {
+     "day_start_wall_ms": 1795651200000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "6 h"
+    },
+    {
+     "day_start_wall_ms": 1795737600000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "6 h"
+    },
+    {
+     "day_start_wall_ms": 1795824000000,
+     "worked_ms": 0,
+     "watched_ms": 0,
+     "state": "missed",
+     "share_percent": 0,
+     "worked": "0s"
+    },
+    {
+     "day_start_wall_ms": 1795910400000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "6 h"
+    },
+    {
+     "day_start_wall_ms": 1795996800000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "6 h"
+    },
+    {
+     "day_start_wall_ms": 1796083200000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "6 h"
+    },
+    {
+     "day_start_wall_ms": 1796169600000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "6 h"
+    }
+   ],
+   "days": 7,
+   "total_ms": 129600000,
+   "watched_ms": 129960000,
+   "average_ms": 18514285,
+   "weekly_average_ms": 129600000,
+   "week_ms": 129600000,
+   "previous_week_ms": 0,
+   "week_change_ms": 0,
+   "days_met": 6,
+   "best_ms": 21600000,
+   "streak": 4,
+   "best_streak": 4,
+   "describe_total": "36 h over 7 days",
+   "describe_average": "5 h 8 min a day \u00b7 36 h a week",
+   "describe_goal": "Goal met 6 of 7 days",
+   "describe_streak": "4 days running",
+   "describe_week": "36 h this week"
+  },
+  {
+   "name": "today in flight after a run",
+   "day_starts": [
+    1795651200000,
+    1795737600000,
+    1795824000000,
+    1795910400000,
+    1795996800000,
+    1796083200000,
+    1796169600000
+   ],
+   "daily_minutes": 360,
+   "records": [
+    {
+     "start_wall_ms": 1795654800000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    },
+    {
+     "start_wall_ms": 1795741200000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    },
+    {
+     "start_wall_ms": 1795827600000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    },
+    {
+     "start_wall_ms": 1795914000000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    },
+    {
+     "start_wall_ms": 1796000400000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    },
+    {
+     "start_wall_ms": 1796086800000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    },
+    {
+     "start_wall_ms": 1796173200000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 3660000
+    }
+   ],
+   "goal_ms": 21600000,
+   "bars": [
+    {
+     "day_start_wall_ms": 1795651200000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "6 h"
+    },
+    {
+     "day_start_wall_ms": 1795737600000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "6 h"
+    },
+    {
+     "day_start_wall_ms": 1795824000000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "6 h"
+    },
+    {
+     "day_start_wall_ms": 1795910400000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "6 h"
+    },
+    {
+     "day_start_wall_ms": 1795996800000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "6 h"
+    },
+    {
+     "day_start_wall_ms": 1796083200000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "6 h"
+    },
+    {
+     "day_start_wall_ms": 1796169600000,
+     "worked_ms": 3600000,
+     "watched_ms": 3660000,
+     "state": "missed",
+     "share_percent": 17,
+     "worked": "1 h"
+    }
+   ],
+   "days": 7,
+   "total_ms": 133200000,
+   "watched_ms": 133620000,
+   "average_ms": 19028571,
+   "weekly_average_ms": 133200000,
+   "week_ms": 133200000,
+   "previous_week_ms": 0,
+   "week_change_ms": 0,
+   "days_met": 6,
+   "best_ms": 21600000,
+   "streak": 6,
+   "best_streak": 6,
+   "describe_total": "37 h over 7 days",
+   "describe_average": "5 h 17 min a day \u00b7 37 h a week",
+   "describe_goal": "Goal met 6 of 7 days",
+   "describe_streak": "6 days running",
+   "describe_week": "37 h this week"
+  },
+  {
+   "name": "today finishes the run",
+   "day_starts": [
+    1795651200000,
+    1795737600000,
+    1795824000000,
+    1795910400000,
+    1795996800000,
+    1796083200000,
+    1796169600000
+   ],
+   "daily_minutes": 360,
+   "records": [
+    {
+     "start_wall_ms": 1795654800000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    },
+    {
+     "start_wall_ms": 1795741200000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    },
+    {
+     "start_wall_ms": 1795827600000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    },
+    {
+     "start_wall_ms": 1795914000000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    },
+    {
+     "start_wall_ms": 1796000400000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    },
+    {
+     "start_wall_ms": 1796086800000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    },
+    {
+     "start_wall_ms": 1796173200000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    }
+   ],
+   "goal_ms": 21600000,
+   "bars": [
+    {
+     "day_start_wall_ms": 1795651200000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "6 h"
+    },
+    {
+     "day_start_wall_ms": 1795737600000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "6 h"
+    },
+    {
+     "day_start_wall_ms": 1795824000000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "6 h"
+    },
+    {
+     "day_start_wall_ms": 1795910400000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "6 h"
+    },
+    {
+     "day_start_wall_ms": 1795996800000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "6 h"
+    },
+    {
+     "day_start_wall_ms": 1796083200000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "6 h"
+    },
+    {
+     "day_start_wall_ms": 1796169600000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "6 h"
+    }
+   ],
+   "days": 7,
+   "total_ms": 151200000,
+   "watched_ms": 151620000,
+   "average_ms": 21600000,
+   "weekly_average_ms": 151200000,
+   "week_ms": 151200000,
+   "previous_week_ms": 0,
+   "week_change_ms": 0,
+   "days_met": 7,
+   "best_ms": 21600000,
+   "streak": 7,
+   "best_streak": 7,
+   "describe_total": "42 h over 7 days",
+   "describe_average": "6 h a day \u00b7 42 h a week",
+   "describe_goal": "Goal met 7 of 7 days",
+   "describe_streak": "7 days running",
+   "describe_week": "42 h this week"
+  },
+  {
+   "name": "all orange",
+   "day_starts": [
+    1795651200000,
+    1795737600000,
+    1795824000000,
+    1795910400000,
+    1795996800000,
+    1796083200000,
+    1796169600000
+   ],
+   "daily_minutes": 360,
+   "records": [
+    {
+     "start_wall_ms": 1795654800000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 10860000
+    },
+    {
+     "start_wall_ms": 1795741200000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 10860000
+    },
+    {
+     "start_wall_ms": 1795827600000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 10860000
+    },
+    {
+     "start_wall_ms": 1795914000000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 10860000
+    },
+    {
+     "start_wall_ms": 1796000400000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 10860000
+    },
+    {
+     "start_wall_ms": 1796086800000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 10860000
+    },
+    {
+     "start_wall_ms": 1796173200000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 10860000
+    }
+   ],
+   "goal_ms": 21600000,
+   "bars": [
+    {
+     "day_start_wall_ms": 1795651200000,
+     "worked_ms": 10800000,
+     "watched_ms": 10860000,
+     "state": "partial",
+     "share_percent": 50,
+     "worked": "3 h"
+    },
+    {
+     "day_start_wall_ms": 1795737600000,
+     "worked_ms": 10800000,
+     "watched_ms": 10860000,
+     "state": "partial",
+     "share_percent": 50,
+     "worked": "3 h"
+    },
+    {
+     "day_start_wall_ms": 1795824000000,
+     "worked_ms": 10800000,
+     "watched_ms": 10860000,
+     "state": "partial",
+     "share_percent": 50,
+     "worked": "3 h"
+    },
+    {
+     "day_start_wall_ms": 1795910400000,
+     "worked_ms": 10800000,
+     "watched_ms": 10860000,
+     "state": "partial",
+     "share_percent": 50,
+     "worked": "3 h"
+    },
+    {
+     "day_start_wall_ms": 1795996800000,
+     "worked_ms": 10800000,
+     "watched_ms": 10860000,
+     "state": "partial",
+     "share_percent": 50,
+     "worked": "3 h"
+    },
+    {
+     "day_start_wall_ms": 1796083200000,
+     "worked_ms": 10800000,
+     "watched_ms": 10860000,
+     "state": "partial",
+     "share_percent": 50,
+     "worked": "3 h"
+    },
+    {
+     "day_start_wall_ms": 1796169600000,
+     "worked_ms": 10800000,
+     "watched_ms": 10860000,
+     "state": "partial",
+     "share_percent": 50,
+     "worked": "3 h"
+    }
+   ],
+   "days": 7,
+   "total_ms": 75600000,
+   "watched_ms": 76020000,
+   "average_ms": 10800000,
+   "weekly_average_ms": 75600000,
+   "week_ms": 75600000,
+   "previous_week_ms": 0,
+   "week_change_ms": 0,
+   "days_met": 0,
+   "best_ms": 10800000,
+   "streak": 0,
+   "best_streak": 0,
+   "describe_total": "21 h over 7 days",
+   "describe_average": "3 h a day \u00b7 21 h a week",
+   "describe_goal": "Goal met 0 of 7 days",
+   "describe_streak": "No streak yet",
+   "describe_week": "21 h this week"
+  },
+  {
+   "name": "a run broken by one orange day",
+   "day_starts": [
+    1795651200000,
+    1795737600000,
+    1795824000000,
+    1795910400000,
+    1795996800000,
+    1796083200000,
+    1796169600000
+   ],
+   "daily_minutes": 360,
+   "records": [
+    {
+     "start_wall_ms": 1795654800000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    },
+    {
+     "start_wall_ms": 1795741200000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    },
+    {
+     "start_wall_ms": 1795827600000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    },
+    {
+     "start_wall_ms": 1795914000000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 10860000
+    },
+    {
+     "start_wall_ms": 1796000400000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    },
+    {
+     "start_wall_ms": 1796086800000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    },
+    {
+     "start_wall_ms": 1796173200000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    }
+   ],
+   "goal_ms": 21600000,
+   "bars": [
+    {
+     "day_start_wall_ms": 1795651200000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "6 h"
+    },
+    {
+     "day_start_wall_ms": 1795737600000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "6 h"
+    },
+    {
+     "day_start_wall_ms": 1795824000000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "6 h"
+    },
+    {
+     "day_start_wall_ms": 1795910400000,
+     "worked_ms": 10800000,
+     "watched_ms": 10860000,
+     "state": "partial",
+     "share_percent": 50,
+     "worked": "3 h"
+    },
+    {
+     "day_start_wall_ms": 1795996800000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "6 h"
+    },
+    {
+     "day_start_wall_ms": 1796083200000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "6 h"
+    },
+    {
+     "day_start_wall_ms": 1796169600000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "6 h"
+    }
+   ],
+   "days": 7,
+   "total_ms": 140400000,
+   "watched_ms": 140820000,
+   "average_ms": 20057142,
+   "weekly_average_ms": 140400000,
+   "week_ms": 140400000,
+   "previous_week_ms": 0,
+   "week_change_ms": 0,
+   "days_met": 6,
+   "best_ms": 21600000,
+   "streak": 3,
+   "best_streak": 3,
+   "describe_total": "39 h over 7 days",
+   "describe_average": "5 h 34 min a day \u00b7 39 h a week",
+   "describe_goal": "Goal met 6 of 7 days",
+   "describe_streak": "3 days running",
+   "describe_week": "39 h this week"
+  },
+  {
+   "name": "mixed week",
+   "day_starts": [
+    1795651200000,
+    1795737600000,
+    1795824000000,
+    1795910400000,
+    1795996800000,
+    1796083200000,
+    1796169600000
+   ],
+   "daily_minutes": 360,
+   "records": [
+    {
+     "start_wall_ms": 1795654800000,
+     "task": "",
+     "worked_ms": 25200000,
+     "watched_ms": 25260000
+    },
+    {
+     "start_wall_ms": 1795741200000,
+     "task": "",
+     "worked_ms": 14400000,
+     "watched_ms": 14460000
+    },
+    {
+     "start_wall_ms": 1795914000000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 3660000
+    },
+    {
+     "start_wall_ms": 1796173200000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    }
+   ],
+   "goal_ms": 21600000,
+   "bars": [
+    {
+     "day_start_wall_ms": 1795651200000,
+     "worked_ms": 25200000,
+     "watched_ms": 25260000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "7 h"
+    },
+    {
+     "day_start_wall_ms": 1795737600000,
+     "worked_ms": 14400000,
+     "watched_ms": 14460000,
+     "state": "partial",
+     "share_percent": 67,
+     "worked": "4 h"
+    },
+    {
+     "day_start_wall_ms": 1795824000000,
+     "worked_ms": 0,
+     "watched_ms": 0,
+     "state": "missed",
+     "share_percent": 0,
+     "worked": "0s"
+    },
+    {
+     "day_start_wall_ms": 1795910400000,
+     "worked_ms": 3600000,
+     "watched_ms": 3660000,
+     "state": "missed",
+     "share_percent": 17,
+     "worked": "1 h"
+    },
+    {
+     "day_start_wall_ms": 1795996800000,
+     "worked_ms": 0,
+     "watched_ms": 0,
+     "state": "missed",
+     "share_percent": 0,
+     "worked": "0s"
+    },
+    {
+     "day_start_wall_ms": 1796083200000,
+     "worked_ms": 0,
+     "watched_ms": 0,
+     "state": "missed",
+     "share_percent": 0,
+     "worked": "0s"
+    },
+    {
+     "day_start_wall_ms": 1796169600000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "6 h"
+    }
+   ],
+   "days": 7,
+   "total_ms": 64800000,
+   "watched_ms": 65040000,
+   "average_ms": 9257142,
+   "weekly_average_ms": 64800000,
+   "week_ms": 64800000,
+   "previous_week_ms": 0,
+   "week_change_ms": 0,
+   "days_met": 2,
+   "best_ms": 25200000,
+   "streak": 1,
+   "best_streak": 1,
+   "describe_total": "18 h over 7 days",
+   "describe_average": "2 h 34 min a day \u00b7 18 h a week",
+   "describe_goal": "Goal met 2 of 7 days",
+   "describe_streak": "1 day running",
+   "describe_week": "18 h this week"
+  },
+  {
+   "name": "one very long day",
+   "day_starts": [
+    1795651200000,
+    1795737600000,
+    1795824000000,
+    1795910400000,
+    1795996800000,
+    1796083200000,
+    1796169600000
+   ],
+   "daily_minutes": 360,
+   "records": [
+    {
+     "start_wall_ms": 1795654800000,
+     "task": "",
+     "worked_ms": 43200000,
+     "watched_ms": 43260000
+    }
+   ],
+   "goal_ms": 21600000,
+   "bars": [
+    {
+     "day_start_wall_ms": 1795651200000,
+     "worked_ms": 43200000,
+     "watched_ms": 43260000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "12 h"
+    },
+    {
+     "day_start_wall_ms": 1795737600000,
+     "worked_ms": 0,
+     "watched_ms": 0,
+     "state": "missed",
+     "share_percent": 0,
+     "worked": "0s"
+    },
+    {
+     "day_start_wall_ms": 1795824000000,
+     "worked_ms": 0,
+     "watched_ms": 0,
+     "state": "missed",
+     "share_percent": 0,
+     "worked": "0s"
+    },
+    {
+     "day_start_wall_ms": 1795910400000,
+     "worked_ms": 0,
+     "watched_ms": 0,
+     "state": "missed",
+     "share_percent": 0,
+     "worked": "0s"
+    },
+    {
+     "day_start_wall_ms": 1795996800000,
+     "worked_ms": 0,
+     "watched_ms": 0,
+     "state": "missed",
+     "share_percent": 0,
+     "worked": "0s"
+    },
+    {
+     "day_start_wall_ms": 1796083200000,
+     "worked_ms": 0,
+     "watched_ms": 0,
+     "state": "missed",
+     "share_percent": 0,
+     "worked": "0s"
+    },
+    {
+     "day_start_wall_ms": 1796169600000,
+     "worked_ms": 0,
+     "watched_ms": 0,
+     "state": "missed",
+     "share_percent": 0,
+     "worked": "0s"
+    }
+   ],
+   "days": 7,
+   "total_ms": 43200000,
+   "watched_ms": 43260000,
+   "average_ms": 6171428,
+   "weekly_average_ms": 43200000,
+   "week_ms": 43200000,
+   "previous_week_ms": 0,
+   "week_change_ms": 0,
+   "days_met": 1,
+   "best_ms": 43200000,
+   "streak": 0,
+   "best_streak": 1,
+   "describe_total": "12 h over 7 days",
+   "describe_average": "1 h 42 min a day \u00b7 12 h a week",
+   "describe_goal": "Goal met 1 of 7 day",
+   "describe_streak": "No streak \u00b7 best 1",
+   "describe_week": "12 h this week"
+  },
+  {
+   "name": "a four hour goal",
+   "day_starts": [
+    1795651200000,
+    1795737600000,
+    1795824000000,
+    1795910400000,
+    1795996800000,
+    1796083200000,
+    1796169600000
+   ],
+   "daily_minutes": 240,
+   "records": [
+    {
+     "start_wall_ms": 1795654800000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    },
+    {
+     "start_wall_ms": 1795741200000,
+     "task": "",
+     "worked_ms": 14400000,
+     "watched_ms": 14460000
+    },
+    {
+     "start_wall_ms": 1795827600000,
+     "task": "",
+     "worked_ms": 7200000,
+     "watched_ms": 7260000
+    },
+    {
+     "start_wall_ms": 1795914000000,
+     "task": "",
+     "worked_ms": 6840000,
+     "watched_ms": 6900000
+    },
+    {
+     "start_wall_ms": 1796086800000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 10860000
+    },
+    {
+     "start_wall_ms": 1796173200000,
+     "task": "",
+     "worked_ms": 7200000,
+     "watched_ms": 7260000
+    }
+   ],
+   "goal_ms": 14400000,
+   "bars": [
+    {
+     "day_start_wall_ms": 1795651200000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "6 h"
+    },
+    {
+     "day_start_wall_ms": 1795737600000,
+     "worked_ms": 14400000,
+     "watched_ms": 14460000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "4 h"
+    },
+    {
+     "day_start_wall_ms": 1795824000000,
+     "worked_ms": 7200000,
+     "watched_ms": 7260000,
+     "state": "partial",
+     "share_percent": 50,
+     "worked": "2 h"
+    },
+    {
+     "day_start_wall_ms": 1795910400000,
+     "worked_ms": 6840000,
+     "watched_ms": 6900000,
+     "state": "missed",
+     "share_percent": 48,
+     "worked": "1 h 54 min"
+    },
+    {
+     "day_start_wall_ms": 1795996800000,
+     "worked_ms": 0,
+     "watched_ms": 0,
+     "state": "missed",
+     "share_percent": 0,
+     "worked": "0s"
+    },
+    {
+     "day_start_wall_ms": 1796083200000,
+     "worked_ms": 10800000,
+     "watched_ms": 10860000,
+     "state": "partial",
+     "share_percent": 75,
+     "worked": "3 h"
+    },
+    {
+     "day_start_wall_ms": 1796169600000,
+     "worked_ms": 7200000,
+     "watched_ms": 7260000,
+     "state": "partial",
+     "share_percent": 50,
+     "worked": "2 h"
+    }
+   ],
+   "days": 7,
+   "total_ms": 68040000,
+   "watched_ms": 68400000,
+   "average_ms": 9720000,
+   "weekly_average_ms": 68040000,
+   "week_ms": 68040000,
+   "previous_week_ms": 0,
+   "week_change_ms": 0,
+   "days_met": 2,
+   "best_ms": 21600000,
+   "streak": 0,
+   "best_streak": 2,
+   "describe_total": "18 h 54 min over 7 days",
+   "describe_average": "2 h 42 min a day \u00b7 18 h 54 min a week",
+   "describe_goal": "Goal met 2 of 7 days",
+   "describe_streak": "No streak \u00b7 best 2",
+   "describe_week": "18 h 54 min this week"
+  },
+  {
+   "name": "a ten hour goal",
+   "day_starts": [
+    1795651200000,
+    1795737600000,
+    1795824000000,
+    1795910400000,
+    1795996800000,
+    1796083200000,
+    1796169600000
+   ],
+   "daily_minutes": 600,
+   "records": [
+    {
+     "start_wall_ms": 1795654800000,
+     "task": "",
+     "worked_ms": 36000000,
+     "watched_ms": 36060000
+    },
+    {
+     "start_wall_ms": 1795741200000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    },
+    {
+     "start_wall_ms": 1795827600000,
+     "task": "",
+     "worked_ms": 18000000,
+     "watched_ms": 18060000
+    },
+    {
+     "start_wall_ms": 1795914000000,
+     "task": "",
+     "worked_ms": 17640000,
+     "watched_ms": 17700000
+    },
+    {
+     "start_wall_ms": 1796000400000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 10860000
+    },
+    {
+     "start_wall_ms": 1796173200000,
+     "task": "",
+     "worked_ms": 32400000,
+     "watched_ms": 32460000
+    }
+   ],
+   "goal_ms": 36000000,
+   "bars": [
+    {
+     "day_start_wall_ms": 1795651200000,
+     "worked_ms": 36000000,
+     "watched_ms": 36060000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "10 h"
+    },
+    {
+     "day_start_wall_ms": 1795737600000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "partial",
+     "share_percent": 60,
+     "worked": "6 h"
+    },
+    {
+     "day_start_wall_ms": 1795824000000,
+     "worked_ms": 18000000,
+     "watched_ms": 18060000,
+     "state": "partial",
+     "share_percent": 50,
+     "worked": "5 h"
+    },
+    {
+     "day_start_wall_ms": 1795910400000,
+     "worked_ms": 17640000,
+     "watched_ms": 17700000,
+     "state": "missed",
+     "share_percent": 49,
+     "worked": "4 h 54 min"
+    },
+    {
+     "day_start_wall_ms": 1795996800000,
+     "worked_ms": 10800000,
+     "watched_ms": 10860000,
+     "state": "missed",
+     "share_percent": 30,
+     "worked": "3 h"
+    },
+    {
+     "day_start_wall_ms": 1796083200000,
+     "worked_ms": 0,
+     "watched_ms": 0,
+     "state": "missed",
+     "share_percent": 0,
+     "worked": "0s"
+    },
+    {
+     "day_start_wall_ms": 1796169600000,
+     "worked_ms": 32400000,
+     "watched_ms": 32460000,
+     "state": "partial",
+     "share_percent": 90,
+     "worked": "9 h"
+    }
+   ],
+   "days": 7,
+   "total_ms": 136440000,
+   "watched_ms": 136800000,
+   "average_ms": 19491428,
+   "weekly_average_ms": 136440000,
+   "week_ms": 136440000,
+   "previous_week_ms": 0,
+   "week_change_ms": 0,
+   "days_met": 1,
+   "best_ms": 36000000,
+   "streak": 0,
+   "best_streak": 1,
+   "describe_total": "37 h 54 min over 7 days",
+   "describe_average": "5 h 24 min a day \u00b7 37 h 54 min a week",
+   "describe_goal": "Goal met 1 of 7 day",
+   "describe_streak": "No streak \u00b7 best 1",
+   "describe_week": "37 h 54 min this week"
+  },
+  {
+   "name": "a fortnight, better second week",
+   "day_starts": [
+    1795046400000,
+    1795132800000,
+    1795219200000,
+    1795305600000,
+    1795392000000,
+    1795478400000,
+    1795564800000,
+    1795651200000,
+    1795737600000,
+    1795824000000,
+    1795910400000,
+    1795996800000,
+    1796083200000,
+    1796169600000
+   ],
+   "daily_minutes": 360,
+   "records": [
+    {
+     "start_wall_ms": 1795050000000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 3660000
+    },
+    {
+     "start_wall_ms": 1795136400000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 3660000
+    },
+    {
+     "start_wall_ms": 1795222800000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 3660000
+    },
+    {
+     "start_wall_ms": 1795309200000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 3660000
+    },
+    {
+     "start_wall_ms": 1795395600000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 3660000
+    },
+    {
+     "start_wall_ms": 1795482000000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 3660000
+    },
+    {
+     "start_wall_ms": 1795568400000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 3660000
+    },
+    {
+     "start_wall_ms": 1795654800000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 10860000
+    },
+    {
+     "start_wall_ms": 1795741200000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 10860000
+    },
+    {
+     "start_wall_ms": 1795827600000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 10860000
+    },
+    {
+     "start_wall_ms": 1795914000000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 10860000
+    },
+    {
+     "start_wall_ms": 1796000400000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 10860000
+    },
+    {
+     "start_wall_ms": 1796086800000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 10860000
+    },
+    {
+     "start_wall_ms": 1796173200000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 10860000
+    }
+   ],
+   "goal_ms": 21600000,
+   "bars": [
+    {
+     "day_start_wall_ms": 1795046400000,
+     "worked_ms": 3600000,
+     "watched_ms": 3660000,
+     "state": "missed",
+     "share_percent": 17,
+     "worked": "1 h"
+    },
+    {
+     "day_start_wall_ms": 1795132800000,
+     "worked_ms": 3600000,
+     "watched_ms": 3660000,
+     "state": "missed",
+     "share_percent": 17,
+     "worked": "1 h"
+    },
+    {
+     "day_start_wall_ms": 1795219200000,
+     "worked_ms": 3600000,
+     "watched_ms": 3660000,
+     "state": "missed",
+     "share_percent": 17,
+     "worked": "1 h"
+    },
+    {
+     "day_start_wall_ms": 1795305600000,
+     "worked_ms": 3600000,
+     "watched_ms": 3660000,
+     "state": "missed",
+     "share_percent": 17,
+     "worked": "1 h"
+    },
+    {
+     "day_start_wall_ms": 1795392000000,
+     "worked_ms": 3600000,
+     "watched_ms": 3660000,
+     "state": "missed",
+     "share_percent": 17,
+     "worked": "1 h"
+    },
+    {
+     "day_start_wall_ms": 1795478400000,
+     "worked_ms": 3600000,
+     "watched_ms": 3660000,
+     "state": "missed",
+     "share_percent": 17,
+     "worked": "1 h"
+    },
+    {
+     "day_start_wall_ms": 1795564800000,
+     "worked_ms": 3600000,
+     "watched_ms": 3660000,
+     "state": "missed",
+     "share_percent": 17,
+     "worked": "1 h"
+    },
+    {
+     "day_start_wall_ms": 1795651200000,
+     "worked_ms": 10800000,
+     "watched_ms": 10860000,
+     "state": "partial",
+     "share_percent": 50,
+     "worked": "3 h"
+    },
+    {
+     "day_start_wall_ms": 1795737600000,
+     "worked_ms": 10800000,
+     "watched_ms": 10860000,
+     "state": "partial",
+     "share_percent": 50,
+     "worked": "3 h"
+    },
+    {
+     "day_start_wall_ms": 1795824000000,
+     "worked_ms": 10800000,
+     "watched_ms": 10860000,
+     "state": "partial",
+     "share_percent": 50,
+     "worked": "3 h"
+    },
+    {
+     "day_start_wall_ms": 1795910400000,
+     "worked_ms": 10800000,
+     "watched_ms": 10860000,
+     "state": "partial",
+     "share_percent": 50,
+     "worked": "3 h"
+    },
+    {
+     "day_start_wall_ms": 1795996800000,
+     "worked_ms": 10800000,
+     "watched_ms": 10860000,
+     "state": "partial",
+     "share_percent": 50,
+     "worked": "3 h"
+    },
+    {
+     "day_start_wall_ms": 1796083200000,
+     "worked_ms": 10800000,
+     "watched_ms": 10860000,
+     "state": "partial",
+     "share_percent": 50,
+     "worked": "3 h"
+    },
+    {
+     "day_start_wall_ms": 1796169600000,
+     "worked_ms": 10800000,
+     "watched_ms": 10860000,
+     "state": "partial",
+     "share_percent": 50,
+     "worked": "3 h"
+    }
+   ],
+   "days": 14,
+   "total_ms": 100800000,
+   "watched_ms": 101640000,
+   "average_ms": 7200000,
+   "weekly_average_ms": 50400000,
+   "week_ms": 75600000,
+   "previous_week_ms": 25200000,
+   "week_change_ms": 50400000,
+   "days_met": 0,
+   "best_ms": 10800000,
+   "streak": 0,
+   "best_streak": 0,
+   "describe_total": "28 h over 14 days",
+   "describe_average": "2 h a day \u00b7 14 h a week",
+   "describe_goal": "Goal met 0 of 14 days",
+   "describe_streak": "No streak yet",
+   "describe_week": "21 h this week \u00b7 up 14 h"
+  },
+  {
+   "name": "a fortnight, worse second week",
+   "day_starts": [
+    1795046400000,
+    1795132800000,
+    1795219200000,
+    1795305600000,
+    1795392000000,
+    1795478400000,
+    1795564800000,
+    1795651200000,
+    1795737600000,
+    1795824000000,
+    1795910400000,
+    1795996800000,
+    1796083200000,
+    1796169600000
+   ],
+   "daily_minutes": 360,
+   "records": [
+    {
+     "start_wall_ms": 1795050000000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 10860000
+    },
+    {
+     "start_wall_ms": 1795136400000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 10860000
+    },
+    {
+     "start_wall_ms": 1795222800000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 10860000
+    },
+    {
+     "start_wall_ms": 1795309200000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 10860000
+    },
+    {
+     "start_wall_ms": 1795395600000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 10860000
+    },
+    {
+     "start_wall_ms": 1795482000000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 10860000
+    },
+    {
+     "start_wall_ms": 1795568400000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 10860000
+    },
+    {
+     "start_wall_ms": 1795654800000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 3660000
+    },
+    {
+     "start_wall_ms": 1795741200000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 3660000
+    },
+    {
+     "start_wall_ms": 1795827600000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 3660000
+    },
+    {
+     "start_wall_ms": 1795914000000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 3660000
+    },
+    {
+     "start_wall_ms": 1796000400000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 3660000
+    },
+    {
+     "start_wall_ms": 1796086800000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 3660000
+    },
+    {
+     "start_wall_ms": 1796173200000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 3660000
+    }
+   ],
+   "goal_ms": 21600000,
+   "bars": [
+    {
+     "day_start_wall_ms": 1795046400000,
+     "worked_ms": 10800000,
+     "watched_ms": 10860000,
+     "state": "partial",
+     "share_percent": 50,
+     "worked": "3 h"
+    },
+    {
+     "day_start_wall_ms": 1795132800000,
+     "worked_ms": 10800000,
+     "watched_ms": 10860000,
+     "state": "partial",
+     "share_percent": 50,
+     "worked": "3 h"
+    },
+    {
+     "day_start_wall_ms": 1795219200000,
+     "worked_ms": 10800000,
+     "watched_ms": 10860000,
+     "state": "partial",
+     "share_percent": 50,
+     "worked": "3 h"
+    },
+    {
+     "day_start_wall_ms": 1795305600000,
+     "worked_ms": 10800000,
+     "watched_ms": 10860000,
+     "state": "partial",
+     "share_percent": 50,
+     "worked": "3 h"
+    },
+    {
+     "day_start_wall_ms": 1795392000000,
+     "worked_ms": 10800000,
+     "watched_ms": 10860000,
+     "state": "partial",
+     "share_percent": 50,
+     "worked": "3 h"
+    },
+    {
+     "day_start_wall_ms": 1795478400000,
+     "worked_ms": 10800000,
+     "watched_ms": 10860000,
+     "state": "partial",
+     "share_percent": 50,
+     "worked": "3 h"
+    },
+    {
+     "day_start_wall_ms": 1795564800000,
+     "worked_ms": 10800000,
+     "watched_ms": 10860000,
+     "state": "partial",
+     "share_percent": 50,
+     "worked": "3 h"
+    },
+    {
+     "day_start_wall_ms": 1795651200000,
+     "worked_ms": 3600000,
+     "watched_ms": 3660000,
+     "state": "missed",
+     "share_percent": 17,
+     "worked": "1 h"
+    },
+    {
+     "day_start_wall_ms": 1795737600000,
+     "worked_ms": 3600000,
+     "watched_ms": 3660000,
+     "state": "missed",
+     "share_percent": 17,
+     "worked": "1 h"
+    },
+    {
+     "day_start_wall_ms": 1795824000000,
+     "worked_ms": 3600000,
+     "watched_ms": 3660000,
+     "state": "missed",
+     "share_percent": 17,
+     "worked": "1 h"
+    },
+    {
+     "day_start_wall_ms": 1795910400000,
+     "worked_ms": 3600000,
+     "watched_ms": 3660000,
+     "state": "missed",
+     "share_percent": 17,
+     "worked": "1 h"
+    },
+    {
+     "day_start_wall_ms": 1795996800000,
+     "worked_ms": 3600000,
+     "watched_ms": 3660000,
+     "state": "missed",
+     "share_percent": 17,
+     "worked": "1 h"
+    },
+    {
+     "day_start_wall_ms": 1796083200000,
+     "worked_ms": 3600000,
+     "watched_ms": 3660000,
+     "state": "missed",
+     "share_percent": 17,
+     "worked": "1 h"
+    },
+    {
+     "day_start_wall_ms": 1796169600000,
+     "worked_ms": 3600000,
+     "watched_ms": 3660000,
+     "state": "missed",
+     "share_percent": 17,
+     "worked": "1 h"
+    }
+   ],
+   "days": 14,
+   "total_ms": 100800000,
+   "watched_ms": 101640000,
+   "average_ms": 7200000,
+   "weekly_average_ms": 50400000,
+   "week_ms": 25200000,
+   "previous_week_ms": 75600000,
+   "week_change_ms": -50400000,
+   "days_met": 0,
+   "best_ms": 10800000,
+   "streak": 0,
+   "best_streak": 0,
+   "describe_total": "28 h over 14 days",
+   "describe_average": "2 h a day \u00b7 14 h a week",
+   "describe_goal": "Goal met 0 of 14 days",
+   "describe_streak": "No streak yet",
+   "describe_week": "7 h this week \u00b7 down 14 h"
+  },
+  {
+   "name": "a single day over the goal",
+   "day_starts": [
+    1796169600000
+   ],
+   "daily_minutes": 360,
+   "records": [
+    {
+     "start_wall_ms": 1796173200000,
+     "task": "",
+     "worked_ms": 28800000,
+     "watched_ms": 28860000
+    }
+   ],
+   "goal_ms": 21600000,
+   "bars": [
+    {
+     "day_start_wall_ms": 1796169600000,
+     "worked_ms": 28800000,
+     "watched_ms": 28860000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "8 h"
+    }
+   ],
+   "days": 1,
+   "total_ms": 28800000,
+   "watched_ms": 28860000,
+   "average_ms": 28800000,
+   "weekly_average_ms": 201600000,
+   "week_ms": 28800000,
+   "previous_week_ms": 0,
+   "week_change_ms": 0,
+   "days_met": 1,
+   "best_ms": 28800000,
+   "streak": 1,
+   "best_streak": 1,
+   "describe_total": "8 h over 1 days",
+   "describe_average": "8 h a day \u00b7 56 h a week",
+   "describe_goal": "Goal met 1 of 1 day",
+   "describe_streak": "1 day running",
+   "describe_week": "8 h this week"
+  },
+  {
+   "name": "a single unfinished day",
+   "day_starts": [
+    1796169600000
+   ],
+   "daily_minutes": 360,
+   "records": [
+    {
+     "start_wall_ms": 1796173200000,
+     "task": "",
+     "worked_ms": 7200000,
+     "watched_ms": 7260000
+    }
+   ],
+   "goal_ms": 21600000,
+   "bars": [
+    {
+     "day_start_wall_ms": 1796169600000,
+     "worked_ms": 7200000,
+     "watched_ms": 7260000,
+     "state": "missed",
+     "share_percent": 33,
+     "worked": "2 h"
+    }
+   ],
+   "days": 1,
+   "total_ms": 7200000,
+   "watched_ms": 7260000,
+   "average_ms": 7200000,
+   "weekly_average_ms": 50400000,
+   "week_ms": 7200000,
+   "previous_week_ms": 0,
+   "week_change_ms": 0,
+   "days_met": 0,
+   "best_ms": 7200000,
+   "streak": 0,
+   "best_streak": 0,
+   "describe_total": "2 h over 1 days",
+   "describe_average": "2 h a day \u00b7 14 h a week",
+   "describe_goal": "Goal met 0 of 1 days",
+   "describe_streak": "No streak yet",
+   "describe_week": "2 h this week"
+  },
+  {
+   "name": "thirty days",
+   "day_starts": [
+    1793664000000,
+    1793750400000,
+    1793836800000,
+    1793923200000,
+    1794009600000,
+    1794096000000,
+    1794182400000,
+    1794268800000,
+    1794355200000,
+    1794441600000,
+    1794528000000,
+    1794614400000,
+    1794700800000,
+    1794787200000,
+    1794873600000,
+    1794960000000,
+    1795046400000,
+    1795132800000,
+    1795219200000,
+    1795305600000,
+    1795392000000,
+    1795478400000,
+    1795564800000,
+    1795651200000,
+    1795737600000,
+    1795824000000,
+    1795910400000,
+    1795996800000,
+    1796083200000,
+    1796169600000
+   ],
+   "daily_minutes": 360,
+   "records": [
+    {
+     "start_wall_ms": 1793667600000,
+     "task": "",
+     "worked_ms": 7200000,
+     "watched_ms": 7260000
+    },
+    {
+     "start_wall_ms": 1793754000000,
+     "task": "",
+     "worked_ms": 7200000,
+     "watched_ms": 7260000
+    },
+    {
+     "start_wall_ms": 1793840400000,
+     "task": "",
+     "worked_ms": 7200000,
+     "watched_ms": 7260000
+    },
+    {
+     "start_wall_ms": 1793926800000,
+     "task": "",
+     "worked_ms": 7200000,
+     "watched_ms": 7260000
+    },
+    {
+     "start_wall_ms": 1794013200000,
+     "task": "",
+     "worked_ms": 7200000,
+     "watched_ms": 7260000
+    },
+    {
+     "start_wall_ms": 1794099600000,
+     "task": "",
+     "worked_ms": 7200000,
+     "watched_ms": 7260000
+    },
+    {
+     "start_wall_ms": 1794186000000,
+     "task": "",
+     "worked_ms": 7200000,
+     "watched_ms": 7260000
+    },
+    {
+     "start_wall_ms": 1794272400000,
+     "task": "",
+     "worked_ms": 7200000,
+     "watched_ms": 7260000
+    },
+    {
+     "start_wall_ms": 1794358800000,
+     "task": "",
+     "worked_ms": 7200000,
+     "watched_ms": 7260000
+    },
+    {
+     "start_wall_ms": 1794445200000,
+     "task": "",
+     "worked_ms": 7200000,
+     "watched_ms": 7260000
+    },
+    {
+     "start_wall_ms": 1794531600000,
+     "task": "",
+     "worked_ms": 7200000,
+     "watched_ms": 7260000
+    },
+    {
+     "start_wall_ms": 1794618000000,
+     "task": "",
+     "worked_ms": 7200000,
+     "watched_ms": 7260000
+    },
+    {
+     "start_wall_ms": 1794704400000,
+     "task": "",
+     "worked_ms": 7200000,
+     "watched_ms": 7260000
+    },
+    {
+     "start_wall_ms": 1794790800000,
+     "task": "",
+     "worked_ms": 7200000,
+     "watched_ms": 7260000
+    },
+    {
+     "start_wall_ms": 1794877200000,
+     "task": "",
+     "worked_ms": 7200000,
+     "watched_ms": 7260000
+    },
+    {
+     "start_wall_ms": 1794963600000,
+     "task": "",
+     "worked_ms": 7200000,
+     "watched_ms": 7260000
+    },
+    {
+     "start_wall_ms": 1795050000000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 3660000
+    },
+    {
+     "start_wall_ms": 1795136400000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 3660000
+    },
+    {
+     "start_wall_ms": 1795222800000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 3660000
+    },
+    {
+     "start_wall_ms": 1795309200000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 3660000
+    },
+    {
+     "start_wall_ms": 1795395600000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 3660000
+    },
+    {
+     "start_wall_ms": 1795482000000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 3660000
+    },
+    {
+     "start_wall_ms": 1795568400000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 3660000
+    },
+    {
+     "start_wall_ms": 1795654800000,
+     "task": "",
+     "worked_ms": 14400000,
+     "watched_ms": 14460000
+    },
+    {
+     "start_wall_ms": 1795741200000,
+     "task": "",
+     "worked_ms": 14400000,
+     "watched_ms": 14460000
+    },
+    {
+     "start_wall_ms": 1795827600000,
+     "task": "",
+     "worked_ms": 14400000,
+     "watched_ms": 14460000
+    },
+    {
+     "start_wall_ms": 1795914000000,
+     "task": "",
+     "worked_ms": 14400000,
+     "watched_ms": 14460000
+    },
+    {
+     "start_wall_ms": 1796000400000,
+     "task": "",
+     "worked_ms": 14400000,
+     "watched_ms": 14460000
+    },
+    {
+     "start_wall_ms": 1796086800000,
+     "task": "",
+     "worked_ms": 14400000,
+     "watched_ms": 14460000
+    },
+    {
+     "start_wall_ms": 1796173200000,
+     "task": "",
+     "worked_ms": 14400000,
+     "watched_ms": 14460000
+    }
+   ],
+   "goal_ms": 21600000,
+   "bars": [
+    {
+     "day_start_wall_ms": 1793664000000,
+     "worked_ms": 7200000,
+     "watched_ms": 7260000,
+     "state": "missed",
+     "share_percent": 33,
+     "worked": "2 h"
+    },
+    {
+     "day_start_wall_ms": 1793750400000,
+     "worked_ms": 7200000,
+     "watched_ms": 7260000,
+     "state": "missed",
+     "share_percent": 33,
+     "worked": "2 h"
+    },
+    {
+     "day_start_wall_ms": 1793836800000,
+     "worked_ms": 7200000,
+     "watched_ms": 7260000,
+     "state": "missed",
+     "share_percent": 33,
+     "worked": "2 h"
+    },
+    {
+     "day_start_wall_ms": 1793923200000,
+     "worked_ms": 7200000,
+     "watched_ms": 7260000,
+     "state": "missed",
+     "share_percent": 33,
+     "worked": "2 h"
+    },
+    {
+     "day_start_wall_ms": 1794009600000,
+     "worked_ms": 7200000,
+     "watched_ms": 7260000,
+     "state": "missed",
+     "share_percent": 33,
+     "worked": "2 h"
+    },
+    {
+     "day_start_wall_ms": 1794096000000,
+     "worked_ms": 7200000,
+     "watched_ms": 7260000,
+     "state": "missed",
+     "share_percent": 33,
+     "worked": "2 h"
+    },
+    {
+     "day_start_wall_ms": 1794182400000,
+     "worked_ms": 7200000,
+     "watched_ms": 7260000,
+     "state": "missed",
+     "share_percent": 33,
+     "worked": "2 h"
+    },
+    {
+     "day_start_wall_ms": 1794268800000,
+     "worked_ms": 7200000,
+     "watched_ms": 7260000,
+     "state": "missed",
+     "share_percent": 33,
+     "worked": "2 h"
+    },
+    {
+     "day_start_wall_ms": 1794355200000,
+     "worked_ms": 7200000,
+     "watched_ms": 7260000,
+     "state": "missed",
+     "share_percent": 33,
+     "worked": "2 h"
+    },
+    {
+     "day_start_wall_ms": 1794441600000,
+     "worked_ms": 7200000,
+     "watched_ms": 7260000,
+     "state": "missed",
+     "share_percent": 33,
+     "worked": "2 h"
+    },
+    {
+     "day_start_wall_ms": 1794528000000,
+     "worked_ms": 7200000,
+     "watched_ms": 7260000,
+     "state": "missed",
+     "share_percent": 33,
+     "worked": "2 h"
+    },
+    {
+     "day_start_wall_ms": 1794614400000,
+     "worked_ms": 7200000,
+     "watched_ms": 7260000,
+     "state": "missed",
+     "share_percent": 33,
+     "worked": "2 h"
+    },
+    {
+     "day_start_wall_ms": 1794700800000,
+     "worked_ms": 7200000,
+     "watched_ms": 7260000,
+     "state": "missed",
+     "share_percent": 33,
+     "worked": "2 h"
+    },
+    {
+     "day_start_wall_ms": 1794787200000,
+     "worked_ms": 7200000,
+     "watched_ms": 7260000,
+     "state": "missed",
+     "share_percent": 33,
+     "worked": "2 h"
+    },
+    {
+     "day_start_wall_ms": 1794873600000,
+     "worked_ms": 7200000,
+     "watched_ms": 7260000,
+     "state": "missed",
+     "share_percent": 33,
+     "worked": "2 h"
+    },
+    {
+     "day_start_wall_ms": 1794960000000,
+     "worked_ms": 7200000,
+     "watched_ms": 7260000,
+     "state": "missed",
+     "share_percent": 33,
+     "worked": "2 h"
+    },
+    {
+     "day_start_wall_ms": 1795046400000,
+     "worked_ms": 3600000,
+     "watched_ms": 3660000,
+     "state": "missed",
+     "share_percent": 17,
+     "worked": "1 h"
+    },
+    {
+     "day_start_wall_ms": 1795132800000,
+     "worked_ms": 3600000,
+     "watched_ms": 3660000,
+     "state": "missed",
+     "share_percent": 17,
+     "worked": "1 h"
+    },
+    {
+     "day_start_wall_ms": 1795219200000,
+     "worked_ms": 3600000,
+     "watched_ms": 3660000,
+     "state": "missed",
+     "share_percent": 17,
+     "worked": "1 h"
+    },
+    {
+     "day_start_wall_ms": 1795305600000,
+     "worked_ms": 3600000,
+     "watched_ms": 3660000,
+     "state": "missed",
+     "share_percent": 17,
+     "worked": "1 h"
+    },
+    {
+     "day_start_wall_ms": 1795392000000,
+     "worked_ms": 3600000,
+     "watched_ms": 3660000,
+     "state": "missed",
+     "share_percent": 17,
+     "worked": "1 h"
+    },
+    {
+     "day_start_wall_ms": 1795478400000,
+     "worked_ms": 3600000,
+     "watched_ms": 3660000,
+     "state": "missed",
+     "share_percent": 17,
+     "worked": "1 h"
+    },
+    {
+     "day_start_wall_ms": 1795564800000,
+     "worked_ms": 3600000,
+     "watched_ms": 3660000,
+     "state": "missed",
+     "share_percent": 17,
+     "worked": "1 h"
+    },
+    {
+     "day_start_wall_ms": 1795651200000,
+     "worked_ms": 14400000,
+     "watched_ms": 14460000,
+     "state": "partial",
+     "share_percent": 67,
+     "worked": "4 h"
+    },
+    {
+     "day_start_wall_ms": 1795737600000,
+     "worked_ms": 14400000,
+     "watched_ms": 14460000,
+     "state": "partial",
+     "share_percent": 67,
+     "worked": "4 h"
+    },
+    {
+     "day_start_wall_ms": 1795824000000,
+     "worked_ms": 14400000,
+     "watched_ms": 14460000,
+     "state": "partial",
+     "share_percent": 67,
+     "worked": "4 h"
+    },
+    {
+     "day_start_wall_ms": 1795910400000,
+     "worked_ms": 14400000,
+     "watched_ms": 14460000,
+     "state": "partial",
+     "share_percent": 67,
+     "worked": "4 h"
+    },
+    {
+     "day_start_wall_ms": 1795996800000,
+     "worked_ms": 14400000,
+     "watched_ms": 14460000,
+     "state": "partial",
+     "share_percent": 67,
+     "worked": "4 h"
+    },
+    {
+     "day_start_wall_ms": 1796083200000,
+     "worked_ms": 14400000,
+     "watched_ms": 14460000,
+     "state": "partial",
+     "share_percent": 67,
+     "worked": "4 h"
+    },
+    {
+     "day_start_wall_ms": 1796169600000,
+     "worked_ms": 14400000,
+     "watched_ms": 14460000,
+     "state": "partial",
+     "share_percent": 67,
+     "worked": "4 h"
+    }
+   ],
+   "days": 30,
+   "total_ms": 241200000,
+   "watched_ms": 243000000,
+   "average_ms": 8040000,
+   "weekly_average_ms": 56280000,
+   "week_ms": 100800000,
+   "previous_week_ms": 25200000,
+   "week_change_ms": 75600000,
+   "days_met": 0,
+   "best_ms": 14400000,
+   "streak": 0,
+   "best_streak": 0,
+   "describe_total": "67 h over 30 days",
+   "describe_average": "2 h 14 min a day \u00b7 15 h 38 min a week",
+   "describe_goal": "Goal met 0 of 30 days",
+   "describe_streak": "No streak yet",
+   "describe_week": "28 h this week \u00b7 up 21 h"
+  },
+  {
+   "name": "exactly the goal",
+   "day_starts": [
+    1796169600000
+   ],
+   "daily_minutes": 360,
+   "records": [
+    {
+     "start_wall_ms": 1796173200000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 21660000
+    }
+   ],
+   "goal_ms": 21600000,
+   "bars": [
+    {
+     "day_start_wall_ms": 1796169600000,
+     "worked_ms": 21600000,
+     "watched_ms": 21660000,
+     "state": "met",
+     "share_percent": 100,
+     "worked": "6 h"
+    }
+   ],
+   "days": 1,
+   "total_ms": 21600000,
+   "watched_ms": 21660000,
+   "average_ms": 21600000,
+   "weekly_average_ms": 151200000,
+   "week_ms": 21600000,
+   "previous_week_ms": 0,
+   "week_change_ms": 0,
+   "days_met": 1,
+   "best_ms": 21600000,
+   "streak": 1,
+   "best_streak": 1,
+   "describe_total": "6 h over 1 days",
+   "describe_average": "6 h a day \u00b7 42 h a week",
+   "describe_goal": "Goal met 1 of 1 day",
+   "describe_streak": "1 day running",
+   "describe_week": "6 h this week"
+  },
+  {
+   "name": "one millisecond under the goal",
+   "day_starts": [
+    1796169600000
+   ],
+   "daily_minutes": 360,
+   "records": [
+    {
+     "start_wall_ms": 1796173200000,
+     "task": "",
+     "worked_ms": 21599999,
+     "watched_ms": 21659999
+    }
+   ],
+   "goal_ms": 21600000,
+   "bars": [
+    {
+     "day_start_wall_ms": 1796169600000,
+     "worked_ms": 21599999,
+     "watched_ms": 21659999,
+     "state": "partial",
+     "share_percent": 100,
+     "worked": "5 h 59 min"
+    }
+   ],
+   "days": 1,
+   "total_ms": 21599999,
+   "watched_ms": 21659999,
+   "average_ms": 21599999,
+   "weekly_average_ms": 151199993,
+   "week_ms": 21599999,
+   "previous_week_ms": 0,
+   "week_change_ms": 0,
+   "days_met": 0,
+   "best_ms": 21599999,
+   "streak": 0,
+   "best_streak": 0,
+   "describe_total": "5 h 59 min over 1 days",
+   "describe_average": "5 h 59 min a day \u00b7 41 h 59 min a week",
+   "describe_goal": "Goal met 0 of 1 days",
+   "describe_streak": "No streak yet",
+   "describe_week": "5 h 59 min this week"
+  },
+  {
+   "name": "exactly half the goal",
+   "day_starts": [
+    1796169600000
+   ],
+   "daily_minutes": 360,
+   "records": [
+    {
+     "start_wall_ms": 1796173200000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 10860000
+    }
+   ],
+   "goal_ms": 21600000,
+   "bars": [
+    {
+     "day_start_wall_ms": 1796169600000,
+     "worked_ms": 10800000,
+     "watched_ms": 10860000,
+     "state": "partial",
+     "share_percent": 50,
+     "worked": "3 h"
+    }
+   ],
+   "days": 1,
+   "total_ms": 10800000,
+   "watched_ms": 10860000,
+   "average_ms": 10800000,
+   "weekly_average_ms": 75600000,
+   "week_ms": 10800000,
+   "previous_week_ms": 0,
+   "week_change_ms": 0,
+   "days_met": 0,
+   "best_ms": 10800000,
+   "streak": 0,
+   "best_streak": 0,
+   "describe_total": "3 h over 1 days",
+   "describe_average": "3 h a day \u00b7 21 h a week",
+   "describe_goal": "Goal met 0 of 1 days",
+   "describe_streak": "No streak yet",
+   "describe_week": "3 h this week"
+  },
+  {
+   "name": "one millisecond under half",
+   "day_starts": [
+    1796169600000
+   ],
+   "daily_minutes": 360,
+   "records": [
+    {
+     "start_wall_ms": 1796173200000,
+     "task": "",
+     "worked_ms": 10799999,
+     "watched_ms": 10859999
+    }
+   ],
+   "goal_ms": 21600000,
+   "bars": [
+    {
+     "day_start_wall_ms": 1796169600000,
+     "worked_ms": 10799999,
+     "watched_ms": 10859999,
+     "state": "missed",
+     "share_percent": 50,
+     "worked": "2 h 59 min"
+    }
+   ],
+   "days": 1,
+   "total_ms": 10799999,
+   "watched_ms": 10859999,
+   "average_ms": 10799999,
+   "weekly_average_ms": 75599993,
+   "week_ms": 10799999,
+   "previous_week_ms": 0,
+   "week_change_ms": 0,
+   "days_met": 0,
+   "best_ms": 10799999,
+   "streak": 0,
+   "best_streak": 0,
+   "describe_total": "2 h 59 min over 1 days",
+   "describe_average": "2 h 59 min a day \u00b7 20 h 59 min a week",
+   "describe_goal": "Goal met 0 of 1 days",
+   "describe_streak": "No streak yet",
+   "describe_week": "2 h 59 min this week"
+  },
+  {
+   "name": "a single millisecond",
+   "day_starts": [
+    1796169600000
+   ],
+   "daily_minutes": 360,
+   "records": [
+    {
+     "start_wall_ms": 1796173200000,
+     "task": "",
+     "worked_ms": 1,
+     "watched_ms": 60001
+    }
+   ],
+   "goal_ms": 21600000,
+   "bars": [
+    {
+     "day_start_wall_ms": 1796169600000,
+     "worked_ms": 1,
+     "watched_ms": 60001,
+     "state": "missed",
+     "share_percent": 0,
+     "worked": "0s"
+    }
+   ],
+   "days": 1,
+   "total_ms": 1,
+   "watched_ms": 60001,
+   "average_ms": 1,
+   "weekly_average_ms": 7,
+   "week_ms": 1,
+   "previous_week_ms": 0,
+   "week_change_ms": 0,
+   "days_met": 0,
+   "best_ms": 1,
+   "streak": 0,
+   "best_streak": 0,
+   "describe_total": "0s over 1 days",
+   "describe_average": "0s a day \u00b7 0s a week",
+   "describe_goal": "Goal met 0 of 1 days",
+   "describe_streak": "No streak yet",
+   "describe_week": "0s this week"
+  }
+ ]
+}
