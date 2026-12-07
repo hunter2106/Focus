@@ -390,3 +390,220 @@ def history_for(
         bars=bars_for(records, day_starts, goal_ms),
         goal_ms=goal_ms,
     )
+
+
+@dataclass(frozen=True)
+class DayTotal:
+    """
+    One day's figures as one device tells another.
+
+    The chart is drawn from records, but records are sessions and there can be
+    two hundred of them. A day total is the same information at the resolution
+    the chart actually uses, which is thirty rows rather than two hundred, and
+    it carries no task breakdown because the chart does not draw one.
+
+    The goal is deliberately not here. It travels once, in the day's settings,
+    so there is one number to be wrong about rather than one per bar.
+    """
+
+    day_start_wall_ms: int
+    worked_ms: int = 0
+    watched_ms: int = 0
+
+    def to_dict(self) -> dict:
+        return {
+            "day_start_wall_ms": int(self.day_start_wall_ms),
+            "worked_ms": int(self.worked_ms),
+            "watched_ms": int(self.watched_ms),
+        }
+
+    @staticmethod
+    def from_dict(raw: object) -> "DayTotal | None":
+        """Never raises. Anything unreadable is not a day."""
+        if not isinstance(raw, dict):
+            return None
+        try:
+            day_start = int(raw["day_start_wall_ms"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        try:
+            worked = max(0, int(raw.get("worked_ms", 0)))
+            watched = max(0, int(raw.get("watched_ms", 0)))
+        except (TypeError, ValueError):
+            return None
+        return DayTotal(day_start_wall_ms=day_start, worked_ms=worked, watched_ms=watched)
+
+
+def totals_for(records: Iterable[Record], day_starts: Sequence[int]) -> tuple[DayTotal, ...]:
+    """
+    The window as day totals, ready to send.
+
+    Built from bars_for rather than from its own loop over the records, so
+    there is one piece of bucketing arithmetic in this file and not two that
+    could drift. The goal is passed as zero because a total has no state and
+    nothing here reads one.
+    """
+    return tuple(
+        DayTotal(
+            day_start_wall_ms=bar.day_start_wall_ms,
+            worked_ms=bar.worked_ms,
+            watched_ms=bar.watched_ms,
+        )
+        for bar in bars_for(records, day_starts, 0)
+    )
+
+
+def encode_totals(totals: Iterable[DayTotal]) -> list[dict]:
+    return [total.to_dict() for total in totals]
+
+
+def parse_totals(raw: object) -> tuple[DayTotal, ...]:
+    """
+    Day totals off the wire, oldest first, or nothing.
+
+    Unreadable rows are dropped rather than failing the whole list, for the
+    same reason the tab list drops a bad tab: a chart missing a day is worth
+    more than no chart, and an older or newer build sending a row this one
+    cannot read should cost that row and nothing else.
+
+    Sorted here rather than trusted, because every figure downstream assumes
+    oldest first and nothing on the wire enforces it.
+    """
+    if not isinstance(raw, list):
+        return ()
+    found = []
+    for row in raw[:MONTH_DAYS * 2]:
+        total = DayTotal.from_dict(row)
+        if total is not None:
+            found.append(total)
+    return tuple(sorted(found, key=lambda total: total.day_start_wall_ms))
+
+
+def bars_from_totals(
+    totals: Iterable[DayTotal],
+    day_starts: Sequence[int],
+    goal_ms: int,
+) -> tuple[DayBar, ...]:
+    """
+    The same bars, from day totals instead of records.
+
+    A receiver has totals and a sender has records, and both have to draw the
+    identical chart. That invariant is tested rather than assumed: see
+    test_history.py, which asserts the two routes agree for every case in the
+    fixture's own scenarios.
+
+    A total for a day outside the window is ignored, exactly as a record for
+    such a day is.
+    """
+    if not day_starts:
+        return ()
+    starts = [int(value) for value in day_starts]
+    by_day = {start: (0, 0) for start in starts}
+    for total in totals:
+        key = int(total.day_start_wall_ms)
+        if key not in by_day:
+            continue
+        worked, watched = by_day[key]
+        by_day[key] = (
+            worked + max(0, int(total.worked_ms)),
+            watched + max(0, int(total.watched_ms)),
+        )
+    return tuple(
+        DayBar(
+            day_start_wall_ms=start,
+            worked_ms=by_day[start][0],
+            watched_ms=by_day[start][1],
+            goal_ms=goal_ms,
+        )
+        for start in starts
+    )
+
+
+def history_from_totals(
+    totals: Iterable[DayTotal],
+    day_starts: Sequence[int],
+    daily_minutes: int,
+) -> History:
+    """The chart a receiver draws, from what the sender said."""
+    goal_ms = clamp_daily_minutes(daily_minutes) * MINUTE_MS
+    return History(bars=bars_from_totals(totals, day_starts, goal_ms), goal_ms=goal_ms)
+
+
+#: How long a sent chart stays worth drawing, in milliseconds.
+#:
+#: Much longer than a progress report's two minutes, and deliberately. That
+#: one is a figure for today which is wrong the moment it is stale; this is a
+#: chart of whole days, which does not go wrong in ten minutes. The only thing
+#: on the other side of the test is the phone's own records, which cover less,
+#: so preferring a slightly old laptop answer is preferring the better one.
+HISTORY_STALE_MS = 600_000
+
+
+@dataclass(frozen=True)
+class HistoryReport:
+    """
+    The chart as one device tells another: the days, and the goal to judge
+    them against.
+
+    The goal travels with the days rather than being looked up separately, so
+    the details screen is one request and cannot draw bars against a goal
+    from a different moment than the bars themselves.
+    """
+
+    days: tuple[DayTotal, ...] = ()
+    daily_minutes: int = 0
+    reported_wall_ms: int = 0
+
+    def fresh(self, now_wall_ms: int, stale_ms: int = HISTORY_STALE_MS) -> bool:
+        """
+        Whether this is still worth drawing.
+
+        Stale and from-the-future both read as not fresh, as everywhere else
+        in this project: a report from ahead of the clock is a machine whose
+        time moved, not a very recent one.
+        """
+        age = now_wall_ms - self.reported_wall_ms
+        return 0 <= age <= stale_ms
+
+    def to_dict(self) -> dict:
+        return {
+            "days": encode_totals(self.days),
+            "daily_minutes": int(self.daily_minutes),
+            "reported_wall_ms": int(self.reported_wall_ms),
+        }
+
+    @staticmethod
+    def from_dict(raw: object, now_wall_ms: int) -> "HistoryReport | None":
+        """
+        Never raises. Anything without a readable day is no report at all.
+
+        now_wall_ms stands in for a missing or unusable timestamp, the same
+        way parse_report treats one, so a sender that forgot to stamp its
+        message is treated as having just spoken rather than as having spoken
+        in 1970 and being instantly stale.
+        """
+        if not isinstance(raw, dict):
+            return None
+        days = parse_totals(raw.get("days"))
+        if not days:
+            return None
+        try:
+            minutes = int(raw.get("daily_minutes", 0))
+        except (TypeError, ValueError):
+            minutes = 0
+        stamp = raw.get("reported_wall_ms")
+        try:
+            reported = int(stamp)
+        except (TypeError, ValueError):
+            reported = int(now_wall_ms)
+        if reported <= 0:
+            reported = int(now_wall_ms)
+        return HistoryReport(
+            days=days,
+            daily_minutes=clamp_daily_minutes(minutes),
+            reported_wall_ms=reported,
+        )
+
+    def chart(self, day_starts: Sequence[int]) -> History:
+        """The chart this report draws, over the days the receiver asks for."""
+        return history_from_totals(self.days, day_starts, self.daily_minutes)

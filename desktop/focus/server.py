@@ -106,6 +106,7 @@ class SessionServer:
         self._report = None
         self._tabs = None
         self._focused = None
+        self._history = None
         self._access = AccessLog()
 
     def note_access(self, method: str, path: str, status: int, client: str) -> None:
@@ -137,6 +138,7 @@ class SessionServer:
             report = self._report
             tabs = self._tabs
             focused = self._focused
+            history = self._history
         outcome = handle(
             request=request,
             state=self.session_store.load(),
@@ -146,6 +148,7 @@ class SessionServer:
             report=report,
             tabs=tabs,
             focused=focused,
+            history=history,
         )
         if outcome.focused is not None:
             with self._lock:
@@ -164,6 +167,12 @@ class SessionServer:
             # root owned one would be the stale one every time.
             with self._lock:
                 self._report = outcome.report
+        if outcome.history is not None:
+            # In memory, like the figures above, and for the same reason: the
+            # days are a cache of a file in the user's home, and a root owned
+            # second copy would be the stale answer every time.
+            with self._lock:
+                self._history = outcome.history
         if outcome.stop:
             # Clearing the file is the whole of stopping. The daemon releases
             # whatever it was holding on its next tick, which is the same

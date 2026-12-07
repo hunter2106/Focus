@@ -566,3 +566,182 @@ class ReadingFromThisMachine(unittest.TestCase):
     def test_loopback_cannot_reach_an_unknown_path_without_the_token(self):
         request = Request("GET", "/secrets", token=None, client="127.0.0.1")
         self.assertEqual(handle(request, None, NOW, BOOT, TOKEN).status, 401)
+
+
+class ReportingAndServingTheChart(unittest.TestCase):
+    """
+    Tests for /history.
+
+    The chart is published by the floating timer and read by the phone, which
+    is the opposite of every other endpoint here: writing is loopback only and
+    reading needs the token. The cases worth having are the ones where those
+    two rules could be mixed up.
+    """
+
+    DAY_MS = 86_400_000
+    HOUR_MS = 3_600_000
+
+    def days(self, count=7):
+        newest = NOW - NOW % self.DAY_MS
+        return [newest - (count - 1 - i) * self.DAY_MS for i in range(count)]
+
+    def body(self, worked_hours=(6, 0, 3), daily_minutes=360, stamp=NOW):
+        starts = self.days(len(worked_hours))
+        return json.dumps(
+            {
+                "days": [
+                    {
+                        "day_start_wall_ms": start,
+                        "worked_ms": int(h * self.HOUR_MS),
+                        "watched_ms": int(h * self.HOUR_MS) + 60_000,
+                    }
+                    for start, h in zip(starts, worked_hours)
+                ],
+                "daily_minutes": daily_minutes,
+                "reported_wall_ms": stamp,
+            }
+        ).encode()
+
+    def published(self, **kwargs):
+        """The report the daemon would be holding after one publish."""
+        outcome = handle(
+            Request("POST", "/history", TOKEN, self.body(**kwargs), client=HERE),
+            None,
+            NOW,
+            BOOT,
+            TOKEN,
+        )
+        self.assertEqual(200, outcome.status)
+        self.assertIsNotNone(outcome.history)
+        return outcome.history
+
+    # -- publishing ------------------------------------------------------
+
+    def test_this_machine_may_publish_a_chart(self):
+        outcome = handle(
+            Request("POST", "/history", TOKEN, self.body(), client=HERE),
+            None, NOW, BOOT, TOKEN,
+        )
+        self.assertEqual(200, outcome.status)
+        self.assertEqual(3, outcome.payload["days"])
+        self.assertEqual(3, len(outcome.history.days))
+
+    def test_a_paired_phone_may_not(self):
+        # There is no reason for a phone to tell this daemon how long its
+        # owner worked last Tuesday, so it is refused rather than merely
+        # unauthenticated.
+        outcome = handle(
+            Request("POST", "/history", TOKEN, self.body(), client="192.168.1.26"),
+            None, NOW, BOOT, TOKEN,
+        )
+        self.assertEqual(403, outcome.status)
+        self.assertIsNone(outcome.history)
+
+    def test_publishing_without_the_token_still_works_from_here(self):
+        # Loopback is exempt whatever the method, because the route refuses
+        # anything that is not loopback anyway.
+        outcome = handle(
+            Request("POST", "/history", None, self.body(), client=HERE),
+            None, NOW, BOOT, TOKEN,
+        )
+        self.assertEqual(200, outcome.status)
+
+    def test_an_unreadable_body_is_refused_rather_than_stored(self):
+        for body in (b"", b"{", b"null", b"[]", b'{"days": []}', b'{"days": "lots"}'):
+            outcome = handle(
+                Request("POST", "/history", TOKEN, body, client=HERE),
+                None, NOW, BOOT, TOKEN,
+            )
+            self.assertEqual(400, outcome.status, body)
+            self.assertIsNone(outcome.history)
+
+    def test_one_unreadable_day_costs_that_day_and_not_the_chart(self):
+        raw = json.loads(self.body(worked_hours=(6, 3, 1)))
+        raw["days"][1] = {"worked_ms": 500}
+        outcome = handle(
+            Request("POST", "/history", TOKEN, json.dumps(raw).encode(), client=HERE),
+            None, NOW, BOOT, TOKEN,
+        )
+        self.assertEqual(200, outcome.status)
+        self.assertEqual(2, len(outcome.history.days))
+
+    def test_a_wrong_verb_says_so_and_names_both(self):
+        outcome = handle(
+            Request("DELETE", "/history", TOKEN, b"", client=HERE),
+            None, NOW, BOOT, TOKEN,
+        )
+        self.assertEqual(405, outcome.status)
+        self.assertEqual(["GET", "POST"], outcome.payload["allowed"])
+
+    # -- reading ---------------------------------------------------------
+
+    def test_the_phone_may_read_it_with_the_token(self):
+        held = self.published()
+        outcome = handle(
+            Request("GET", "/history", TOKEN, b"", client="192.168.1.26"),
+            None, NOW, BOOT, TOKEN, history=held,
+        )
+        self.assertEqual(200, outcome.status)
+        self.assertEqual(360, outcome.payload["daily_minutes"])
+        self.assertEqual(3, len(outcome.payload["days"]))
+
+    def test_and_not_without_one(self):
+        held = self.published()
+        outcome = handle(
+            Request("GET", "/history", "wrong-token", b"", client="192.168.1.26"),
+            None, NOW, BOOT, TOKEN, history=held,
+        )
+        self.assertEqual(401, outcome.status)
+
+    def test_nothing_reported_is_a_miss_and_not_an_empty_chart(self):
+        # "Nothing has been reported" and "you have never worked" are
+        # different answers, and the phone has its own records to fall back
+        # on for the first.
+        outcome = handle(
+            Request("GET", "/history", TOKEN, b"", client="192.168.1.26"),
+            None, NOW, BOOT, TOKEN, history=None,
+        )
+        self.assertEqual(404, outcome.status)
+
+    def test_a_chart_from_a_laptop_shut_hours_ago_is_a_miss_too(self):
+        held = self.published(stamp=NOW - 7_200_000)
+        outcome = handle(
+            Request("GET", "/history", TOKEN, b"", client="192.168.1.26"),
+            None, NOW, BOOT, TOKEN, history=held,
+        )
+        self.assertEqual(404, outcome.status)
+
+    def test_a_chart_minutes_old_is_still_served(self):
+        # Longer than a progress report's two minutes, deliberately: this is
+        # a chart of whole days, which does not go wrong in ten minutes.
+        held = self.published(stamp=NOW - 300_000)
+        outcome = handle(
+            Request("GET", "/history", TOKEN, b"", client="192.168.1.26"),
+            None, NOW, BOOT, TOKEN, history=held,
+        )
+        self.assertEqual(200, outcome.status)
+
+    def test_it_round_trips_through_the_payload(self):
+        held = self.published(worked_hours=(6, 0, 3))
+        outcome = handle(
+            Request("GET", "/history", TOKEN, b"", client="192.168.1.26"),
+            None, NOW, BOOT, TOKEN, history=held,
+        )
+        worked = [day["worked_ms"] for day in outcome.payload["days"]]
+        self.assertEqual([6 * self.HOUR_MS, 0, 3 * self.HOUR_MS], worked)
+
+    # -- and not on the hot path -----------------------------------------
+
+    def test_the_session_payload_does_not_carry_the_chart(self):
+        # The phone polls /session every five seconds to follow the laptop's
+        # tabs. Thirty days of figures on that poll would be two kilobytes
+        # sent two hundred times an hour for a screen opened twice a day,
+        # which is why /history is a path of its own. This is the test that
+        # notices if someone folds it back in.
+        payload = session_payload(running(), NOW, BOOT)
+        self.assertNotIn("history", payload)
+        outcome = handle(
+            Request("GET", "/session", TOKEN, b"", client="192.168.1.26"),
+            running(), NOW, BOOT, TOKEN, history=self.published(),
+        )
+        self.assertNotIn("history", outcome.payload)

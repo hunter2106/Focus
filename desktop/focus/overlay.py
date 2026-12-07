@@ -80,7 +80,7 @@ from .core.target import (  # noqa: E402
 )
 from .bridge import CableBridge  # noqa: E402
 from .core.mirror import read_mirror_map
-from .reporting import ProgressReporter
+from .reporting import HistoryReporter, ProgressReporter
 from .watching import FocusUnavailable, FocusWatcher  # noqa: E402
 from .single import OVERLAY_INSTANCE, claim  # noqa: E402
 from .daemon import now_boot_ms, now_wall_ms  # noqa: E402
@@ -608,6 +608,10 @@ class Overlay(Gtk.Window):
         # also the only one that may say what they are. Anything else saying
         # so would be a second answer to one question.
         self.reporter = ProgressReporter()
+        # The chart, on a throttle of its own. Thirty days of totals
+        # once a minute rather than four times a second, because it
+        # changes once a day.
+        self.history = HistoryReporter()
 
         # Following an application rather than a browser tab, and only when
         # there is a map in your config saying which application means
@@ -1584,6 +1588,12 @@ class Overlay(Gtk.Window):
             worked_ms=live.worked_today_ms,
             by_task=live.today_by_task,
             chosen=live.chosen,
+        )
+        self.history.report(
+            now_wall_ms=wall_ms,
+            today_start_wall_ms=day_start_wall_ms(wall_ms),
+            records=self.tracker.all_records(),
+            daily_minutes=self.days.get().daily_minutes,
         )
         self.cable.check(wall_ms)
         self.apply_controls(session, wall_ms, boot_ms)

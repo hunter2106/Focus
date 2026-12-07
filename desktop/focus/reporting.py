@@ -16,6 +16,13 @@ has a countdown to keep. The daemon forgets them after two minutes anyway, so
 a missed send costs at most a slightly stale bar on the phone and a run of
 them costs the bar, which is the honest outcome when the timer is not
 running.
+
+Two things are sent, on two throttles. Today's figures go every fifteen
+seconds because they change every second. The day by day chart goes every
+minute because it changes once a day, and sending thirty days of totals four
+times a minute would be pure waste. They share one sender because the thread
+discipline is the interesting part and having it written twice is how the two
+copies come to differ.
 """
 
 from __future__ import annotations
@@ -24,15 +31,28 @@ import json
 import threading
 import urllib.error
 import urllib.request
-from typing import Callable, Iterable
+from typing import Callable, Iterable, Sequence
+
+from .core.activity import Record
+from .core.history import MONTH_DAYS, encode_totals, totals_for, window
 
 #: Where the daemon listens. Fixed, like the port the extension is granted.
 REPORT_URL = "http://127.0.0.1:46337/progress"
+
+#: Where the chart goes. A path of its own rather than a field on the report
+#: above, because the phone polls /session every five seconds to follow the
+#: laptop's tabs and the chart has no business on that poll.
+HISTORY_URL = "http://127.0.0.1:46337/history"
 
 #: How often to send. The daemon treats a report as stale after two minutes,
 #: so this is eight sends of headroom: enough that a slow tick or a busy
 #: moment never makes the phone's bars flicker out.
 REPORT_EVERY_MS = 15_000
+
+#: How often to send the chart. It changes once a day. The daemon holds one
+#: for ten minutes, so this is ten sends of headroom for something that would
+#: still be correct if it arrived an hour late.
+HISTORY_EVERY_MS = 60_000
 
 #: How long to wait for the daemon. Loopback, so this is not a network
 #: timeout, it is an upper bound on how long a wedged daemon may hold a
@@ -52,28 +72,33 @@ def post(url: str, payload: dict, timeout: float = TIMEOUT_SECONDS) -> None:
         response.read()
 
 
-class ProgressReporter:
+class ThrottledSender:
     """
-    Sends today's figures on a throttle, off the drawing thread.
+    One POST at a time, on a throttle, off the drawing thread.
 
     The send happens in a thread because the timer redraws four times a
     second and a two second timeout on that thread would be two seconds of
     frozen clock. Only one send is allowed in flight: a daemon that has
-    stopped answering would otherwise collect a thread every fifteen seconds
-    for as long as it stayed wedged.
+    stopped answering would otherwise collect a thread every interval for as
+    long as it stayed wedged.
+
+    Subclasses decide what to send and how often. This decides when, and that
+    a failure costs nothing.
     """
 
     def __init__(
         self,
-        url: str = REPORT_URL,
-        every_ms: int = REPORT_EVERY_MS,
+        url: str,
+        every_ms: int,
         send: Callable[[str, dict], None] | None = None,
         in_background: bool = True,
+        thread_name: str = "focus-report",
     ):
         self.url = url
         self.every_ms = every_ms
         self._send = send if send is not None else (lambda u, p: post(u, p))
         self._in_background = in_background
+        self._thread_name = thread_name
         self._last_sent_ms = 0
         self._in_flight = False
         self._lock = threading.Lock()
@@ -90,6 +115,56 @@ class ProgressReporter:
         if now_wall_ms < self._last_sent_ms:
             return True
         return now_wall_ms - self._last_sent_ms >= self.every_ms
+
+    def dispatch(self, payload: dict, now_wall_ms: int) -> bool:
+        """Send now, whether or not it was due. Returns True, for tests."""
+        self._last_sent_ms = now_wall_ms
+        with self._lock:
+            self._in_flight = True
+        if self._in_background:
+            thread = threading.Thread(
+                target=self._run,
+                args=(payload,),
+                daemon=True,
+                name=self._thread_name,
+            )
+            thread.start()
+        else:
+            self._run(payload)
+        return True
+
+    def _run(self, payload: dict) -> None:
+        try:
+            self._send(self.url, payload)
+            self.note = ""
+        except (urllib.error.URLError, OSError, ValueError) as error:
+            # Dropped on purpose. The daemon may not be running, may be
+            # restarting, or may be a version that has never heard of this
+            # endpoint, and none of those is a reason to interrupt a
+            # countdown.
+            self.note = str(error)
+        finally:
+            with self._lock:
+                self._in_flight = False
+
+
+class ProgressReporter(ThrottledSender):
+    """Sends today's figures."""
+
+    def __init__(
+        self,
+        url: str = REPORT_URL,
+        every_ms: int = REPORT_EVERY_MS,
+        send: Callable[[str, dict], None] | None = None,
+        in_background: bool = True,
+    ):
+        super().__init__(
+            url=url,
+            every_ms=every_ms,
+            send=send,
+            in_background=in_background,
+            thread_name="focus-progress-report",
+        )
 
     def report(
         self,
@@ -120,29 +195,64 @@ class ProgressReporter:
             # show.
             "chosen": str(chosen or "").strip(),
         }
-        self._last_sent_ms = now_wall_ms
-        with self._lock:
-            self._in_flight = True
-        if self._in_background:
-            thread = threading.Thread(
-                target=self._run, args=(payload,), daemon=True,
-                name="focus-progress-report",
-            )
-            thread.start()
-        else:
-            self._run(payload)
-        return True
+        return self.dispatch(payload, now_wall_ms)
 
-    def _run(self, payload: dict) -> None:
-        try:
-            self._send(self.url, payload)
-            self.note = ""
-        except (urllib.error.URLError, OSError, ValueError) as error:
-            # Dropped on purpose. The daemon may not be running, may be
-            # restarting, or may be a version that has never heard of this
-            # endpoint, and none of those is a reason to interrupt a
-            # countdown.
-            self.note = str(error)
-        finally:
-            with self._lock:
-                self._in_flight = False
+
+class HistoryReporter(ThrottledSender):
+    """
+    Sends the day by day chart.
+
+    Day totals rather than the records they came from. The records are
+    sessions, there can be two hundred of them, and the chart draws at most
+    thirty bars: sending the records would be sending the task breakdown of
+    every session this year so the phone could add it back up.
+    """
+
+    def __init__(
+        self,
+        url: str = HISTORY_URL,
+        every_ms: int = HISTORY_EVERY_MS,
+        send: Callable[[str, dict], None] | None = None,
+        in_background: bool = True,
+        days: int = MONTH_DAYS,
+    ):
+        super().__init__(
+            url=url,
+            every_ms=every_ms,
+            send=send,
+            in_background=in_background,
+            thread_name="focus-history-report",
+        )
+        self.days = days
+
+    def report(
+        self,
+        now_wall_ms: int,
+        today_start_wall_ms: int,
+        records: Iterable[Record],
+        daily_minutes: int,
+        day_starts: Sequence[int] | None = None,
+    ) -> bool:
+        """
+        Send if due. Returns whether a send was started, for tests.
+
+        The thirty days are built here rather than on the phone because this
+        is the side that has the records. The phone is sent totals and the
+        goal and draws from those, which is the same arithmetic reaching the
+        same answer: there is a test that the two routes agree.
+
+        No timestamp, for the same reason the progress report sends none.
+        """
+        if not self.due(now_wall_ms):
+            return False
+        starts = list(day_starts) if day_starts is not None else list(
+            window(today_start_wall_ms, self.days)
+        )
+        payload = {
+            "days": encode_totals(totals_for(records, starts)),
+            # The goal travels with the days so the details screen is one
+            # request and cannot draw bars against a goal read at a different
+            # moment than the bars themselves.
+            "daily_minutes": int(daily_minutes),
+        }
+        return self.dispatch(payload, now_wall_ms)

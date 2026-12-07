@@ -455,6 +455,9 @@ class TheTrackedTimeOnTheTimer(unittest.TestCase):
             live = Live(tracking=True, working=True,
                         studied=Studied(45_000, 60_000, 60_000), worked_today_ms=45_000)
 
+            def all_records(inner):
+                return ()
+
             def sample(inner, session, now_wall_ms, now_boot_ms, task="", **extra):
                 # **extra rather than the exact signature, and the extras are
                 # recorded so a test can still check what the timer passes.

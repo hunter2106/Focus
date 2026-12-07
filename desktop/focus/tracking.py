@@ -292,6 +292,18 @@ class Tracker:
         self._last_flush_ms = 0
         self._note = ""
 
+    def all_records(self) -> tuple[Record, ...]:
+        """
+        Every session this machine remembers, oldest first.
+
+        An accessor rather than letting a caller read the dict, because the
+        dict is keyed by session start and nothing outside here should have
+        to know that. The day by day chart wants a sequence and does its own
+        bucketing, so this hands one over and keeps the key an implementation
+        detail.
+        """
+        return tuple(sorted(self.records.values(), key=lambda record: record.start_wall_ms))
+
     def sample(
         self,
         session: Session | None,

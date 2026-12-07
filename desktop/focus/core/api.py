@@ -59,6 +59,7 @@ from typing import Any
 
 from .activity import ReportedProgress
 from .allowlist import Allowlist
+from .history import HistoryReport
 from .plan import FocusSettings, Session, adopt, offered_start
 from .state import StoredState
 from .tabs import FocusedApp, TabSet, parse_focus, parse_tabs, url_to_mirror
@@ -113,6 +114,12 @@ class Outcome:
     #: Which application is in front of you, when the request said so.
     focused: FocusedApp | None = None
 
+    #: The day by day chart, when the request was one publishing it. Same
+    #: shape and same reason as report: an intent rather than a write, and
+    #: held in memory rather than written anywhere, because it is a cache of
+    #: an activity file that already exists in the user's home.
+    history: HistoryReport | None = None
+
     @property
     def ok(self) -> bool:
         return 200 <= self.status < 300
@@ -152,7 +159,7 @@ def needs_token(method: str, path: str, from_loopback: bool) -> bool:
         return False
     if from_loopback and method == "GET" and path == "/session":
         return False
-    if from_loopback and path in ("/progress", "/tabs", "/focus"):
+    if from_loopback and path in ("/progress", "/tabs", "/focus", "/history"):
         # Whatever the method, because the route itself refuses anything that
         # is not loopback, so this cannot widen what is reachable. Exempting
         # only POST made a local GET answer 401 while a local POST worked,
@@ -345,6 +352,7 @@ def handle(
     report: ReportedProgress | None = None,
     tabs: TabSet | None = None,
     focused: FocusedApp | None = None,
+    history: HistoryReport | None = None,
 ) -> Outcome:
     """
     The whole decision.
@@ -382,6 +390,41 @@ def handle(
         if reported is None:
             return Outcome(400, {"error": "could not read the reported progress"})
         return Outcome(200, {"accepted": True}, report=reported)
+
+    if path == "/history":
+        # The day by day chart. Loopback only to write, exactly as /progress
+        # is and for the same reason: the days are the user's own hours,
+        # which anything on this machine can already read out of the activity
+        # file, but there is no reason for a paired phone to be able to tell
+        # this daemon how long its owner worked last Tuesday.
+        #
+        # Reading is a different matter and is what the phone is here for, so
+        # GET is allowed to anything holding the token. It is a path of its
+        # own rather than another block inside /session because the phone
+        # polls /session every five seconds to follow the laptop's tabs, and
+        # thirty days of figures on that poll would be two kilobytes sent
+        # two hundred times an hour for a screen that is opened twice a day.
+        if request.method == "GET":
+            if history is None or not history.fresh(now_wall_ms):
+                # 404 rather than an empty chart. "Nothing has been reported"
+                # and "you have never worked" are different answers, and the
+                # phone has its own records to fall back on for the first.
+                return Outcome(404, {"error": "no chart has been reported yet"})
+            return Outcome(200, history.to_dict())
+        if request.method != "POST":
+            return Outcome(
+                405, {"error": "method not allowed", "allowed": ["GET", "POST"]}
+            )
+        if not request.from_loopback:
+            return Outcome(403, {"error": "only this machine may report a chart"})
+        reported_history = HistoryReport.from_dict(_body_json(request.body), now_wall_ms)
+        if reported_history is None:
+            return Outcome(400, {"error": "could not read the reported chart"})
+        return Outcome(
+            200,
+            {"accepted": True, "days": len(reported_history.days)},
+            history=reported_history,
+        )
 
     if path == "/tabs":
         # Loopback only, whatever token is presented, exactly as /progress
