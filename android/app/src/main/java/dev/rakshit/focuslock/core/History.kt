@@ -372,3 +372,177 @@ fun historyFor(
         goalMs = goalMs,
     )
 }
+
+/**
+ * One day's figures as one device tells another.
+ *
+ * Mirrors DayTotal in desktop/focus/core/history.py. The chart is drawn from
+ * records, but records are sessions and there can be two hundred of them. A
+ * day total is the same information at the resolution the chart uses, and it
+ * carries no task breakdown because the chart does not draw one.
+ */
+data class DayTotal(
+    val dayStartWallMs: Long,
+    val workedMs: Long = 0L,
+    val watchedMs: Long = 0L,
+)
+
+/**
+ * How long a sent chart stays worth drawing.
+ *
+ * Much longer than a progress report's two minutes, and deliberately. That one
+ * is a figure for today which is wrong the moment it is stale; this is a chart
+ * of whole days, which does not go wrong in ten minutes. The only thing on the
+ * other side of the test is this phone's own records, which cover less, so
+ * preferring a slightly old laptop answer is preferring the better one.
+ */
+const val HISTORY_STALE_MS = 600_000L
+
+/**
+ * The chart as the laptop sent it: the days, and the goal to judge them by.
+ *
+ * The goal travels with the days so the details screen is one request and
+ * cannot draw bars against a goal read at a different moment than the bars.
+ */
+data class HistoryReport(
+    val days: List<DayTotal> = emptyList(),
+    val dailyMinutes: Int = 0,
+    val receivedWallMs: Long = 0L,
+) {
+    /** Whether this is still worth drawing. From the future counts as not. */
+    fun fresh(nowWallMs: Long, staleMs: Long = HISTORY_STALE_MS): Boolean {
+        val age = nowWallMs - receivedWallMs
+        return age in 0..staleMs
+    }
+
+    /** The chart this report draws, over the days the screen asks for. */
+    fun chart(dayStarts: List<Long>): StudyHistory =
+        historyFromTotals(days, dayStarts, dailyMinutes)
+}
+
+/**
+ * Day totals off the wire, oldest first, or nothing.
+ *
+ * Unreadable rows are dropped rather than failing the whole list, for the same
+ * reason the tab list drops a bad tab: a chart missing a day is worth more
+ * than no chart, and an older or newer build sending a row this one cannot
+ * read should cost that row and nothing else.
+ *
+ * Sorted here rather than trusted, because every figure downstream assumes
+ * oldest first and nothing on the wire enforces it.
+ */
+fun parseDayTotals(raw: org.json.JSONArray?): List<DayTotal> {
+    if (raw == null) return emptyList()
+    val found = mutableListOf<DayTotal>()
+    for (i in 0 until minOf(raw.length(), MONTH_DAYS * 2)) {
+        val row = raw.optJSONObject(i) ?: continue
+        if (!row.has("day_start_wall_ms")) continue
+        found.add(
+            DayTotal(
+                dayStartWallMs = row.optLong("day_start_wall_ms"),
+                workedMs = maxOf(0L, row.optLong("worked_ms", 0L)),
+                watchedMs = maxOf(0L, row.optLong("watched_ms", 0L)),
+            ),
+        )
+    }
+    return found.sortedBy { it.dayStartWallMs }
+}
+
+/**
+ * A chart off the wire, or null.
+ *
+ * receivedWallMs is this phone's clock at the moment of reading, not anything
+ * the laptop said. The laptop stamps its own message for its own freshness
+ * test, but two machines' clocks are not the same clock, and a laptop running
+ * ten minutes fast would otherwise hand this phone a chart that looked stale
+ * on arrival.
+ */
+fun parseHistoryReport(text: String?, nowWallMs: Long): HistoryReport? {
+    if (text.isNullOrBlank()) return null
+    val root = try {
+        org.json.JSONObject(text)
+    } catch (error: org.json.JSONException) {
+        return null
+    }
+    val days = parseDayTotals(root.optJSONArray("days"))
+    if (days.isEmpty()) return null
+    return HistoryReport(
+        days = days,
+        dailyMinutes = clampDailyMinutes(root.optInt("daily_minutes", 0)),
+        receivedWallMs = nowWallMs,
+    )
+}
+
+/**
+ * The same bars, from day totals instead of records.
+ *
+ * A receiver has totals and a sender has records, and both have to draw the
+ * identical chart. That invariant is tested rather than assumed.
+ */
+fun barsFromTotals(
+    totals: Iterable<DayTotal>,
+    dayStarts: List<Long>,
+    goalMs: Long,
+): List<DayBar> {
+    if (dayStarts.isEmpty()) return emptyList()
+    val worked = HashMap<Long, Long>()
+    val watched = HashMap<Long, Long>()
+    for (start in dayStarts) {
+        worked[start] = 0L
+        watched[start] = 0L
+    }
+    for (total in totals) {
+        val key = total.dayStartWallMs
+        if (!worked.containsKey(key)) continue
+        worked[key] = (worked[key] ?: 0L) + maxOf(0L, total.workedMs)
+        watched[key] = (watched[key] ?: 0L) + maxOf(0L, total.watchedMs)
+    }
+    return dayStarts.map { start ->
+        DayBar(
+            dayStartWallMs = start,
+            workedMs = worked[start] ?: 0L,
+            watchedMs = watched[start] ?: 0L,
+            goalMs = goalMs,
+        )
+    }
+}
+
+/** The chart a receiver draws, from what the sender said. */
+fun historyFromTotals(
+    totals: Iterable<DayTotal>,
+    dayStarts: List<Long>,
+    dailyMinutes: Int,
+): StudyHistory {
+    val goalMs = clampDailyMinutes(dailyMinutes) * MINUTE_MS
+    return StudyHistory(bars = barsFromTotals(totals, dayStarts, goalMs), goalMs = goalMs)
+}
+
+/**
+ * Which chart the details screen draws: the laptop's, or this phone's own.
+ *
+ * The same rule figuresToDraw uses for today's hours, applied to the days
+ * behind it. The laptop wins while its answer is fresh, because it is where
+ * the work happens and it has been tracking for longer; this phone's records
+ * are the fallback, not a supplement.
+ *
+ * Never summed, and that is the whole point. Both devices measure the same
+ * hours independently, so adding them would double every day you worked with
+ * the phone beside you, and the chart would say you met a six hour goal on a
+ * three hour day. One source or the other, chosen, never both.
+ *
+ * The goal follows the source. A chart drawn from the laptop's days is judged
+ * against the laptop's goal, because that is the pair the laptop sent and
+ * mixing them would draw the laptop's hours against a goal it never saw.
+ */
+fun chartToDraw(
+    remote: HistoryReport?,
+    ownRecords: Iterable<ActivityRecord>,
+    dayStarts: List<Long>,
+    ownDailyMinutes: Int,
+    nowWallMs: Long,
+): StudyHistory {
+    if (remote != null && remote.fresh(nowWallMs) && remote.days.isNotEmpty()) {
+        return remote.chart(dayStarts)
+    }
+    return historyFor(ownRecords, dayStarts, ownDailyMinutes)
+}

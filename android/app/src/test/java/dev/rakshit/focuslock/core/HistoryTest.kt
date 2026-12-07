@@ -527,3 +527,191 @@ class HistoryTest {
         assertEquals(DayState.MET, DayState.from("met"))
     }
 }
+
+/**
+ * Which chart the details screen draws, and the wire it arrives on.
+ *
+ * Split from HistoryTest so a failure says whether the arithmetic broke or
+ * the plumbing did.
+ */
+class HistoryWireTest {
+
+    private val minute = 60_000L
+    private val hour = 60 * minute
+    private val today = 1796169600000L
+    private val now = today + 12 * hour
+
+    /**
+     * Day totals as the laptop builds them: from the same records, not made
+     * up alongside them.
+     *
+     * Writing the two independently made a day with no work carry a minute of
+     * watched time on one side and none on the other, and the test that the
+     * two routes agree failed on a difference the sender cannot produce.
+     */
+    private fun totals(vararg workedHours: Double): List<DayTotal> {
+        val starts = window(today, workedHours.size)
+        return barsFor(records(*workedHours), starts, 0L).map { bar ->
+            DayTotal(
+                dayStartWallMs = bar.dayStartWallMs,
+                workedMs = bar.workedMs,
+                watchedMs = bar.watchedMs,
+            )
+        }
+    }
+
+    private fun records(vararg workedHours: Double): List<ActivityRecord> {
+        val starts = window(today, workedHours.size)
+        return starts.zip(workedHours.toList())
+            .filter { (_, h) -> h > 0 }
+            .map { (start, h) ->
+                ActivityRecord(
+                    startWallMs = start + hour,
+                    workedMs = (h * hour).toLong(),
+                    watchedMs = (h * hour).toLong() + minute,
+                )
+            }
+    }
+
+    // -- the two routes have to agree ----------------------------------
+
+    @Test
+    fun `totals draw the same chart the records do`() {
+        // The sender has records and the receiver has totals. If these two
+        // ever disagree the phone and the laptop show different fortnights.
+        val starts = window(today, 7)
+        val fromRecords = historyFor(records(6.0, 0.0, 3.0, 7.0, 0.0, 0.0, 6.0), starts, 360)
+        val fromTotals = historyFromTotals(totals(6.0, 0.0, 3.0, 7.0, 0.0, 0.0, 6.0), starts, 360)
+        assertEquals(
+            fromRecords.bars.map { Triple(it.workedMs, it.watchedMs, it.state) },
+            fromTotals.bars.map { Triple(it.workedMs, it.watchedMs, it.state) },
+        )
+        assertEquals(fromRecords.streak, fromTotals.streak)
+        assertEquals(fromRecords.scaleMs, fromTotals.scaleMs)
+    }
+
+    @Test
+    fun `a total for a day outside the window is ignored`() {
+        val starts = window(today, 3)
+        val stray = DayTotal(dayStartWallMs = today - 100 * DAY_MS, workedMs = 20 * hour)
+        val chart = historyFromTotals(totals(1.0, 1.0, 1.0) + stray, starts, 360)
+        assertEquals(3 * hour, chart.totalMs)
+    }
+
+    // -- reading it off the wire ---------------------------------------
+
+    @Test
+    fun `a chart parses back out of what the daemon sends`() {
+        val json = """
+            {"days":[
+              {"day_start_wall_ms":$today,"worked_ms":${6 * hour},"watched_ms":${7 * hour}}
+            ],"daily_minutes":360,"reported_wall_ms":$now}
+        """.trimIndent()
+        val report = parseHistoryReport(json, now)
+        assertNotNull(report)
+        assertEquals(1, report!!.days.size)
+        assertEquals(360, report.dailyMinutes)
+        assertEquals(6 * hour, report.days[0].workedMs)
+    }
+
+    @Test
+    fun `the arrival time is this phone's clock and not the laptop's`() {
+        // A laptop running ten minutes fast would otherwise hand this phone
+        // a chart that looked stale the moment it arrived.
+        val json = """{"days":[{"day_start_wall_ms":$today,"worked_ms":1}],
+            "daily_minutes":360,"reported_wall_ms":${now - 3 * 3_600_000L}}""".trimIndent()
+        val report = parseHistoryReport(json, now)!!
+        assertEquals(now, report.receivedWallMs)
+        assertTrue(report.fresh(now))
+    }
+
+    @Test
+    fun `rubbish on the wire is no chart rather than a crash`() {
+        for (text in listOf(null, "", "   ", "{", "[]", "null", """{"days":[]}""")) {
+            assertEquals(text ?: "null", null, parseHistoryReport(text, now))
+        }
+    }
+
+    @Test
+    fun `one unreadable day costs that day and not the chart`() {
+        val json = """
+            {"days":[
+              {"day_start_wall_ms":$today,"worked_ms":${hour}},
+              {"worked_ms":500},
+              {"day_start_wall_ms":${today + DAY_MS},"worked_ms":${2 * hour}}
+            ],"daily_minutes":360}
+        """.trimIndent()
+        val report = parseHistoryReport(json, now)!!
+        assertEquals(2, report.days.size)
+    }
+
+    @Test
+    fun `days arrive sorted even when they are sent out of order`() {
+        val json = """
+            {"days":[
+              {"day_start_wall_ms":${today + DAY_MS},"worked_ms":1},
+              {"day_start_wall_ms":$today,"worked_ms":2}
+            ],"daily_minutes":360}
+        """.trimIndent()
+        val report = parseHistoryReport(json, now)!!
+        assertEquals(listOf(today, today + DAY_MS), report.days.map { it.dayStartWallMs })
+    }
+
+    // -- which source wins ---------------------------------------------
+
+    @Test
+    fun `the laptop wins while its answer is fresh`() {
+        val starts = window(today, 3)
+        val remote = HistoryReport(totals(6.0, 6.0, 6.0), 360, now)
+        val chart = chartToDraw(remote, records(1.0, 1.0, 1.0), starts, 360, now)
+        assertEquals(18 * hour, chart.totalMs)
+    }
+
+    @Test
+    fun `a shut laptop falls back to this phone's own records`() {
+        val starts = window(today, 3)
+        val stale = HistoryReport(totals(6.0, 6.0, 6.0), 360, now - HISTORY_STALE_MS - 1)
+        val chart = chartToDraw(stale, records(1.0, 1.0, 1.0), starts, 360, now)
+        assertEquals(3 * hour, chart.totalMs)
+    }
+
+    @Test
+    fun `no laptop answer at all falls back too`() {
+        val starts = window(today, 3)
+        val chart = chartToDraw(null, records(1.0, 1.0, 1.0), starts, 360, now)
+        assertEquals(3 * hour, chart.totalMs)
+    }
+
+    @Test
+    fun `the two are never added together`() {
+        // The negative control. Both devices measure the same hours, so a sum
+        // would double every day worked with the phone beside you and call a
+        // three hour day a six hour one.
+        val starts = window(today, 3)
+        val remote = HistoryReport(totals(3.0, 3.0, 3.0), 360, now)
+        val chart = chartToDraw(remote, records(3.0, 3.0, 3.0), starts, 360, now)
+        assertEquals(9 * hour, chart.totalMs)
+        assertTrue(chart.bars.none { it.met })
+    }
+
+    @Test
+    fun `the goal follows the source`() {
+        // A chart drawn from the laptop's days is judged by the laptop's
+        // goal, because that is the pair the laptop sent.
+        val starts = window(today, 2)
+        val remote = HistoryReport(totals(5.0, 5.0), 240, now)
+        assertEquals(4 * hour, chartToDraw(remote, emptyList(), starts, 600, now).goalMs)
+        assertEquals(
+            10 * hour,
+            chartToDraw(null, emptyList(), starts, 600, now).goalMs,
+        )
+    }
+
+    @Test
+    fun `an empty remote chart is treated as no answer`() {
+        val starts = window(today, 3)
+        val empty = HistoryReport(emptyList(), 360, now)
+        val chart = chartToDraw(empty, records(2.0, 2.0, 2.0), starts, 360, now)
+        assertEquals(6 * hour, chart.totalMs)
+    }
+}

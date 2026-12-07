@@ -112,4 +112,16 @@
     <string name="tabs_body">Tap one to open it here. This phone never opens a page on its own: Android only allows that from something you tapped, and a laptop that opened tabs on your phone by itself would be the opposite of focus.</string>
 
     <string name="pc_conflict_note">Both sides are running something different. Taking the PC\'s replaces the one on this phone; the PC keeps its own either way, since ending a session there needs root.</string>
+
+    <string name="action_more_details">More details</string>
+    <string name="history_title">The last few weeks</string>
+    <string name="history_range_week">7 days</string>
+    <string name="history_range_month">30 days</string>
+    <string name="history_goal_line">Dashed line \u00b7 goal %1$s</string>
+    <string name="history_best_day">Best day %1$s</string>
+    <string name="history_no_goal">No daily goal set, so there is nothing for a day to be measured against. Set one under Timer.</string>
+    <string name="history_from_pc">Counted on the laptop</string>
+    <string name="history_from_phone">Counted on this phone. The laptop has not said.</string>
+    <string name="history_asking">Asking the laptop</string>
+    <string name="history_close">Close</string>
 </resources>

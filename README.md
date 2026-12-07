@@ -148,8 +148,9 @@ always the one you had not opened. `focus` and `focus-overlay` are now two
 names for the same program, because the autostart entry and a year of muscle
 memory both use the second one and an alias costs four lines of shell.
 
-It carries the countdown, play, stop, close, the session bar, the block
-strip, and a strip for the day and for each task. A strip is three rows:
+It carries the countdown, play, stop, the history button, close, the session
+bar, the block strip, and a strip for the day and for each task. A strip is
+three rows:
 
 ```
 DSA: segment trees and ra…           1 min / 6 h
@@ -604,6 +605,105 @@ endpoint for the extension to report to, and the extension has neither the
 `tabs` permission nor the code to report. Everything works without it through
 the selector above; what it adds is not having to touch the selector while you
 are in Chrome. After that, the phone.
+
+### The last few weeks
+
+The timer says what is happening now. The history says what the last few weeks
+looked like, which is a different question and does not belong in a window
+that has to stay out of the way. So it is behind a button: `▥` on the
+timer's control row, and **More details** on the phone's Timer tab. The laptop
+opens a window, the phone opens a screen; a second click on the laptop
+presents the window that is already open rather than building a second one
+drawing the same chart.
+
+One bar a day, coloured by how the day went against the daily goal:
+
+| colour | what it means | where the line is |
+| --- | --- | --- |
+| green | the goal was met | `daily_minutes`, 6 h by default |
+| orange | at least half of it | half the goal, so 3 h against a 6 h day |
+| red | less than half, zero included | below half |
+
+Three hours is not a thing anywhere in the code. It is half the goal, so a
+goal moved to four hours moves the orange line to two, and a three hour day
+that was green yesterday is orange today for the reason you changed. A day you
+did not work is a red bar of zero height, not a gap: a chart that silently
+skips empty days draws a fortnight as a tidy run of greens.
+
+The dotted line across the chart is the goal. It is drawn last, over the bars,
+because it is the thing being compared against and a bar on top of it hides
+exactly the comparison.
+
+**The bars are not capped at the goal.** How tall a bar is comes from
+`History.scale_ms`, which is the larger of the goal and the best day plus a
+tenth of headroom. Share is worked over goal and caps at one, and drawing from
+that made an eight hour day and a six hour one the same height, which turned
+the target into decoration. That was found by rendering it, which is what
+rendering is for.
+
+A day with any work at all is at least two pixels tall. Twenty minutes against
+a six hour goal is under one pixel, and drawing it as nothing says you did not
+work, which is not the same thing.
+
+Beside the chart, five figures: the best day, the average a day and a week,
+how often the goal was met, the streak, and this week against last. The week
+line says "up 2 h 10 min" rather than "-2h 10m", because a bare signed number
+beside a figure reads as the figure being negative about a third of the time.
+A streak counts days that met the goal, back from the newest, and skips today
+when today has not met it yet: a chart opened at nine in the morning that said
+your eleven day streak was over would be wrong about the one thing it is for.
+
+Seven days or thirty, switched on the window itself. The laptop labels every
+bar, a weekday for a week and a date for a month. The phone labels every bar
+for a week and three for a month, because thirty labels across a phone is
+about eleven dp each, which is not a label.
+
+**Both devices draw the same chart from the same arithmetic.**
+`core/history.py` and `core/History.kt` are the same functions twice, pinned
+against each other by `android/app/src/test/resources/history.json`, which
+`tools/write_history.py` generates from the Python: twenty-one cases, every
+bar's state, height and share, every figure, and every sentence. Day
+boundaries are passed in rather than computed, so the fixture is true in IST
+and in CI in UTC. Moving `PARTIAL_SHARE` on one side turns the other side red.
+
+Nothing about the drawing is tested, and deliberately. Asserting the colour of
+a pixel is a test of cairo rather than of this project, and the two decisions
+that could make a bar wrong, its height and its colour, are both answered in
+core and tested there against the other device. What is left is geometry,
+which genuinely needs eyes.
+
+#### How the chart reaches the phone
+
+`POST /history` on loopback, every minute, from the same floating timer that
+already posts the figures. A path of its own rather than a field on
+`/progress`, because the phone polls `/session` every five seconds to follow
+the laptop's tabs and thirty days of totals have no business on that poll.
+Once a minute rather than four times a second: it changes once a day, and the
+daemon holds one for ten minutes, so that is ten sends of headroom for
+something that would still be right if it arrived an hour late.
+
+Day totals cross the wire, not the records they came from. The records are
+sessions, there can be two hundred of them, and the chart draws at most thirty
+bars. The goal travels with them, so the phone cannot draw bars against a goal
+read at a different moment than the bars themselves.
+
+Freshness works the way `/progress` does and for the same reasons. The sender
+puts no timestamp in the payload; the daemon stamps arrival, so a timer with a
+wrong clock cannot make its chart look permanently fresh. `GET /history`
+answers 404 rather than handing over a stale one, and the phone stamps its own
+arrival time rather than trusting the laptop's clock.
+
+When the laptop does not answer, the phone draws its own records instead, and
+says which it drew. The two are different numbers: the laptop measures the
+hours at the desk, the phone measures the phone. A chart that goes blank the
+moment the laptop sleeps is a chart you stop opening, and one that quietly
+swapped the two numbers without saying so would be worse than blank.
+
+The ask is raced over every address like everything else, because the chart is
+the one thing you might open with the laptop asleep and the cable in.
+`raceToAnswer` is the same race `raceToReach` uses, generalised over what
+counts as an answer: a report or null here, an `ApiResult` there. Two copies of
+the cancellation would have been two chances to get it wrong.
 
 ### In the app drawer
 
@@ -1140,7 +1240,7 @@ clone builds without touching any shell profile:
 
 ```
 cd android
-./gw :app:testDebugUnitTest     # 419 unit tests
+./gw :app:testDebugUnitTest     # 485 unit tests
 ./gw :app:assembleDebug         # app/build/outputs/apk/debug/app-debug.apk
 ./gw :app:lintDebug
 ```
@@ -1167,11 +1267,13 @@ Two things worth remembering about this combination:
 ### The phone
 
 `core/` is pure Kotlin with no Android imports, so it is tested on the JVM with
-no device and no emulator. 419 tests cover the plan shape, phase boundaries,
+no device and no emulator. 485 tests cover the plan shape, phase boundaries,
 clock tampering, settings clamping, the lockout case, time formatting, what the
 block screen should do before anything has loaded, how the timer screen sizes
 itself, the day's task split, the three states a task choice can be in, the
-block strip, and the widths it is drawn with.
+block strip, the widths it is drawn with, the address race, and the history
+chart: which colour a day gets, how tall its bar is, the streak, the figures,
+and the wire the laptop sends it over.
 
 The count is checked rather than remembered. `ReadmeCountTest` counts the
 `@Test` methods in the test sources and compares them with the number above,
@@ -1576,7 +1678,7 @@ transcribed wrongly.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 1131 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 1252 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked

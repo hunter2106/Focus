@@ -3,7 +3,9 @@ package dev.rakshit.focuslock.data
 import dev.rakshit.focuslock.core.ApiResult
 import dev.rakshit.focuslock.core.DEFAULT_PC_PORT
 import dev.rakshit.focuslock.core.Endpoint
+import dev.rakshit.focuslock.core.HistoryReport
 import dev.rakshit.focuslock.core.candidates
+import dev.rakshit.focuslock.core.raceToAnswer
 import dev.rakshit.focuslock.core.raceToReach
 
 /**
@@ -55,4 +57,27 @@ suspend fun endOnPc(pairing: Pairing): Boolean {
     // nothing running, which is the whole of what was asked. Unauthorised is
     // an answer too, and not this one.
     return reached.result is ApiResult.Ok
+}
+
+/**
+ * The last few weeks as the PC has them, or null.
+ *
+ * Null covers every way this can come to nothing: not paired, no address to
+ * try, nothing answering, a token the PC refused, and a PC whose own copy has
+ * gone stale (it answers 404 rather than handing over month old bars). The
+ * caller is expected to draw this phone's own records instead, which is what
+ * chartToDraw is for, so one null is as good as another here.
+ *
+ * Raced over every address like everything else. The chart is the one thing
+ * you might open with the laptop asleep and the cable in, and a sequential
+ * walk down the saved wifi address would spend the whole connect timeout
+ * before trying it.
+ */
+suspend fun historyFromPc(pairing: Pairing, nowWallMs: Long): HistoryReport? {
+    if (!pairing.isPaired) return null
+    val endpoints = pairing.endpoints()
+    if (endpoints.isEmpty()) return null
+    return raceToAnswer(endpoints, { it != null }) { endpoint ->
+        FocusApi(endpoint.host, endpoint.port, pairing.token).history(nowWallMs)
+    }?.value
 }

@@ -24,6 +24,9 @@ import kotlinx.coroutines.selects.select
 /** Which address answered, and what it said. */
 data class Reached(val endpoint: Endpoint, val result: ApiResult)
 
+/** Which address answered, and whatever it answered with. */
+data class Got<T>(val endpoint: Endpoint, val value: T)
+
 /**
  * Whether a result is the PC answering, as opposed to not being found.
  *
@@ -33,6 +36,51 @@ data class Reached(val endpoint: Endpoint, val result: ApiResult)
  * problem. Conflict likewise: that is a PC with opinions, not a missing one.
  */
 val ApiResult.isAnswer: Boolean get() = this !is ApiResult.Failed
+
+/**
+ * Ask them all; return the first whose answer counts, or the first attempt.
+ *
+ * The same race as [raceToReach] over anything, because not every ask of the
+ * PC comes back as an [ApiResult]. The chart comes back as a report or as
+ * null, and giving that its own copy of this would be a second place for the
+ * cancellation to be got wrong.
+ *
+ * [answered] decides what counts. Everything else is sequencing, and it is
+ * the sequencing that is worth having in one place: the losers are cancelled,
+ * because a phone that has left the house is still carrying the home address
+ * and that attempt is sitting on a full connect timeout.
+ */
+suspend fun <T> raceToAnswer(
+    endpoints: List<Endpoint>,
+    answered: (T) -> Boolean,
+    ask: suspend (Endpoint) -> T,
+): Got<T>? = coroutineScope {
+    if (endpoints.isEmpty()) return@coroutineScope null
+
+    val winner = CompletableDeferred<Got<T>>()
+    val attempts = endpoints.map { endpoint ->
+        async {
+            val got = Got(endpoint, ask(endpoint))
+            // Only the first to get here wins; complete() is false afterwards.
+            if (answered(got.value)) winner.complete(got)
+            got
+        }
+    }
+    val everything = async { attempts.awaitAll() }
+
+    val outcome = select {
+        winner.onAwait { it }
+        // Reached only when none of them answered, because any answer
+        // completes the deferred above first.
+        everything.onAwait { all -> all.first() }
+    }
+
+    // The losers are no longer interesting and may be waiting on a timeout
+    // that outlasts the screen the user is looking at.
+    attempts.forEach { it.cancel() }
+    everything.cancel()
+    outcome
+}
 
 /**
  * Ask them all; return the first that answers, or the best failure.
@@ -49,30 +97,5 @@ val ApiResult.isAnswer: Boolean get() = this !is ApiResult.Failed
 suspend fun raceToReach(
     endpoints: List<Endpoint>,
     ask: suspend (Endpoint) -> ApiResult,
-): Reached? = coroutineScope {
-    if (endpoints.isEmpty()) return@coroutineScope null
-
-    val answered = CompletableDeferred<Reached>()
-    val attempts = endpoints.map { endpoint ->
-        async {
-            val reached = Reached(endpoint, ask(endpoint))
-            // Only the first to get here wins; complete() is false afterwards.
-            if (reached.result.isAnswer) answered.complete(reached)
-            reached
-        }
-    }
-    val everything = async { attempts.awaitAll() }
-
-    val outcome = select {
-        answered.onAwait { it }
-        // Reached only when none of them answered, because any answer
-        // completes the deferred above first.
-        everything.onAwait { all -> all.first() }
-    }
-
-    // The losers are no longer interesting and may be waiting on a timeout
-    // that outlasts the screen the user is looking at.
-    attempts.forEach { it.cancel() }
-    everything.cancel()
-    outcome
-}
+): Reached? = raceToAnswer(endpoints, { it.isAnswer }, ask)
+    ?.let { Reached(it.endpoint, it.value) }

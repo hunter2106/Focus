@@ -123,3 +123,57 @@ class RacingTest {
         assertEquals(3, calls.get())
     }
 }
+
+/**
+ * The same race over something that is not an ApiResult.
+ *
+ * The chart comes back as a report or as null, which is what these pin: that
+ * a null is not an answer and does not stop the race, and that all nulls
+ * still return something rather than looking like "nothing to try".
+ */
+class RacingAnythingTest {
+
+    private val usb = Endpoint("127.0.0.1", 46337, Reach.USB)
+    private val saved = Endpoint("192.168.1.28", 46337, Reach.SAVED)
+
+    private fun answered(value: String?) = value != null
+
+    @Test
+    fun `a null is not an answer and the race goes on`() = runBlocking {
+        val got = raceToAnswer(listOf(usb, saved), ::answered) { endpoint ->
+            if (endpoint == usb) null else { delay(50); "a month of bars" }
+        }
+        assertEquals(saved, got?.endpoint)
+        assertEquals("a month of bars", got?.value)
+    }
+
+    @Test
+    fun `everything coming back null is still an attempt, not nothing to try`() = runBlocking {
+        val got = raceToAnswer(listOf(usb, saved), ::answered) { null }
+        assertEquals(usb, got?.endpoint)
+        assertNull(got?.value)
+    }
+
+    @Test
+    fun `nothing to try is the only null`() = runBlocking {
+        assertNull(raceToAnswer(emptyList(), ::answered) { "unreachable" })
+    }
+
+    @Test
+    fun `the losers are not waited for`() = runBlocking {
+        val started = System.currentTimeMillis()
+        val got = raceToAnswer(listOf(usb, saved), ::answered) { endpoint ->
+            if (endpoint == usb) "here" else { delay(3_000); "late" }
+        }
+        val took = System.currentTimeMillis() - started
+        assertEquals(usb, got?.endpoint)
+        assertTrue("waited ${took}ms for a loser", took < 1_000)
+    }
+
+    @Test
+    fun `each address is asked exactly once`() = runBlocking {
+        val calls = AtomicInteger(0)
+        raceToAnswer(listOf(usb, saved), ::answered) { calls.incrementAndGet(); null }
+        assertEquals(2, calls.get())
+    }
+}

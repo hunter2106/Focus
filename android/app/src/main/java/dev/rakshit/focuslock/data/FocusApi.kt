@@ -3,6 +3,8 @@ package dev.rakshit.focuslock.data
 import dev.rakshit.focuslock.core.ApiResult
 import dev.rakshit.focuslock.core.Day
 import dev.rakshit.focuslock.core.FocusSettings
+import dev.rakshit.focuslock.core.HistoryReport
+import dev.rakshit.focuslock.core.parseHistoryReport
 import dev.rakshit.focuslock.core.readSessionResponse
 import dev.rakshit.focuslock.core.startRequestBody
 import java.io.IOException
@@ -67,6 +69,36 @@ class FocusApi(
             readSessionResponse(connection.responseCode, connection.readBody())
         } catch (error: Exception) {
             ApiResult.Failed(describe(error))
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /**
+     * The PC's day by day chart, or null.
+     *
+     * Null covers every way this can fail and does so on purpose. The screen
+     * that asks has this phone's own records to fall back on, and "the laptop
+     * is asleep", "the laptop is an older build with no such endpoint" and
+     * "nothing has been reported yet" all want the same answer from here: use
+     * what you have. The 404 the daemon returns when it holds no chart is
+     * therefore not an error worth distinguishing.
+     *
+     * It is a request of its own rather than a field on the session, because
+     * the session is polled every five seconds to follow the laptop's tabs
+     * and thirty days of figures have no business on that poll.
+     */
+    suspend fun history(nowWallMs: Long): HistoryReport? = withContext(Dispatchers.IO) {
+        val connection = try {
+            open("/history", "GET")
+        } catch (error: Exception) {
+            return@withContext null
+        }
+        try {
+            if (connection.responseCode !in 200..299) return@withContext null
+            parseHistoryReport(connection.readBody(), nowWallMs)
+        } catch (error: Exception) {
+            null
         } finally {
             connection.disconnect()
         }

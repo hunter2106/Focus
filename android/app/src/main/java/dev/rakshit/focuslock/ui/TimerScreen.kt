@@ -102,6 +102,7 @@ fun TimerScreen() {
 
     var confirmEnd by remember { mutableStateOf(false) }
     var planOpen by remember { mutableStateOf(true) }
+    var historyOpen by remember { mutableStateOf(false) }
 
     val plan = remember(settings) { settings.buildPlan() }
     val running = session != null && snapshot != null
@@ -261,6 +262,17 @@ fun TimerScreen() {
             }
         }
 
+        // The way into the last few weeks. Outside the day's card rather than
+        // in it, because the card only appears once there is a task or a
+        // figure to show and the history is worth reaching on a day with
+        // neither.
+        FilledTonalButton(
+            onClick = { historyOpen = true },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.action_more_details))
+        }
+
         PlanCard(
             settings = settings,
             enabled = !running,
@@ -319,6 +331,10 @@ fun TimerScreen() {
                 )
             }
         }
+    }
+
+    if (historyOpen) {
+        HistoryDialog(onClose = { historyOpen = false })
     }
 
     if (confirmEnd) {
