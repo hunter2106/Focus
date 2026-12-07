@@ -508,3 +508,64 @@ class TheRealRecordsOnThisMachine(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HowTallToDrawIt(unittest.TestCase):
+    """
+    The scale, which is not the same as the share.
+
+    The first drawing capped every bar at the goal line, so an eight hour day
+    and a six hour one were the same height and the line could not be
+    exceeded. A target you cannot beat is decoration.
+    """
+
+    def history(self, *hours, goal_minutes=GOAL_MINUTES):
+        starts = days(len(hours))
+        records = [
+            Record(start_wall_ms=start + MINUTE, worked_ms=int(h * HOUR))
+            for start, h in zip(starts, hours)
+            if h > 0
+        ]
+        return history_for(records, starts, goal_minutes)
+
+    def test_a_day_over_the_goal_is_drawn_taller_than_one_that_just_met_it(self):
+        history = self.history(8, 6)
+        tall, just = history.bars[0], history.bars[1]
+        self.assertGreater(tall.height(history.scale_ms), just.height(history.scale_ms))
+        # The negative control for the first drawing: share says they are
+        # the same, which is correct for share and wrong for a bar.
+        self.assertEqual(tall.share, just.share)
+
+    def test_the_scale_is_the_goal_when_nothing_beat_it(self):
+        history = self.history(3, 1)
+        self.assertEqual(GOAL_MS + GOAL_MS // 10, history.scale_ms)
+
+    def test_the_scale_grows_to_the_best_day_when_something_did(self):
+        history = self.history(12, 1)
+        self.assertEqual(12 * HOUR + (12 * HOUR) // 10, history.scale_ms)
+
+    def test_the_tallest_bar_does_not_touch_the_ceiling(self):
+        history = self.history(12, 1)
+        self.assertLess(history.bars[0].height(history.scale_ms), 1.0)
+        self.assertGreater(history.bars[0].height(history.scale_ms), 0.85)
+
+    def test_the_goal_line_sits_below_the_top_when_a_day_beat_it(self):
+        history = self.history(12, 1)
+        self.assertLess(history.goal_height, 1.0)
+        self.assertGreater(history.goal_height, 0.0)
+        # And the bar that beat it is drawn above the line.
+        self.assertGreater(history.bars[0].height(history.scale_ms), history.goal_height)
+
+    def test_a_day_that_met_the_goal_exactly_sits_on_the_line(self):
+        history = self.history(6, 1)
+        self.assertAlmostEqual(
+            history.goal_height, history.bars[0].height(history.scale_ms), places=6
+        )
+
+    def test_an_empty_chart_still_divides_by_something(self):
+        history = History(bars=(), goal_ms=0)
+        self.assertGreater(history.scale_ms, 0)
+        self.assertEqual(0.0, history.goal_height)
+
+    def test_a_bar_against_no_scale_is_flat_rather_than_an_error(self):
+        self.assertEqual(0.0, bar(5 * HOUR).height(0))

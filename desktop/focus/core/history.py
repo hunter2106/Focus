@@ -118,6 +118,23 @@ class DayBar:
     def met(self) -> bool:
         return self.state is DayState.MET
 
+    def height(self, scale_ms: int) -> float:
+        """
+        How tall to draw this bar, as a fraction of the plot, against a scale
+        the whole chart shares.
+
+        Separate from share, which is worked over the goal and is clamped,
+        because the two answer different questions. share is "how much of the
+        goal is done" and a twelve hour day is all of it. This is "how tall on
+        this chart", and a twelve hour day has to be visibly taller than a six
+        hour one or the target line is decoration: the first drawing capped
+        every bar at the goal and an eight hour day was indistinguishable from
+        a six hour one.
+        """
+        if scale_ms <= 0:
+            return 0.0
+        return min(1.0, max(0.0, self.worked_ms / scale_ms))
+
     @property
     def worked(self) -> str:
         return format_worked(self.worked_ms)
@@ -309,6 +326,32 @@ class History:
         if self.previous_week_ms <= 0:
             return 0
         return self.week_ms - self.previous_week_ms
+
+    @property
+    def scale_ms(self) -> int:
+        """
+        What the top of the chart is worth.
+
+        The goal, or the best day if you beat it, plus a tenth so the tallest
+        bar does not touch the ceiling. Decided here rather than in each chart
+        because two devices scaling the same records differently would draw
+        the same fortnight as two different shapes, which is the thing this
+        module exists to prevent.
+
+        Never zero: a chart with no goal and no work still has to divide by
+        something, and every bar in it is zero anyway.
+        """
+        top = max(self.goal_ms, self.best_ms)
+        if top <= 0:
+            return 1
+        return top + top // 10
+
+    @property
+    def goal_height(self) -> float:
+        """Where the dotted line sits, as a fraction of the plot."""
+        if self.scale_ms <= 0:
+            return 0.0
+        return min(1.0, max(0.0, self.goal_ms / self.scale_ms))
 
     @property
     def days_met(self) -> int:

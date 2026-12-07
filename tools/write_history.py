@@ -125,6 +125,8 @@ def case(name, worked_ms_per_day, goal_minutes):
         "daily_minutes": goal_minutes,
         "records": [r.to_dict() for r in records],
         "goal_ms": history.goal_ms,
+        "scale_ms": history.scale_ms,
+        "goal_height_percent": round(history.goal_height * 100),
         "bars": [
             {
                 "day_start_wall_ms": b.day_start_wall_ms,
@@ -135,6 +137,10 @@ def case(name, worked_ms_per_day, goal_minutes):
                 # Kotlin is not reliably the same bits, and the bar is drawn
                 # to the nearest pixel anyway.
                 "share_percent": round(b.share * 100),
+                # The drawn height, which is not the share: a day over the
+                # goal is taller than one that just met it, and both devices
+                # have to agree by how much.
+                "height_percent": round(b.height(history.scale_ms) * 100),
                 "worked": b.worked,
             }
             for b in history.bars

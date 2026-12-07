@@ -767,7 +767,11 @@ class Overlay(Gtk.Window):
         self.controls.set_margin_top(4)
         self.start_button = self._control("\u25b6", self._on_start)
         self.stop_button = self._control("\u25a0", self._on_stop)
-        for button in (self.start_button, self.stop_button):
+        # The way to the chart. A bar glyph rather than the word "details",
+        # because this row is three small buttons wide and a word in it would
+        # set the width of the whole timer.
+        self.details_button = self._control("\u25a5", self._on_details)
+        for button in (self.start_button, self.stop_button, self.details_button):
             self.controls.pack_start(button, False, False, 0)
         box.pack_start(self.controls, False, False, 0)
         self.controls.set_margin_bottom(2)
@@ -1230,6 +1234,36 @@ class Overlay(Gtk.Window):
         picked = chosen_task(day, self.choices.load(), day_start_wall_ms(now_wall_ms()))
         return picked.mirror if picked is not None else ""
 
+    def _on_details(self, _button) -> None:
+        """
+        Open the history window, or raise the one already open.
+
+        Kept rather than rebuilt, so clicking twice does not leave two
+        windows drawing the same chart. present() on an existing one is what
+        a second click should do, and it also brings it back if it went
+        behind the timer, which is always on top.
+        """
+        existing = getattr(self, "_details", None)
+        if existing is not None:
+            try:
+                existing.refresh()
+                existing.present()
+                return
+            except Exception:
+                # The window was closed and destroyed. Fall through and
+                # build a new one rather than holding a dead reference.
+                self._details = None
+
+        from .details import DetailsWindow
+
+        window_ = DetailsWindow(store=self.tracker.store)
+        window_.connect("destroy", self._on_details_closed)
+        self._details = window_
+        window_.show_all()
+
+    def _on_details_closed(self, _window) -> None:
+        self._details = None
+
     def _control(self, label: str, handler) -> Gtk.Button:
         button = Gtk.Button(label=label)
         button.get_style_context().add_class("focus-control")
@@ -1528,6 +1562,7 @@ class Overlay(Gtk.Window):
         self.start_button.set_tooltip_text(controls.start_tooltip)
         self.stop_button.set_tooltip_text(controls.stop_tooltip)
         self.close_button.set_tooltip_text("Close the timer")
+        self.details_button.set_tooltip_text("Show the last few weeks")
         self.blocked.set_text(controls.blocked_reason)
         self.blocked.set_visible(bool(controls.blocked_reason))
 

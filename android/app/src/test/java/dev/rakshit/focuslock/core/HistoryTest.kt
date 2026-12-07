@@ -88,6 +88,12 @@ class HistoryTest {
             )
 
             assertEquals("$name goal", case.getLong("goal_ms"), history.goalMs)
+            assertEquals("$name scale", case.getLong("scale_ms"), history.scaleMs)
+            assertEquals(
+                "$name goal line",
+                case.getInt("goal_height_percent").toLong(),
+                Math.round(history.goalHeight * 100),
+            )
 
             val wantedBars = case.getJSONArray("bars")
             assertEquals("$name bar count", wantedBars.length(), history.bars.size)
@@ -109,6 +115,11 @@ class HistoryTest {
                     Math.round(bar.share * 100),
                 )
                 assertEquals("$where worked words", wanted.getString("worked"), bar.worked)
+                assertEquals(
+                    "$where height",
+                    wanted.getInt("height_percent").toLong(),
+                    Math.round(bar.height(history.scaleMs) * 100),
+                )
             }
         }
     }

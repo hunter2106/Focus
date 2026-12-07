@@ -232,12 +232,12 @@ class HoverControls(unittest.TestCase):
         self.window._on_leave(None, self._leave(Gdk.NotifyType.INFERIOR))
         self.assertTrue(self.window._hovered)
 
-    def test_the_actions_row_is_the_two_actions(self):
-        # Close is not one of them any more. It is a way out rather than a
-        # thing you do to the session, and standing it beside play and stop
-        # made it read as a third action.
+    def test_the_actions_row_is_the_three_actions(self):
+        # Close is not one of them. It is a way out rather than a thing you
+        # do, and standing it beside play and stop made it read as a third
+        # action. Opening the history is a thing you do, so it is one.
         labels = [child.get_label() for child in self.window.controls.get_children()]
-        self.assertEqual(labels, ["▶", "■"])
+        self.assertEqual(labels, ["▶", "■", "▥"])
 
     def test_close_sits_at_the_right_of_the_title_row(self):
         # Where every other window on the desktop keeps it. A floating
@@ -614,9 +614,9 @@ class TheOneWindow(unittest.TestCase):
 
     # -- the shrunk view ------------------------------------------------
 
-    def test_shrunk_it_has_play_and_stop_and_the_way_out(self):
+    def test_shrunk_it_has_the_actions_and_the_way_out(self):
         labels = [child.get_label() for child in self.window.controls.get_children()]
-        self.assertEqual(labels, ["▶", "■"])
+        self.assertEqual(labels, ["▶", "■", "▥"])
         # Folded or not, the corner button is there: the way out must not be
         # something you have to unfold the window to find. Checked as
         # no_show_all rather than as visible, because these tests build the

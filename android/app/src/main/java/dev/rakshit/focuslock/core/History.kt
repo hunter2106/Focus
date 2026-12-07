@@ -105,6 +105,23 @@ data class DayBar(
 
     val met: Boolean get() = state == DayState.MET
 
+    /**
+     * How tall to draw this bar, as a fraction of the plot, against a scale
+     * the whole chart shares.
+     *
+     * Separate from share, which is worked over the goal and is clamped,
+     * because the two answer different questions. share is "how much of the
+     * goal is done" and a twelve hour day is all of it. This is "how tall on
+     * this chart", and a twelve hour day has to be visibly taller than a six
+     * hour one or the target line is decoration: the first drawing capped
+     * every bar at the goal and an eight hour day was indistinguishable from
+     * a six hour one.
+     */
+    fun height(scaleMs: Long): Double {
+        if (scaleMs <= 0L) return 0.0
+        return (workedMs.toDouble() / scaleMs).coerceIn(0.0, 1.0)
+    }
+
     val worked: String get() = formatWorked(workedMs)
 }
 
@@ -258,6 +275,29 @@ data class StudyHistory(
     /** This week against last, positive for better. Zero when unknown. */
     val weekChangeMs: Long
         get() = if (previousWeekMs <= 0L) 0L else weekMs - previousWeekMs
+
+    /**
+     * What the top of the chart is worth.
+     *
+     * The goal, or the best day if you beat it, plus a tenth so the tallest
+     * bar does not touch the ceiling. Decided here rather than in each chart
+     * because two devices scaling the same records differently would draw the
+     * same fortnight as two different shapes, which is the thing this file
+     * exists to prevent.
+     *
+     * Never zero: a chart with no goal and no work still has to divide by
+     * something, and every bar in it is zero anyway.
+     */
+    val scaleMs: Long
+        get() {
+            val top = maxOf(goalMs, bestMs)
+            if (top <= 0L) return 1L
+            return top + top / 10
+        }
+
+    /** Where the dotted line sits, as a fraction of the plot. */
+    val goalHeight: Double
+        get() = if (scaleMs <= 0L) 0.0 else (goalMs.toDouble() / scaleMs).coerceIn(0.0, 1.0)
 
     val daysMet: Int get() = bars.count { it.met }
 
