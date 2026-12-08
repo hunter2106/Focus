@@ -518,8 +518,13 @@ private fun stringsFrom(array: org.json.JSONArray?): List<String> {
  * field quietly accepted at the wrong type is how half of one gets through.
  * The desktop sends JSON integers, so anything else is a payload this build
  * should not be acting on.
+ *
+ * Internal rather than private since the effort clock, which is stored as
+ * json of its own and has to be read back by the same rule. Copying four
+ * lines into the other file would have been four lines that could come to
+ * disagree about what a number is.
  */
-private fun JSONObject.wholeNumberOrNull(key: String): Long? = when (val value = opt(key)) {
+internal fun JSONObject.wholeNumberOrNull(key: String): Long? = when (val value = opt(key)) {
     is Int -> value.toLong()
     is Long -> value
     else -> null

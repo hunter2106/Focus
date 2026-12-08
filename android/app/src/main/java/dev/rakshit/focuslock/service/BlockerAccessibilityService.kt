@@ -80,6 +80,23 @@ class BlockerAccessibilityService : AccessibilityService() {
     @Volatile
     private var effectiveMs: Long = 0L
 
+    /**
+     * When the clock this service is reading was last moved.
+     *
+     * Kept so this service can notice that nothing is moving it. The clock is
+     * advanced by the foreground service, and Android kills foreground
+     * services: if that happens mid session the figure here freezes, and a
+     * frozen figure inside a focus phase means the phone blocks for ever with
+     * no amount of work able to end it. So a stamp that has gone stale is
+     * taken as a sign to wake the thing that keeps it.
+     */
+    @Volatile
+    private var clockStampMs: Long = 0L
+
+    /** When this service last asked for the clock to be kept, so it does not ask on every event. */
+    @Volatile
+    private var lastNudgeMs: Long = 0L
+
     @Volatile
     private var blocked: Set<String> = emptySet()
 
@@ -128,7 +145,10 @@ class BlockerAccessibilityService : AccessibilityService() {
             // Zero when there is nothing to read, which is the start of the
             // plan: a focus phase, so blocked. The unsafe default would be
             // elapsed time, and it is not available here by construction.
-            store.effort.collectLatest { effectiveMs = it?.effectiveMs ?: 0L }
+            store.effort.collectLatest {
+                effectiveMs = it?.effectiveMs ?: 0L
+                clockStampMs = it?.updatedWallMs ?: 0L
+            }
         }
         scope.launch {
             store.mirroring.collectLatest { on ->
@@ -136,6 +156,27 @@ class BlockerAccessibilityService : AccessibilityService() {
                 mirroring = if (on) scope.launch { followTheLaptop(store) } else null
             }
         }
+    }
+
+    /**
+     * Wakes the foreground service if nothing has moved the clock lately.
+     *
+     * The failure this exists for: Android kills the foreground service mid
+     * session, so the clock stops being advanced, so a focus phase can never
+     * be finished and every blocked app stays blocked until the password. It
+     * is the one way the effort clock can make the phone worse than the old
+     * build, and it is worth a cheap check on a path that already runs.
+     *
+     * Only inside a session, only when the stamp is genuinely old, and at
+     * most once a minute, because this runs on every window change on the
+     * phone and starting a service on each one would be its own problem.
+     */
+    private fun nudgeIfTheClockHasStopped() {
+        val now = System.currentTimeMillis()
+        if (clockStampMs > 0L && now - clockStampMs < CLOCK_STALE_MS) return
+        if (now - lastNudgeMs < CLOCK_STALE_MS) return
+        lastNudgeMs = now
+        FocusService.refresh(this)
     }
 
     /**
@@ -243,6 +284,8 @@ class BlockerAccessibilityService : AccessibilityService() {
         val activeSession = session ?: return
         val activePlan = plan ?: return
 
+        nudgeIfTheClockHasStopped()
+
         val phase = activePlan.snapshotAt(effectiveMs)?.kind
 
         if (!shouldBlock(packageName, phase, blocked, neverBlock)) return
@@ -273,6 +316,18 @@ class BlockerAccessibilityService : AccessibilityService() {
 
     private companion object {
         const val DEBOUNCE_MS = 800L
+
+        /**
+         * How old the clock's stamp has to be before this service assumes
+         * nothing is keeping it.
+         *
+         * The foreground service moves it every five seconds while the
+         * screen is on, so a minute is twelve missed samples: comfortably
+         * past a slow phone and well short of letting a dead keeper go
+         * unnoticed for long. It is also the interval between nudges, which
+         * is why one constant does both jobs.
+         */
+        const val CLOCK_STALE_MS = 60_000L
 
         /**
          * How often to ask the laptop what it is looking at, while

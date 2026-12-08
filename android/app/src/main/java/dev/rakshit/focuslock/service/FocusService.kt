@@ -21,7 +21,15 @@ import dev.rakshit.focuslock.core.buildPlan
 import dev.rakshit.focuslock.core.choiceState
 import dev.rakshit.focuslock.core.chosenTask
 import dev.rakshit.focuslock.core.dayStartWallMs
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import android.os.PowerManager
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import dev.rakshit.focuslock.core.Effort
+import dev.rakshit.focuslock.core.recordFor
+import dev.rakshit.focuslock.core.startedClock
+import dev.rakshit.focuslock.data.ActiveSession
 import dev.rakshit.focuslock.core.formatSpan
 import dev.rakshit.focuslock.core.mayStart
 import dev.rakshit.focuslock.data.FocusStore
@@ -42,11 +50,16 @@ import kotlinx.coroutines.withContext
 /**
  * Owns the running session, and measures how much of it you were here for.
  *
- * The session itself needs no ticking: the phase is a function of the start
- * time, so the only thing that has to happen on a schedule is waking up at the
- * next phase boundary. One exact alarm per phase, and a notification the system
- * counts down on its own, which matters on a Motorola where background loops
- * get killed.
+ * The session used to need no ticking, because the phase was a function of the
+ * start time and the only scheduled thing was waking at the next boundary.
+ * That changed with the effort clock. A focus phase now advances by the work
+ * done in it, so there is no moment to wake at: the boundary arrives when it
+ * is earned, and only something watching can know when that is.
+ *
+ * What survives is the shape. The sampling loop that was there for the
+ * tracking is also the thing that moves the clock, so nothing new wakes up.
+ * The alarm demotes to a backstop, since a focus phase has no deadline, and
+ * a break keeps its real one because a break still ends at a time.
  *
  * The tracking does need a tick, and that is a real cost rather than an
  * oversight. "You stopped touching the phone ten seconds ago" cannot be
@@ -89,6 +102,19 @@ class FocusService : Service() {
          */
         private const val FLUSH_MS = 10_000L
 
+        /**
+         * The floor under the backstop alarm during a focus phase.
+         *
+         * A focus phase has no deadline any more, so there is nothing for an
+         * exact alarm to be exact about: the remaining figure is effort, and
+         * the wall clock time it will take is unknown and possibly infinite.
+         * The alarm becomes a safety net for the case where this process was
+         * killed and nothing else wakes it, and the floor is what stops a
+         * stalled clock from re-arming an alarm every few milliseconds for
+         * the rest of the day.
+         */
+        private const val BACKSTOP_MS = 60_000L
+
         const val ACTION_START = "dev.rakshit.focuslock.action.START"
         const val ACTION_END = "dev.rakshit.focuslock.action.END"
         const val ACTION_REFRESH = "dev.rakshit.focuslock.action.REFRESH"
@@ -104,6 +130,36 @@ class FocusService : Service() {
             context.startForegroundService(intent)
         }
     }
+
+    /**
+     * Whether the screen is on, as the system last said.
+     *
+     * A flow rather than a question asked on each pass, because the sampling
+     * loop has to be able to stop and be woken: with the screen off there is
+     * nothing to measure, and a loop that kept waking to find that out would
+     * be the cost the gate exists to remove.
+     */
+    private val screenOn = MutableStateFlow(true)
+
+    /**
+     * Registered for the length of a session and unregistered with it.
+     *
+     * Dynamic rather than declared in the manifest, because ACTION_SCREEN_ON
+     * cannot be received any other way: Android stopped delivering it to
+     * manifest receivers precisely so that every app on the phone would not
+     * wake when you looked at it.
+     */
+    private val screenWatch = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            screenOn.value = when (intent?.action) {
+                Intent.ACTION_SCREEN_ON -> true
+                Intent.ACTION_SCREEN_OFF -> false
+                else -> return
+            }
+        }
+    }
+
+    private var watchingTheScreen = false
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var store: FocusStore
@@ -123,6 +179,7 @@ class FocusService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        stopWatchingTheScreen()
         scope.cancel()
         super.onDestroy()
     }
@@ -187,11 +244,16 @@ class FocusService : Service() {
         }
 
         val plan = session.settings.buildPlan()
-        // The effort banked, read from what the laptop last said. Nothing in
-        // this process measures it, and nothing in it may guess: a session
-        // this phone cannot hear about stands still rather than running on,
-        // which keeps a block blocked instead of ending it early.
-        val snapshot = plan.snapshotAt(store.effectiveNow())
+        // Moved before it is read, so an alarm that fired at a break's
+        // boundary finds the break actually spent. Without this the clock
+        // only ever moved in the sampling loop, which does not run while the
+        // screen is off, so a break slept through stayed unspent until the
+        // screen came on and the notification said you were still in it.
+        //
+        // A break is the case that needs it, because a break is time
+        // passing. A focus phase advances by nothing here, since there is no
+        // activity to credit while nobody is sampling, which is correct.
+        val snapshot = plan.snapshotAt(advanceFromStore(session).effectiveMs)
 
         if (snapshot == null) {
             endSession(completed = true)
@@ -199,7 +261,13 @@ class FocusService : Service() {
         }
 
         notificationManager().notify(ID_SESSION, sessionNotification(snapshot))
-        scheduleBoundaryAlarm(snapshot.remainingMs)
+        // A break ends at a time, so it keeps the exact alarm at that time.
+        // A focus phase does not, so its alarm is a backstop with a floor
+        // under it: see BACKSTOP_MS.
+        scheduleBoundaryAlarm(
+            if (snapshot.kind.isFocus) maxOf(snapshot.remainingMs, BACKSTOP_MS)
+            else snapshot.remainingMs,
+        )
         startTracking()
     }
 
@@ -211,21 +279,68 @@ class FocusService : Service() {
      * process, is measured too. Idempotent: a loop already running is left
      * alone, because two would credit every span twice.
      */
+    /**
+     * Starts listening for the screen going on and off, once per session.
+     *
+     * The flow is seeded from the system rather than assumed, because the
+     * first thing the loop does is ask: a service started while the screen
+     * was already off would otherwise sample once against a default of true.
+     */
+    private fun watchTheScreen() {
+        if (watchingTheScreen) return
+        screenOn.value = isScreenOn()
+        registerReceiver(
+            screenWatch,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
+            },
+        )
+        watchingTheScreen = true
+    }
+
+    private fun stopWatchingTheScreen() {
+        if (!watchingTheScreen) return
+        runCatching { unregisterReceiver(screenWatch) }
+        watchingTheScreen = false
+        // Left true on the way out, so a loop suspended on it cannot be left
+        // waiting for a receiver that is no longer registered.
+        screenOn.value = true
+    }
+
     private fun startTracking() {
+        watchTheScreen()
         if (tracking?.isActive == true) return
         tracking = scope.launch {
             val ledger = ActivityLedger(store.activityRecordsNow())
             var lastFlushMs = 0L
             try {
                 while (isActive) {
+                    if (!isScreenOn()) {
+                        // Nothing is earnable with the screen off: InputWatch
+                        // refuses input there, so every sample would credit
+                        // zero. So the loop stops rather than running through
+                        // the night to say nothing, and the screen coming on
+                        // is what starts it again.
+                        //
+                        // The clock does not fall behind for it. The next
+                        // sample measures the whole span at once, which a
+                        // break spends in full because a break is time
+                        // passing, and a focus phase spends none of, because
+                        // nobody was there. Catching up is the same
+                        // arithmetic as keeping up.
+                        awaitScreenOn()
+                        continue
+                    }
                     val session = store.activeSessionNow()
                     val nowWallMs = System.currentTimeMillis()
                     val nowRealtimeMs = SystemClock.elapsedRealtime()
                     val task = creditedTo(nowWallMs)
-                    // Read once per sample and used for both the phase and
-                    // the badge's denominator, so the two cannot disagree
-                    // about where in the session this span landed.
-                    val effort = store.effortNow()?.pair ?: Effort()
+                    // The clock moves first, and the sample is taken against
+                    // where it moved to. The other order would credit this
+                    // span to the phase the last one ended in, which at a
+                    // boundary is the wrong side of it.
+                    val effort = advanceTheClock(ledger, session, nowWallMs, nowRealtimeMs)
                     ledger.sample(
                         session = session?.let { LocalSession(it.start, it.settings) },
                         nowWallMs = nowWallMs,
@@ -261,6 +376,83 @@ class FocusService : Service() {
             }
         }
     }
+
+    /**
+     * The same as [advanceTheClock], from the hours on disk rather than from
+     * a ledger in memory.
+     *
+     * For the paths with no ledger to hand: an alarm, a boot, a refresh
+     * asked for from the UI or by the blocker noticing the clock had stopped.
+     * The stored figure is up to one flush behind the ledger's, which costs
+     * at most that much credit and never invents any.
+     */
+    private suspend fun advanceFromStore(session: ActiveSession): Effort {
+        val worked = recordFor(store.activityRecordsNow(), session.start.wallMs)?.workedMs ?: 0L
+        val nowWallMs = System.currentTimeMillis()
+        val nowRealtimeMs = SystemClock.elapsedRealtime()
+        val before = store.effortNow()
+            ?: startedClock(session.start.wallMs, nowWallMs, nowRealtimeMs)
+        val moved = before.advanced(
+            plan = session.settings.buildPlan(),
+            nowWallMs = nowWallMs,
+            nowRealtimeMs = nowRealtimeMs,
+            workedTotalMs = worked,
+        )
+        store.saveEffortClock(moved)
+        return moved.pair
+    }
+
+    /**
+     * Moves this phone's effort clock on, writes it down, and returns it.
+     *
+     * The claim is the ledger's own cumulative figure for this session: how
+     * much of it this phone has watched you work, in total. Cumulative for
+     * the same reason it is cumulative on the wire, which is that it can then
+     * be replayed, dropped or duplicated without costing anything.
+     *
+     * Every clamp is the same one the daemon applies, from the same file, and
+     * the span is measured on elapsedRealtime, which counts sleep and cannot
+     * be wound. So this phone cannot hand itself a block it did not work for
+     * any more than a reporter can hand the laptop one.
+     */
+    private suspend fun advanceTheClock(
+        ledger: ActivityLedger,
+        session: ActiveSession?,
+        nowWallMs: Long,
+        nowRealtimeMs: Long,
+    ): Effort {
+        if (session == null) return Effort()
+        val plan = session.settings.buildPlan()
+        val before = store.effortNow()
+            ?: startedClock(session.start.wallMs, nowWallMs, nowRealtimeMs)
+        val worked = recordFor(ledger.records, session.start.wallMs)?.workedMs ?: 0L
+        val moved = before.advanced(
+            plan = plan,
+            nowWallMs = nowWallMs,
+            nowRealtimeMs = nowRealtimeMs,
+            workedTotalMs = worked,
+        )
+        // Written every sample rather than on a throttle of its own. The
+        // laptop throttles because it ticks once a second; this ticks once
+        // every five, and a phase change has to reach the disk at once
+        // because the blocker reads it from there and nothing else tells it.
+        store.saveEffortClock(moved)
+        return moved.pair
+    }
+
+    /**
+     * Suspends until the screen comes on, or the session ends.
+     *
+     * A receiver registered for the length of the session rather than a
+     * polling loop, because a loop that woke to ask whether the screen was
+     * on would be the thing the gate exists to avoid.
+     */
+    private suspend fun awaitScreenOn() {
+        screenOn.first { it }
+    }
+
+    private fun isScreenOn(): Boolean =
+        getSystemService(PowerManager::class.java)?.isInteractive ?: true
 
     /**
      * Which of the day's tasks this moment counts towards, or nothing.
@@ -327,6 +519,7 @@ class FocusService : Service() {
         // would be measuring a session that no longer exists.
         tracking?.cancel()
         tracking = null
+        stopWatchingTheScreen()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }

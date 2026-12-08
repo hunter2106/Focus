@@ -370,3 +370,291 @@ class RemoteEffortTest {
         assertEquals(120_000L, effort.effectiveMs)
     }
 }
+
+/**
+ * Tests for this phone keeping its own effort clock.
+ *
+ * The arithmetic is the fixture's and is tested above. What is only true on
+ * this side is the clock around it: which span it measures, what a reboot
+ * does to it, and that nothing can make it go backwards. The last of those
+ * is the whole reason the phone is allowed to advance anything at all.
+ */
+class TheClockThisPhoneKeeps {
+
+    private val plan = FocusSettings(
+        focusMinutes = 25,
+        shortBreakMinutes = 5,
+        focusBlocksPerSet = 4,
+        sets = 1,
+    ).buildPlan()
+
+    private val focusMs = 25 * 60_000L
+    private val start = 1_700_000_000_000L
+    private val bootUptimeMs = 400_000L
+
+    private fun fresh(atWallMs: Long = start, atRealtimeMs: Long = bootUptimeMs) =
+        startedClock(start, atWallMs, atRealtimeMs)
+
+    @Test
+    fun `a fresh clock has banked nothing and is stamped now`() {
+        val clock = fresh()
+        assertEquals(0L, clock.effectiveMs)
+        assertEquals(0L, clock.focusWallMs)
+        assertEquals(start, clock.updatedWallMs)
+        assertEquals(bootUptimeMs, clock.updatedRealtimeMs)
+        // Stamped as having just moved, or every session would open by
+        // announcing that it is waiting for you.
+        assertEquals(0L, clock.quietForMs(start))
+    }
+
+    @Test
+    fun `the span is measured on the clock that counts sleep`() {
+        val clock = fresh()
+        assertEquals(10_000L, clock.spanSince(start + 999_999L, bootUptimeMs + 10_000L))
+    }
+
+    @Test
+    fun `a wound wall clock cannot buy a single millisecond`() {
+        // The reason the span is not measured on the wall at all while the
+        // phone is up: the wall clock is something a user can set.
+        val clock = fresh()
+        assertEquals(0L, clock.spanSince(start + 10 * 60_000L, bootUptimeMs))
+    }
+
+    @Test
+    fun `a restart falls back to the wall clock`() {
+        // elapsedRealtime restarts near zero, so a reading smaller than the
+        // stamp is the phone having rebooted. The wall difference is the only
+        // honest measure of the gap.
+        val clock = fresh()
+        assertEquals(
+            3 * 60_000L,
+            clock.spanSince(start + 3 * 60_000L, 5_000L),
+        )
+    }
+
+    @Test
+    fun `and a backwards wall clock across a restart credits nothing`() {
+        assertEquals(0L, fresh().spanSince(start - 60_000L, 5_000L))
+    }
+
+    @Test
+    fun `a clock that was never stamped has no span`() {
+        // Zero is how the defaults say "never stamped". Without the guard a
+        // hand built clock would be handed every millisecond since 1970.
+        assertEquals(0L, EffortClock(start).spanSince(start, bootUptimeMs))
+    }
+
+    @Test
+    fun `working moves it by the work and not by the span`() {
+        val clock = fresh().advanced(
+            plan = plan,
+            nowWallMs = start + 20_000L,
+            nowRealtimeMs = bootUptimeMs + 20_000L,
+            workedTotalMs = 5_000L,
+        )
+        assertEquals(5_000L, clock.effectiveMs)
+        // And the whole span is wall clock time inside the block, which is
+        // the denominator the worked share is drawn against.
+        assertEquals(20_000L, clock.focusWallMs)
+        assertEquals(5_000L, clock.creditedTotalMs)
+    }
+
+    @Test
+    fun `sitting through a span moves nothing but the cost`() {
+        val clock = fresh().advanced(plan, start + 60_000L, bootUptimeMs + 60_000L, 0L)
+        assertEquals(0L, clock.effectiveMs)
+        assertEquals(60_000L, clock.focusWallMs)
+        assertTrue(clock.stalled(plan))
+    }
+
+    @Test
+    fun `a cumulative claim is not spent twice`() {
+        // The property that makes the figure safe to replay: the ledger's
+        // total is restated every sample, and only what is new is credited.
+        var clock = fresh()
+        clock = clock.advanced(plan, start + 5_000L, bootUptimeMs + 5_000L, 5_000L)
+        clock = clock.advanced(plan, start + 10_000L, bootUptimeMs + 10_000L, 5_000L)
+        clock = clock.advanced(plan, start + 15_000L, bootUptimeMs + 15_000L, 5_000L)
+        assertEquals(5_000L, clock.effectiveMs)
+    }
+
+    @Test
+    fun `and a claim that went backwards stalls rather than rewinds`() {
+        var clock = fresh().advanced(plan, start + 5_000L, bootUptimeMs + 5_000L, 5_000L)
+        clock = clock.advanced(plan, start + 10_000L, bootUptimeMs + 10_000L, 0L)
+        assertEquals(5_000L, clock.effectiveMs)
+    }
+
+    @Test
+    fun `a quiet spell is measured from when it last moved`() {
+        var clock = fresh().advanced(plan, start + 5_000L, bootUptimeMs + 5_000L, 5_000L)
+        assertEquals(0L, clock.quietForMs(start + 5_000L))
+        clock = clock.advanced(plan, start + 65_000L, bootUptimeMs + 65_000L, 5_000L)
+        assertEquals(60_000L, clock.quietForMs(start + 65_000L))
+    }
+
+    @Test
+    fun `a break advances with nobody touching the phone`() {
+        val resting = fresh().copy(effectiveMs = focusMs)
+        val clock = resting.advanced(plan, start + 60_000L, bootUptimeMs + 60_000L, 0L)
+        assertEquals(focusMs + 60_000L, clock.effectiveMs)
+        assertEquals(0L, clock.focusWallMs)
+        assertFalse(clock.stalled(plan))
+    }
+
+    @Test
+    fun `a screen off stretch is caught up in one span`() {
+        // The whole reason the sampling loop may stop while the screen is
+        // off: catching up is the same arithmetic as keeping up. Six hours
+        // asleep mid break spends the break and no more.
+        val resting = fresh().copy(effectiveMs = focusMs)
+        val sixHours = 6 * 60 * 60_000L
+        val clock = resting.advanced(plan, start + sixHours, bootUptimeMs + sixHours, 0L)
+        assertEquals(focusMs + 5 * 60_000L, clock.effectiveMs)
+        // Landing exactly on the boundary puts you at the start of the phase
+        // after it, which is the second focus block: the break is spent, and
+        // the six hours beyond it bought nothing.
+        assertEquals(3, plan.snapshotAt(clock.effectiveMs)!!.humanIndex)
+        assertTrue(plan.snapshotAt(clock.effectiveMs)!!.kind.isFocus)
+    }
+
+    @Test
+    fun `and a focus block slept through is exactly where it was`() {
+        val sixHours = 6 * 60 * 60_000L
+        val clock = fresh().advanced(plan, start + sixHours, bootUptimeMs + sixHours, 0L)
+        assertEquals(0L, clock.effectiveMs)
+    }
+
+    @Test
+    fun `the laptop's larger figure raises this one`() {
+        val mine = fresh().advanced(plan, start + 5_000L, bootUptimeMs + 5_000L, 5_000L)
+        val theirs = RemoteEffort(
+            effectiveMs = 10 * 60_000L,
+            focusWallMs = 20 * 60_000L,
+            stalled = false,
+            updatedWallMs = start + 60_000L,
+            movedWallMs = start + 60_000L,
+        )
+        val raised = mine.raisedTo(theirs, start + 60_000L, bootUptimeMs + 60_000L)
+        assertEquals(10 * 60_000L, raised.effectiveMs)
+        assertEquals(20 * 60_000L, raised.focusWallMs)
+    }
+
+    @Test
+    fun `and a smaller one leaves it alone`() {
+        // The laptop not having heard about work done here is not evidence
+        // that it did not happen. Lowering would move the phase backwards.
+        val mine = fresh().copy(effectiveMs = 10 * 60_000L, focusWallMs = 12 * 60_000L)
+        val behind = RemoteEffort(
+            effectiveMs = 60_000L,
+            focusWallMs = 60_000L,
+            stalled = true,
+            updatedWallMs = start + 60_000L,
+            movedWallMs = start + 60_000L,
+        )
+        val after = mine.raisedTo(behind, start + 60_000L, bootUptimeMs + 60_000L)
+        assertEquals(10 * 60_000L, after.effectiveMs)
+        assertEquals(12 * 60_000L, after.focusWallMs)
+    }
+
+    @Test
+    fun `each half is raised on its own`() {
+        """
+        The case the early return does not cover, and the one the maximum is
+        actually there for: the laptop has seen more wall clock time inside
+        the blocks than this phone has, because it sat watching the block
+        while the work was happening on the phone, but it has banked less
+        effort because it did not see that work.
+
+        Taking its figures as a pair would lower the effort to raise the
+        cost, which moves the phase backwards, which is the one thing no
+        input is allowed to do.
+        """
+        val mine = fresh().copy(effectiveMs = 10 * 60_000L, focusWallMs = 60_000L)
+        val theirs = RemoteEffort(
+            effectiveMs = 60_000L,
+            focusWallMs = 40 * 60_000L,
+            stalled = true,
+            updatedWallMs = start + 60_000L,
+            movedWallMs = start + 60_000L,
+        )
+        val after = mine.raisedTo(theirs, start + 60_000L, bootUptimeMs + 60_000L)
+        assertEquals(10 * 60_000L, after.effectiveMs)
+        assertEquals(40 * 60_000L, after.focusWallMs)
+    }
+
+    @Test
+    fun `being raised moves the stamps with the figure`() {
+        // Without this the next span would be measured from a moment the
+        // clock never advanced in, and the gap would be credited twice.
+        val mine = fresh()
+        val theirs = RemoteEffort(60_000L, 60_000L, false, start + 30_000L, start + 30_000L)
+        val raised = mine.raisedTo(theirs, start + 30_000L, bootUptimeMs + 30_000L)
+        assertEquals(start + 30_000L, raised.updatedWallMs)
+        assertEquals(bootUptimeMs + 30_000L, raised.updatedRealtimeMs)
+        assertEquals(0L, raised.spanSince(start + 30_000L, bootUptimeMs + 30_000L))
+    }
+
+    @Test
+    fun `nothing in any order makes it go backwards`() {
+        var clock = fresh()
+        var highest = 0L
+        val spans = listOf(0L, 5_000L, -1_000L, 60_000L, 1L)
+        val claims = listOf(0L, 5_000L, -5_000L, 10 * 60_000L, 1L)
+        var at = 0L
+        for (span in spans) {
+            for (claim in claims) {
+                at += span
+                clock = clock.advanced(plan, start + at, bootUptimeMs + at, claim)
+                assertTrue("went backwards on span=$span claim=$claim", clock.effectiveMs >= highest)
+                highest = clock.effectiveMs
+                val behind = RemoteEffort(claim, claim, false, start + at, start + at)
+                clock = clock.raisedTo(behind, start + at, bootUptimeMs + at)
+                assertTrue("raising lowered it", clock.effectiveMs >= highest)
+                highest = clock.effectiveMs
+            }
+        }
+    }
+
+    @Test
+    fun `it belongs to one session and disowns every other`() {
+        assertTrue(fresh().belongsTo(start))
+        assertFalse(fresh().belongsTo(start + 1))
+    }
+
+    @Test
+    fun `it survives being written down and read back`() {
+        val clock = fresh().advanced(plan, start + 5_000L, bootUptimeMs + 5_000L, 4_000L)
+        assertEquals(clock, parseClock(clockToJson(clock)))
+    }
+
+    @Test
+    fun `half a stored clock is no clock at all`() {
+        // Defaulting the credited total would re-credit everything already
+        // spent the next time it was read.
+        val whole = clockToJson(fresh())
+        for (missing in listOf(
+            "session_start_wall_ms", "effective_ms", "focus_wall_ms",
+            "credited_total_ms", "updated_wall_ms", "updated_realtime_ms",
+        )) {
+            val json = JSONObject(whole)
+            json.remove(missing)
+            assertNull("accepted a clock with no $missing", parseClock(json.toString()))
+        }
+    }
+
+    @Test
+    fun `rubbish is refused rather than guessed at`() {
+        for (raw in listOf(null, "", "   ", "not json", "[]", "7", "{}")) {
+            assertNull(parseClock(raw))
+        }
+    }
+
+    @Test
+    fun `a negative figure on disk is refused, because there is no honest reading`() {
+        val json = JSONObject(clockToJson(fresh()))
+        json.put("effective_ms", -1)
+        assertNull(parseClock(json.toString()))
+    }
+}
