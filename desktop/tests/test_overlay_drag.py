@@ -310,7 +310,7 @@ class HoverControls(unittest.TestCase):
         # be pressed, which is why this no longer hides itself when idle.
         from focus.core.display import overlay_state
 
-        state = overlay_state(None, 1, 1)
+        state = overlay_state(None, 0, 1)
         self.assertFalse(state.visible)
         self.window.apply(state)
         self.assertEqual(self.window.clock.get_text(), "Ready")
@@ -320,7 +320,7 @@ class HoverControls(unittest.TestCase):
         from focus.core.plan import FocusSettings, Session, SessionStart
 
         start = SessionStart(wall_ms=1_000_000, boot_ms=1_000)
-        state = overlay_state(Session(FocusSettings(), start), 1_060_000, 61_000)
+        state = overlay_state(Session(FocusSettings(), start), 60_000, 1_060_000)
         self.window.apply(state)
         self.assertEqual(self.window.clock.get_text(), "24:00")
 
@@ -329,7 +329,7 @@ class HoverControls(unittest.TestCase):
         # times a second kept it on screen permanently.
         from focus.core.display import overlay_state
 
-        state = overlay_state(None, 1, 1)
+        state = overlay_state(None, 0, 1)
         self.window.apply(state)
         calls = []
         self.window.set_tooltip_text = lambda text: calls.append(text)
@@ -341,13 +341,13 @@ class HoverControls(unittest.TestCase):
         from focus.core.display import overlay_state
         from focus.core.plan import FocusSettings, Session, SessionStart
 
-        self.window.apply(overlay_state(None, 1, 1))
+        self.window.apply(overlay_state(None, 0, 1))
         calls = []
         self.window.set_tooltip_text = lambda text: calls.append(text)
         start = SessionStart(wall_ms=1_000_000, boot_ms=1_000)
         session = Session(FocusSettings(), start)
         for offset in (60_000, 61_000, 62_000):
-            self.window.apply(overlay_state(session, 1_000_000 + offset, 1_000 + offset))
+            self.window.apply(overlay_state(session, offset, 1_000_000 + offset))
         self.assertEqual(len(calls), 1, "the clock changing should not reset it")
 
     def _classes(self, widget):
@@ -358,11 +358,11 @@ class HoverControls(unittest.TestCase):
         from focus.core.plan import FocusSettings, Session, SessionStart
 
         if kind == "idle":
-            return overlay_state(None, 1, 1)
+            return overlay_state(None, 0, 1)
         start = SessionStart(wall_ms=1_000_000, boot_ms=1_000)
         session = Session(FocusSettings(), start)
         offset = 60_000 if kind == "focus" else 26 * 60_000
-        return overlay_state(session, 1_000_000 + offset, 1_000 + offset)
+        return overlay_state(session, offset, 1_000_000 + offset)
 
     def test_the_whole_card_takes_the_phase_colour(self):
         # Not just the progress bar. A 3px bar is the least visible part of a
@@ -458,7 +458,10 @@ class TheTrackedTimeOnTheTimer(unittest.TestCase):
             def all_records(inner):
                 return ()
 
-            def sample(inner, session, now_wall_ms, now_boot_ms, task="", **extra):
+            def sample(
+                inner, session, now_wall_ms, now_boot_ms, effective_ms=0,
+                task="", **extra,
+            ):
                 # **extra rather than the exact signature, and the extras are
                 # recorded so a test can still check what the timer passes.
                 # A fake that mirrors the real signature field by field turns
@@ -1243,7 +1246,7 @@ class TheWindowShowsTheNewDetail(unittest.TestCase):
 
         start = SessionStart(1_700_000_000_000, 0)
         session = Session(FocusSettings(focus_minutes=25), start)
-        state = overlay_state(session, start.wall_ms, start.boot_ms,
+        state = overlay_state(session, 0, start.wall_ms,
                               blocking=("discord", "slack"))
         self.window.apply_holding(state)
         self.assertEqual(self.window.holding.get_text(), "Holding discord, slack")
@@ -1252,7 +1255,7 @@ class TheWindowShowsTheNewDetail(unittest.TestCase):
     def test_the_holding_line_is_hidden_with_no_session(self):
         from focus.core.display import overlay_state
 
-        self.window.apply_holding(overlay_state(None, 1, 1))
+        self.window.apply_holding(overlay_state(None, 0, 1))
         self.assertFalse(self.window.holding.get_visible())
 
     def test_the_bars_are_thicker_than_they_were(self):

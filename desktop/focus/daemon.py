@@ -210,11 +210,12 @@ class Loop:
     def run_once(self) -> Tick:
         """One iteration: decide, act, report anything worth reporting."""
         state = self.store.load()
-        self.keep_the_clock(state)
+        clock = self.keep_the_clock(state)
         decision = tick(
             session=state.session if state else None,
-            now_wall_ms=self.wall(),
-            now_boot_ms=self.boot(),
+            # No clock means no effort banked, which means the session is at
+            # its beginning. Never wall elapsed: see tick's docstring.
+            effective_ms=clock.effective_ms if clock else 0,
             poll_ms=self.poll_ms,
         )
 
@@ -344,6 +345,10 @@ def main(argv: list[str] | None = None) -> int:
                 host=args.host,
                 port=args.port,
                 log=loop.log,
+                # The same store the loop writes, so the API answers with
+                # the clock this daemon is keeping rather than opening a
+                # second one at the default path.
+                clocks=loop.clocks,
             )
             port = server.start()
             advertiser = Advertiser(port=port, log=loop.log)

@@ -84,7 +84,8 @@ from .reporting import HistoryReporter, ProgressReporter
 from .watching import FocusUnavailable, FocusWatcher  # noqa: E402
 from .single import OVERLAY_INSTANCE, claim  # noqa: E402
 from .daemon import now_boot_ms, now_wall_ms  # noqa: E402
-from .store import SessionStore  # noqa: E402
+from .effortread import effective_now  # noqa: E402
+from .store import EffectiveStore, SessionStore  # noqa: E402
 from .tracking import (  # noqa: E402
     ActiveStore,
     ActivityStore,
@@ -589,9 +590,19 @@ class SegmentStrip:
 
 
 class Overlay(Gtk.Window):
-    def __init__(self, store: SessionStore, tracker: Tracker | None = None):
+    def __init__(
+        self,
+        store: SessionStore,
+        tracker: Tracker | None = None,
+        clocks: EffectiveStore | None = None,
+    ):
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
         self.store = store
+        # Read only. The daemon owns the effort clock and is its only
+        # writer; this window reads it to know how far through the session
+        # it is, and falls back to wall elapsed when there is no daemon, so
+        # a checkout with nothing installed still shows a timer.
+        self.clocks = clocks if clocks is not None else EffectiveStore()
         # This process is the one that counts the time, and it is the only one
         # that may: two of them would credit the same second twice. It is this
         # one because it is single instanced by the lock claimed in main()
@@ -1551,8 +1562,7 @@ class Overlay(Gtk.Window):
         day = self.days.get()
         controls = controls_for(
             session=session,
-            now_wall_ms=wall_ms,
-            now_boot_ms=boot_ms,
+            effective_ms=effective_now(session, wall_ms, boot_ms, self.clocks),
             hovered=self._hovered,
             day=day,
             choice=choice_state(day, self.choices.load(), day_start_wall_ms(wall_ms)),
@@ -1580,10 +1590,14 @@ class Overlay(Gtk.Window):
         stored = self.store.load()
         session = stored.session if stored else None
         wall_ms, boot_ms = now_wall_ms(), now_boot_ms()
+        # Read once here and passed down, like the clock beside it, so the
+        # countdown, the strip and the tracker cannot disagree about how far
+        # through the session they are within one tick.
+        effort_ms = effective_now(session, wall_ms, boot_ms, self.clocks)
         state = overlay_state(
             session=session,
+            effective_ms=effort_ms,
             now_wall_ms=wall_ms,
-            now_boot_ms=boot_ms,
             blocking=stored.allowlist.freeze if stored else (),
         )
         # A session that arrived from the phone brings the task the phone
@@ -1603,14 +1617,14 @@ class Overlay(Gtk.Window):
                 self.choices.save(adopted)
 
         live = self.tracker.sample(
-            session, wall_ms, boot_ms,
+            session, wall_ms, boot_ms, effort_ms,
             task=stored.allowlist.task if stored else "",
             day=self.days.get(),
             active=self.active.load(),
             chosen=self.choices.load(),
         )
         self.apply(state)
-        self.apply_segments(segments_for(session, wall_ms, boot_ms))
+        self.apply_segments(segments_for(session, effort_ms))
         board = bars_for(self.days.get(), live)
         self.apply_badge(studied_badge(live))
         self.apply_day(board.day)
@@ -1662,10 +1676,12 @@ class Overlay(Gtk.Window):
 
     def current_state(self) -> OverlayState:
         stored = self.store.load()
+        session = stored.session if stored else None
+        wall_ms, boot_ms = now_wall_ms(), now_boot_ms()
         return overlay_state(
-            session=stored.session if stored else None,
-            now_wall_ms=now_wall_ms(),
-            now_boot_ms=now_boot_ms(),
+            session=session,
+            effective_ms=effective_now(session, wall_ms, boot_ms, self.clocks),
+            now_wall_ms=wall_ms,
             blocking=stored.allowlist.freeze if stored else (),
         )
 
@@ -1686,10 +1702,12 @@ def main(argv: list[str] | None = None) -> int:
     store = SessionStore(args.session)
     if args.print_state:
         stored = store.load()
+        session = stored.session if stored else None
+        wall_ms, boot_ms = now_wall_ms(), now_boot_ms()
         state = overlay_state(
-            session=stored.session if stored else None,
-            now_wall_ms=now_wall_ms(),
-            now_boot_ms=now_boot_ms(),
+            session=session,
+            effective_ms=effective_now(session, wall_ms, boot_ms),
+            now_wall_ms=wall_ms,
             blocking=stored.allowlist.freeze if stored else (),
         )
         for field, value in vars(state).items():

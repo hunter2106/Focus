@@ -163,7 +163,7 @@ class TheDaemonsSideOfIt(unittest.TestCase):
             Request("POST", "/progress", token=token,
                     body=json.dumps(body).encode() if body is not None else b"junk",
                     client=client),
-            self.state, now, 0, "secret",
+            self.state, now, 0, 0, "secret",
         )
 
     def test_this_machine_may_report(self):
@@ -209,7 +209,7 @@ class TheDaemonsSideOfIt(unittest.TestCase):
 
     def test_reading_is_not_reporting(self):
         out = handle(Request("GET", "/progress", client="127.0.0.1"),
-                     self.state, 10_000, 0, "secret")
+                     self.state, 10_000, 0, 0, "secret")
         self.assertEqual(out.status, 405)
 
 
@@ -227,7 +227,7 @@ class WhatThePhoneIsTold(unittest.TestCase):
 
     def _payload(self, now):
         return handle(Request("GET", "/session", client="127.0.0.1"),
-                      self.state, now, 0, "secret", report=self.report).payload
+                      self.state, now, 0, 0, "secret", report=self.report).payload
 
     def test_a_fresh_report_is_passed_on(self):
         progress = self._payload(10_000)["progress"]
@@ -243,7 +243,7 @@ class WhatThePhoneIsTold(unittest.TestCase):
 
     def test_none_at_all_is_not_an_error(self):
         payload = handle(Request("GET", "/session", client="127.0.0.1"),
-                         self.state, 10_000, 0, "secret").payload
+                         self.state, 10_000, 0, 0, "secret").payload
         self.assertIsNone(payload["progress"])
 
     def test_the_day_boundary_travels_so_the_phone_can_check_it(self):

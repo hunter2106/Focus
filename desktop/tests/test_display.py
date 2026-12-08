@@ -23,20 +23,27 @@ START = SessionStart(wall_ms=1_700_000_000_000, boot_ms=400_000)
 BLOCKING = ("discord", "vlc")
 
 
-def at(elapsed_ms, settings=None, blocking=BLOCKING):
+def at(effective_ms, settings=None, blocking=BLOCKING):
+    """
+    The window's contents after this much effort.
+
+    The parameter used to be time since the start, and most of these cases
+    read the same either way: the plan does not care where its input came
+    from, which is why switching the input was safe.
+    """
     session = Session(settings or FocusSettings(), START)
-    return overlay_state(session, START.wall_ms + elapsed_ms, START.boot_ms + elapsed_ms, blocking)
+    return overlay_state(session, effective_ms, START.wall_ms + effective_ms, blocking)
 
 
 class WithNoSession(unittest.TestCase):
     def test_there_is_nothing_to_show(self):
-        state = overlay_state(None, 1, 1)
+        state = overlay_state(None, 0, 1)
         self.assertFalse(state.visible)
         self.assertEqual(state.accent, ACCENT_IDLE)
         self.assertEqual(state.clock, "")
 
     def test_the_tooltip_says_so_plainly(self):
-        self.assertEqual(overlay_state(None, 1, 1).tooltip, "No focus session is running")
+        self.assertEqual(overlay_state(None, 0, 1).tooltip, "No focus session is running")
 
 
 class DuringFocus(unittest.TestCase):
@@ -91,8 +98,7 @@ class TimeLeftToFinish(unittest.TestCase):
             FocusSettings(focus_minutes=minutes, focus_blocks_per_set=blocks),
             START,
         )
-        return overlay_state(session, START.wall_ms + elapsed_ms,
-                             START.boot_ms + elapsed_ms)
+        return overlay_state(session, elapsed_ms, START.wall_ms + elapsed_ms,)
 
     def test_at_the_start_it_is_the_whole_plan(self):
         session = Session(FocusSettings(focus_minutes=25, focus_blocks_per_set=4), START)
@@ -122,7 +128,7 @@ class TimeLeftToFinish(unittest.TestCase):
         self.assertGreaterEqual(self._state(total - 1).session_remaining_ms, 0)
 
     def test_there_is_none_without_a_session(self):
-        self.assertEqual(overlay_state(None, 1, 1).session_remaining_ms, 0)
+        self.assertEqual(overlay_state(None, 0, 1).session_remaining_ms, 0)
 
     def test_the_detail_line_carries_it(self):
         detail = self._state(0).detail
@@ -160,15 +166,29 @@ class WhenThePlanEnds(unittest.TestCase):
     def test_a_finished_session_is_not_the_same_as_none_in_the_wording(self):
         total = FocusSettings().build_plan().total_ms
         self.assertEqual(at(total).detail, "Session finished")
-        self.assertEqual(overlay_state(None, 1, 1).detail, "No session")
+        self.assertEqual(overlay_state(None, 0, 1).detail, "No session")
 
 
 class ClockTampering(unittest.TestCase):
-    def test_winding_the_clock_forward_does_not_move_the_timer(self):
+    """
+    The window reads no clock for the countdown any more, so there is
+    nothing here to wind. What is left is the one place a wall clock still
+    reaches the display: the finish time, which is a lower bound.
+    """
+
+    def test_the_countdown_comes_from_the_effort_and_nothing_else(self):
         session = Session(FocusSettings(), START)
-        honest = overlay_state(session, START.wall_ms + 60_000, START.boot_ms + 60_000)
-        cheated = overlay_state(session, START.wall_ms + 9_000_000, START.boot_ms + 60_000)
+        honest = overlay_state(session, 60_000, START.wall_ms + 60_000)
+        cheated = overlay_state(session, 60_000, START.wall_ms + 9_000_000)
         self.assertEqual(honest.clock, cheated.clock)
+
+    def test_only_the_earliest_finish_moves_with_the_wall_clock(self):
+        # Which it must: it is a wall clock time, and saying when the plan
+        # could be done needs to know what time it is now.
+        session = Session(FocusSettings(), START)
+        honest = overlay_state(session, 60_000, START.wall_ms + 60_000)
+        later = overlay_state(session, 60_000, START.wall_ms + 9_000_000)
+        self.assertNotEqual(honest.finish_at, later.finish_at)
 
 
 class HowOftenItLooks(unittest.TestCase):
@@ -202,11 +222,9 @@ class TheHoverControls(unittest.TestCase):
         from focus.core.display import controls_for
 
         if elapsed_ms is None:
-            return controls_for(None, START.wall_ms, START.boot_ms, hovered)
+            return controls_for(None, 0, hovered)
         session = Session(FocusSettings(), START)
-        return controls_for(
-            session, START.wall_ms + elapsed_ms, START.boot_ms + elapsed_ms, hovered
-        )
+        return controls_for(session, elapsed_ms, hovered)
 
     def test_they_appear_on_hover_and_not_otherwise(self):
         self.assertTrue(self._controls(hovered=True).shown)
@@ -252,13 +270,13 @@ class TheHoverControls(unittest.TestCase):
         from focus.core.tasks import CHOICE_NONE, CHOICE_NOTHING, CHOICE_TASK, Day, Task
 
         day = Day(tasks=(Task(name="DSA"),))
-        refused = controls_for(None, START.wall_ms, START.boot_ms, hovered=True,
+        refused = controls_for(None, 0, hovered=True,
                                day=day, choice=CHOICE_NOTHING)
         self.assertFalse(refused.can_start)
         self.assertIn("Pick a task", refused.blocked_reason)
         for choice in (CHOICE_TASK, CHOICE_NONE):
             with self.subTest(choice=choice):
-                allowed = controls_for(None, START.wall_ms, START.boot_ms, hovered=True,
+                allowed = controls_for(None, 0, hovered=True,
                                        day=day, choice=choice)
                 self.assertTrue(allowed.can_start)
                 self.assertEqual(allowed.blocked_reason, "")
@@ -269,7 +287,7 @@ class TheHoverControls(unittest.TestCase):
         from focus.core.display import controls_for
         from focus.core.tasks import CHOICE_NOTHING, Day
 
-        controls = controls_for(None, START.wall_ms, START.boot_ms, hovered=True,
+        controls = controls_for(None, 0, hovered=True,
                                day=Day(), choice=CHOICE_NOTHING)
         self.assertTrue(controls.can_start)
 
@@ -708,8 +726,7 @@ class WhenTheSessionEnds(unittest.TestCase):
 
     def _state(self, elapsed_ms=0):
         session = Session(FocusSettings(focus_minutes=25, focus_blocks_per_set=4), START)
-        return overlay_state(session, START.wall_ms + elapsed_ms,
-                             START.boot_ms + elapsed_ms)
+        return overlay_state(session, elapsed_ms, START.wall_ms + elapsed_ms,)
 
     def test_it_is_the_remaining_time_as_a_clock(self):
         from focus.core.format import format_time_of_day
@@ -726,30 +743,34 @@ class WhenTheSessionEnds(unittest.TestCase):
         """
         self.assertEqual(self._state(0).finish_at, self._state(10 * MINUTE_MS).finish_at)
 
-    def test_the_detail_line_carries_it(self):
-        self.assertIn("ends", self._state().detail)
+    def test_the_detail_line_carries_it_as_the_earliest(self):
+        # "ends 19:42" was a promise the clock can no longer keep: it only
+        # moves while something can see you working, so the time shown is
+        # the soonest it could be and has to say so.
+        detail = self._state().detail
+        self.assertIn("earliest", detail)
+        self.assertNotIn("ends", detail)
 
     def test_there_is_none_without_a_session(self):
-        self.assertEqual(overlay_state(None, 1, 1).finish_at, "")
+        self.assertEqual(overlay_state(None, 0, 1).finish_at, "")
 
 
 class WhatIsBeingHeld(unittest.TestCase):
     def test_it_names_them_during_focus(self):
         session = Session(FocusSettings(focus_minutes=25), START)
-        state = overlay_state(session, START.wall_ms, START.boot_ms,
+        state = overlay_state(session, 0, START.wall_ms,
                               blocking=("discord", "slack"))
         self.assertEqual(state.holding, "discord, slack")
 
     def test_nothing_is_held_during_a_break(self):
         session = Session(FocusSettings(focus_minutes=25, focus_blocks_per_set=4), START)
         during_break = 26 * MINUTE_MS
-        state = overlay_state(session, START.wall_ms + during_break,
-                              START.boot_ms + during_break, blocking=("discord",))
+        state = overlay_state(session, during_break, START.wall_ms + during_break, blocking=("discord",))
         self.assertEqual(state.holding, "nothing")
 
     def test_an_empty_list_says_nothing_rather_than_being_blank(self):
         session = Session(FocusSettings(focus_minutes=25), START)
-        state = overlay_state(session, START.wall_ms, START.boot_ms)
+        state = overlay_state(session, 0, START.wall_ms)
         self.assertEqual(state.holding, "nothing")
 
 
@@ -849,14 +870,12 @@ class ThePlanAsBlocks(unittest.TestCase):
         from focus.core.display import segments_for
 
         session = self._session(**kwargs)
-        return segments_for(
-            session, START.wall_ms + elapsed_ms, START.boot_ms + elapsed_ms
-        )
+        return segments_for(session, elapsed_ms)
 
     def test_with_no_session_there_are_no_blocks(self):
         from focus.core.display import segments_for
 
-        board = segments_for(None, START.wall_ms, START.boot_ms)
+        board = segments_for(None, 0)
         self.assertFalse(board.any)
         self.assertEqual(board.caption, "")
 
@@ -1045,7 +1064,7 @@ class TheBlockStripBothDevicesShare(unittest.TestCase):
             with self.subTest(settings=case["settings"], elapsed=case["elapsed_ms"]):
                 settings = FocusSettings(**case["settings"])
                 session = Session(settings=settings, start=SessionStart(0, 0))
-                board = segments_for(session, case["elapsed_ms"], case["elapsed_ms"])
+                board = segments_for(session, case["elapsed_ms"])
                 self.assertEqual(board.caption, case["caption"])
                 self.assertEqual(board.blocks_done, case["blocks_done"])
                 self.assertEqual(board.blocks_total, case["blocks_total"])

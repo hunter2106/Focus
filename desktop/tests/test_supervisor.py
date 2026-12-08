@@ -7,6 +7,7 @@ second late in one direction leaves a blocked app running and in the other
 leaves it frozen into the break.
 """
 
+import inspect
 import unittest
 
 from focus.core.plan import MINUTE_MS, FocusSettings, PhaseKind, Session, SessionStart
@@ -15,14 +16,21 @@ from focus.core.supervisor import MIN_SLEEP_MS, POLL_MS, Enforcement, tick
 START = SessionStart(wall_ms=1_700_000_000_000, boot_ms=500_000)
 
 
-def at(elapsed_ms: int, settings: FocusSettings | None = None):
+def at(effective_ms: int, settings: FocusSettings | None = None):
+    """
+    The decision after this much effort has been banked.
+
+    Effort, not time since the start. For most of these cases the two read
+    the same, because a plan does not care where its input came from, which
+    is the whole reason switching the input was safe.
+    """
     session = Session(settings or FocusSettings(), START)
-    return tick(session, START.wall_ms + elapsed_ms, START.boot_ms + elapsed_ms)
+    return tick(session, effective_ms)
 
 
 class NoSession(unittest.TestCase):
     def test_nothing_is_held_when_no_session_is_running(self):
-        result = tick(None, 1, 1)
+        result = tick(None, 1)
         self.assertIs(result.enforcement, Enforcement.RELEASE)
         self.assertIsNone(result.phase)
         self.assertFalse(result.should_hold)
@@ -31,10 +39,10 @@ class NoSession(unittest.TestCase):
         # The daemon releases and then clears a finished session, and does
         # nothing at all when there was never one. Folding the two together is
         # the mistake that cost the phone two attempts.
-        self.assertFalse(tick(None, 1, 1).session_over)
+        self.assertFalse(tick(None, 1).session_over)
 
     def test_it_still_waits_a_full_poll_interval(self):
-        self.assertEqual(tick(None, 1, 1).sleep_ms, POLL_MS)
+        self.assertEqual(tick(None, 1).sleep_ms, POLL_MS)
 
 
 class DuringFocus(unittest.TestCase):
@@ -53,15 +61,25 @@ class DuringFocus(unittest.TestCase):
         # until the next boundary.
         self.assertEqual(at(60_000).sleep_ms, POLL_MS)
 
-    def test_it_wakes_exactly_at_the_boundary_when_one_is_close(self):
+    def test_it_cannot_sleep_to_the_boundary_and_must_not_try(self):
+        # remaining_ms is effort remaining now, and when that effort will be
+        # done is not known: it depends on work not yet started. Sleeping it
+        # off would be sleeping through the phase. So focus keeps the poll it
+        # already had, which it needs anyway for apps launched mid phase.
         result = at(25 * MINUTE_MS - 400)
-        self.assertEqual(result.sleep_ms, 400)
+        self.assertEqual(result.remaining_ms, 400)
+        self.assertEqual(result.sleep_ms, POLL_MS)
         self.assertIs(result.enforcement, Enforcement.HOLD)
 
-    def test_the_last_millisecond_does_not_become_a_spin(self):
+    def test_the_last_millisecond_of_effort_does_not_become_a_spin(self):
         result = at(25 * MINUTE_MS - 1)
         self.assertEqual(result.remaining_ms, 1)
-        self.assertEqual(result.sleep_ms, MIN_SLEEP_MS)
+        self.assertEqual(result.sleep_ms, POLL_MS)
+
+    def test_a_stalled_phase_costs_one_wakeup_a_second_and_no_more(self):
+        # The clock standing still is the ordinary case now, not an error,
+        # and it must not turn into a busy loop.
+        self.assertEqual(at(MINUTE_MS).sleep_ms, POLL_MS)
 
 
 class DuringABreak(unittest.TestCase):
@@ -85,8 +103,13 @@ class DuringABreak(unittest.TestCase):
 
     def test_it_wakes_at_the_end_of_the_break_rather_than_after_it(self):
         # Being late here means apps stay frozen into the break, which is the
-        # more annoying direction to be wrong in.
+        # more annoying direction to be wrong in. A break still can sleep to
+        # its boundary, because a break runs on the ordinary clock and that
+        # boundary is a time rather than an amount of work.
         self.assertEqual(at(30 * MINUTE_MS - 250).sleep_ms, 250)
+
+    def test_and_the_last_millisecond_of_a_break_still_does_not_spin(self):
+        self.assertEqual(at(30 * MINUTE_MS - 1).sleep_ms, MIN_SLEEP_MS)
 
 
 class WhenThePlanEnds(unittest.TestCase):
@@ -104,26 +127,36 @@ class WhenThePlanEnds(unittest.TestCase):
 
 
 class ClockTampering(unittest.TestCase):
-    def test_winding_the_wall_clock_forward_does_not_end_a_focus_phase(self):
-        session = Session(FocusSettings(), START)
-        honest = tick(session, START.wall_ms + 60_000, START.boot_ms + 60_000)
-        cheated = tick(session, START.wall_ms + 9_000_000_000, START.boot_ms + 60_000)
-        self.assertEqual(honest, cheated)
-        self.assertIs(cheated.enforcement, Enforcement.HOLD)
+    """
+    There is nothing here to tamper with any more, and that is the test.
 
-    def test_a_clock_that_moves_backwards_reads_as_the_start_of_the_session(self):
+    tick() used to read two clocks and was careful about both. It now takes
+    one number and reads nothing, so winding a clock cannot reach it: a wound
+    clock would have to get past the accumulation first, which is where those
+    cases moved to. See TheSpanTheClockMeasuresForItself and
+    TheClockOnlyEverGoesForward in test_effort.py, which cover the backwards
+    wall clock, the backwards boot clock, the reboot and the suspend.
+    """
+
+    def test_the_decision_takes_no_clock_at_all(self):
+        # A structural test rather than a behavioural one, because the
+        # guarantee is an absence. If a clock ever comes back into this
+        # signature, the thing above stops being true quietly.
+        parameters = set(inspect.signature(tick).parameters)
+        self.assertEqual({"session", "effective_ms", "poll_ms"}, parameters)
+
+    def test_the_same_effort_always_gives_the_same_answer(self):
+        # Which is what makes the daemon, the window and the phone agree
+        # without talking: they are all pure functions of this one number.
         session = Session(FocusSettings(), START)
-        result = tick(session, START.wall_ms - 10_000, START.boot_ms - 10_000)
+        self.assertEqual(tick(session, 60_000), tick(session, 60_000))
+
+    def test_effort_that_went_backwards_reads_as_the_start_of_the_session(self):
+        # Cannot happen, because the clock only ever goes forward, but this
+        # function is not the place that guarantees it.
+        result = tick(Session(FocusSettings(), START), -10_000)
         self.assertIs(result.enforcement, Enforcement.HOLD)
         self.assertEqual(result.remaining_ms, 25 * MINUTE_MS)
-
-    def test_after_a_reboot_the_wall_clock_takes_over(self):
-        session = Session(FocusSettings(), START)
-        # Boot time has gone backwards, which can only mean a reboot, so the
-        # session is two minutes in by the wall clock.
-        result = tick(session, START.wall_ms + 2 * MINUTE_MS, now_boot_ms=3_000)
-        self.assertIs(result.enforcement, Enforcement.HOLD)
-        self.assertEqual(result.remaining_ms, 23 * MINUTE_MS)
 
 
 class EveryPhaseOfAWholeSession(unittest.TestCase):

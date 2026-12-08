@@ -282,7 +282,19 @@ class Session:
     settings: FocusSettings
     start: SessionStart
 
-    def snapshot(self, now_wall_ms: int, now_boot_ms: int) -> PhaseSnapshot | None:
-        return self.settings.build_plan().snapshot_at(
-            elapsed_ms(self.start, now_wall_ms, now_boot_ms)
-        )
+    def snapshot(self, effective_ms: int) -> PhaseSnapshot | None:
+        """
+        Which phase this session is in after effective_ms of effort.
+
+        Effort, not time since the start. A focus phase advances only while
+        something is reporting that you are working, so the number handed in
+        here is accumulated by whoever owns the clock and is not derivable
+        from this session and a reading of the wall.
+
+        The method stays because the plan still belongs to the session, and
+        it takes one argument rather than two clocks so that a caller which
+        has not been told about the effort clock cannot accidentally keep
+        working: passing a pair of timestamps is now a TypeError rather than
+        a session that quietly advances on its own.
+        """
+        return self.settings.build_plan().snapshot_at(effective_ms)

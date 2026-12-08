@@ -30,6 +30,11 @@ HERE = "127.0.0.1"
 NOW = 1_700_000_000_000
 BOOT = 900_000
 
+#: Effort banked, which is what the daemon now hands to handle(). The cases
+#: here were written when it was time since the start, so the default
+#: matches running()'s default elapsed and they go on meaning what they did.
+EFFORT = 60_000
+
 
 def running(elapsed_ms=60_000, settings=None, task="DSA", freeze=("discord",)):
     return StoredState(
@@ -41,8 +46,10 @@ def running(elapsed_ms=60_000, settings=None, task="DSA", freeze=("discord",)):
     )
 
 
-def ask(method, path, token=TOKEN, body=b"", state=None):
-    return handle(Request(method, path, token, body), state, NOW, BOOT, TOKEN)
+def ask(method, path, token=TOKEN, body=b"", state=None, effective_ms=EFFORT):
+    return handle(
+        Request(method, path, token, body), state, NOW, BOOT, effective_ms, TOKEN
+    )
 
 
 class ComparingTokens(unittest.TestCase):
@@ -70,7 +77,7 @@ class ComparingTokens(unittest.TestCase):
 
 class Authentication(unittest.TestCase):
     def test_health_needs_no_token(self):
-        outcome = handle(Request("GET", "/health"), None, NOW, BOOT, TOKEN)
+        outcome = handle(Request("GET", "/health"), None, NOW, BOOT, EFFORT, TOKEN)
         self.assertEqual(outcome.status, 200)
         self.assertEqual(outcome.payload, {"service": "focus", "protocol": PROTOCOL})
 
@@ -78,7 +85,7 @@ class Authentication(unittest.TestCase):
         self.assertEqual(OPEN_PATHS, ("/health",))
 
     def test_health_says_nothing_about_you_or_your_work(self):
-        outcome = handle(Request("GET", "/health"), running(), NOW, BOOT, TOKEN)
+        outcome = handle(Request("GET", "/health"), running(), NOW, BOOT, EFFORT, TOKEN)
         text = json.dumps(outcome.payload)
         self.assertNotIn("DSA", text)
         self.assertNotIn("discord", text)
@@ -86,15 +93,15 @@ class Authentication(unittest.TestCase):
 
     def test_everything_else_refuses_without_a_token(self):
         for method, path in (("GET", "/session"), ("POST", "/session"), ("GET", "/anything")):
-            outcome = handle(Request(method, path), running(), NOW, BOOT, TOKEN)
+            outcome = handle(Request(method, path), running(), NOW, BOOT, EFFORT, TOKEN)
             with self.subTest(method=method, path=path):
                 self.assertEqual(outcome.status, 401)
 
     def test_an_unauthenticated_caller_cannot_tell_which_paths_exist(self):
         # With routing checked first, 404 against 401 maps the whole API
         # without ever holding a token.
-        real = handle(Request("GET", "/session"), None, NOW, BOOT, TOKEN)
-        fake = handle(Request("GET", "/no-such-thing"), None, NOW, BOOT, TOKEN)
+        real = handle(Request("GET", "/session"), None, NOW, BOOT, EFFORT, TOKEN)
+        fake = handle(Request("GET", "/no-such-thing"), None, NOW, BOOT, EFFORT, TOKEN)
         self.assertEqual(real.status, fake.status)
         self.assertEqual(real.payload, fake.payload)
 
@@ -122,7 +129,7 @@ class Routing(unittest.TestCase):
                 self.assertFalse(outcome.stop)
 
     def test_health_only_answers_get(self):
-        self.assertEqual(handle(Request("POST", "/health"), None, NOW, BOOT, TOKEN).status, 405)
+        self.assertEqual(handle(Request("POST", "/health"), None, NOW, BOOT, EFFORT, TOKEN).status, 405)
 
 
 class EndingASession(unittest.TestCase):
@@ -165,7 +172,8 @@ class EndingASession(unittest.TestCase):
         # left on disk is not the harmless leftover it looks like. This is
         # what sudo focusctl stop does with one too.
         over = running(elapsed_ms=10 * 60 * 60 * 1000)
-        self.assertIsNone(over.session.snapshot(NOW, BOOT))
+        finished = FocusSettings().build_plan().total_ms + 1
+        self.assertIsNone(over.session.snapshot(finished))
         outcome = ask("DELETE", "/session", state=over)
         self.assertTrue(outcome.payload["ended"])
         self.assertTrue(outcome.stop)
@@ -179,7 +187,7 @@ class EndingASession(unittest.TestCase):
     def test_ending_needs_the_token(self):
         outcome = handle(
             Request("DELETE", "/session", token=None, client="192.168.1.26"),
-            running(), NOW, BOOT, TOKEN,
+            running(), NOW, BOOT, EFFORT, TOKEN,
         )
         self.assertEqual(outcome.status, 401)
         self.assertFalse(outcome.stop)
@@ -196,7 +204,7 @@ class EndingASession(unittest.TestCase):
         # not be handed a way around it.
         outcome = handle(
             Request("DELETE", "/session", token=None, client="127.0.0.1"),
-            running(), NOW, BOOT, TOKEN,
+            running(), NOW, BOOT, EFFORT, TOKEN,
         )
         self.assertEqual(outcome.status, 401)
         self.assertFalse(outcome.stop)
@@ -240,8 +248,13 @@ class ReadingTheSession(unittest.TestCase):
         self.assertEqual(outcome.payload["allowlist"]["freeze"], ["discord"])
 
     def test_a_finished_session_has_no_phase(self):
+        # Finished means the effort is spent, not that the start time is
+        # old. A session begun yesterday that was never worked is at its
+        # beginning, which is the whole change.
         total = FocusSettings().build_plan().total_ms
-        outcome = ask("GET", "/session", state=running(elapsed_ms=total + 1000))
+        outcome = ask(
+            "GET", "/session", state=running(), effective_ms=total + 1000
+        )
         self.assertEqual(outcome.status, 200)
         self.assertIsNone(outcome.payload["phase"])
         self.assertIsNotNone(outcome.payload["session"])
@@ -281,9 +294,11 @@ class StartingASession(unittest.TestCase):
         # And it lands in the same place in the plan, which is the thing the
         # wall clock was carried for. Boot time is rebuilt locally by adopt.
         self.assertEqual(outcome.start.session.start.boot_ms, BOOT - age)
-        self.assertEqual(
-            outcome.start.session.snapshot(NOW, BOOT).elapsed_in_phase_ms, age
-        )
+        # The start time is kept verbatim, which is what the two devices
+        # compare for identity. Where it lands in the plan is no longer a
+        # function of it: that is the effort clock's answer, and a session
+        # just offered has banked none.
+        self.assertEqual(0, outcome.start.session.snapshot(0).elapsed_in_phase_ms)
 
     def test_the_start_time_comes_back_in_the_reply_unchanged(self):
         # The phone adopts what the reply says, so this is what stops it
@@ -312,16 +327,19 @@ class StartingASession(unittest.TestCase):
                 self.assertEqual(outcome.start.session.start.wall_ms, NOW)
                 self.assertEqual(outcome.start.session.start.boot_ms, BOOT)
 
-    def test_a_session_whose_plan_has_run_out_is_refused_rather_than_saved(self):
-        # Only reachable now that the caller's time is honoured, and only
-        # after a long gap between the two devices. Saving it would have the
-        # daemon log a session, hold nothing, and clear it on its next tick.
+    def test_a_session_offered_with_an_ancient_start_is_taken_and_begins(self):
+        # This used to be refused with a 410, because a start time that old
+        # meant the plan had already run out. It cannot mean that any more:
+        # a session's progress is the effort banked into it, an offered one
+        # has banked none, and the start time is identity rather than
+        # progress. So it is accepted and begins at its first phase.
         total = FocusSettings().build_plan().total_ms
         body = json.dumps({"start_wall_ms": NOW - total - 1}).encode()
         outcome = ask("POST", "/session", body=body)
-        self.assertEqual(outcome.status, 410)
-        self.assertIsNone(outcome.start)
-        self.assertEqual(outcome.payload["total_ms"], total)
+        self.assertEqual(outcome.status, 200)
+        self.assertIsNotNone(outcome.start)
+        self.assertEqual(NOW - total - 1, outcome.start.session.start.wall_ms)
+        self.assertEqual(0, outcome.start.session.snapshot(0).elapsed_in_phase_ms)
 
     def test_a_session_with_one_millisecond_left_is_still_taken(self):
         # The negative control for the refusal above: the boundary belongs to
@@ -349,7 +367,9 @@ class StartingASession(unittest.TestCase):
 
     def test_a_finished_session_does_not_block_a_new_one(self):
         total = FocusSettings().build_plan().total_ms
-        outcome = ask("POST", "/session", body=b"{}", state=running(elapsed_ms=total + 1))
+        outcome = ask(
+            "POST", "/session", body=b"{}", state=running(), effective_ms=total + 1
+        )
         self.assertEqual(outcome.status, 200)
         self.assertIsNotNone(outcome.start)
 
@@ -430,7 +450,7 @@ class PublishingTheOpenTabs(unittest.TestCase):
     def _post(self, body, client=HERE, token=None, method="POST"):
         return handle(
             Request(method, "/tabs", token, json.dumps(body).encode(), client),
-            None, NOW, BOOT, TOKEN,
+            None, NOW, BOOT, EFFORT, TOKEN,
         )
 
     def test_a_published_list_is_accepted_and_handed_back(self):
@@ -465,7 +485,7 @@ class PublishingTheOpenTabs(unittest.TestCase):
 
     def test_a_body_it_cannot_read_is_refused(self):
         outcome = handle(
-            Request("POST", "/tabs", None, b"not json", HERE), None, NOW, BOOT, TOKEN
+            Request("POST", "/tabs", None, b"not json", HERE), None, NOW, BOOT, EFFORT, TOKEN
         )
         self.assertEqual(outcome.status, 400)
         self.assertIsNone(outcome.tabs)
@@ -545,13 +565,13 @@ class ReadingFromThisMachine(unittest.TestCase):
 
     def test_the_extension_can_read_the_session_with_no_token_at_all(self):
         request = Request("GET", "/session", token=None, client="127.0.0.1")
-        outcome = handle(request, running(), NOW, BOOT, TOKEN)
+        outcome = handle(request, running(), NOW, BOOT, EFFORT, TOKEN)
         self.assertEqual(outcome.status, 200)
         self.assertEqual(outcome.payload["allowlist"]["task"], "DSA")
 
     def test_the_same_request_from_the_network_is_refused(self):
         request = Request("GET", "/session", token=None, client="192.168.1.26")
-        self.assertEqual(handle(request, running(), NOW, BOOT, TOKEN).status, 401)
+        self.assertEqual(handle(request, running(), NOW, BOOT, EFFORT, TOKEN).status, 401)
 
     def test_a_request_with_no_client_address_is_treated_as_remote(self):
         # Failing closed: an unknown origin is not this machine.
@@ -559,13 +579,13 @@ class ReadingFromThisMachine(unittest.TestCase):
 
     def test_loopback_cannot_start_a_session_without_the_token(self):
         request = Request("POST", "/session", token=None, body=b"{}", client="127.0.0.1")
-        outcome = handle(request, None, NOW, BOOT, TOKEN)
+        outcome = handle(request, None, NOW, BOOT, EFFORT, TOKEN)
         self.assertEqual(outcome.status, 401)
         self.assertIsNone(outcome.start)
 
     def test_loopback_cannot_reach_an_unknown_path_without_the_token(self):
         request = Request("GET", "/secrets", token=None, client="127.0.0.1")
-        self.assertEqual(handle(request, None, NOW, BOOT, TOKEN).status, 401)
+        self.assertEqual(handle(request, None, NOW, BOOT, EFFORT, TOKEN).status, 401)
 
 
 class ReportingAndServingTheChart(unittest.TestCase):
@@ -609,6 +629,7 @@ class ReportingAndServingTheChart(unittest.TestCase):
             None,
             NOW,
             BOOT,
+            EFFORT,
             TOKEN,
         )
         self.assertEqual(200, outcome.status)
@@ -620,7 +641,7 @@ class ReportingAndServingTheChart(unittest.TestCase):
     def test_this_machine_may_publish_a_chart(self):
         outcome = handle(
             Request("POST", "/history", TOKEN, self.body(), client=HERE),
-            None, NOW, BOOT, TOKEN,
+            None, NOW, BOOT, EFFORT, TOKEN,
         )
         self.assertEqual(200, outcome.status)
         self.assertEqual(3, outcome.payload["days"])
@@ -632,7 +653,7 @@ class ReportingAndServingTheChart(unittest.TestCase):
         # unauthenticated.
         outcome = handle(
             Request("POST", "/history", TOKEN, self.body(), client="192.168.1.26"),
-            None, NOW, BOOT, TOKEN,
+            None, NOW, BOOT, EFFORT, TOKEN,
         )
         self.assertEqual(403, outcome.status)
         self.assertIsNone(outcome.history)
@@ -642,7 +663,7 @@ class ReportingAndServingTheChart(unittest.TestCase):
         # anything that is not loopback anyway.
         outcome = handle(
             Request("POST", "/history", None, self.body(), client=HERE),
-            None, NOW, BOOT, TOKEN,
+            None, NOW, BOOT, EFFORT, TOKEN,
         )
         self.assertEqual(200, outcome.status)
 
@@ -650,7 +671,7 @@ class ReportingAndServingTheChart(unittest.TestCase):
         for body in (b"", b"{", b"null", b"[]", b'{"days": []}', b'{"days": "lots"}'):
             outcome = handle(
                 Request("POST", "/history", TOKEN, body, client=HERE),
-                None, NOW, BOOT, TOKEN,
+                None, NOW, BOOT, EFFORT, TOKEN,
             )
             self.assertEqual(400, outcome.status, body)
             self.assertIsNone(outcome.history)
@@ -660,7 +681,7 @@ class ReportingAndServingTheChart(unittest.TestCase):
         raw["days"][1] = {"worked_ms": 500}
         outcome = handle(
             Request("POST", "/history", TOKEN, json.dumps(raw).encode(), client=HERE),
-            None, NOW, BOOT, TOKEN,
+            None, NOW, BOOT, EFFORT, TOKEN,
         )
         self.assertEqual(200, outcome.status)
         self.assertEqual(2, len(outcome.history.days))
@@ -668,7 +689,7 @@ class ReportingAndServingTheChart(unittest.TestCase):
     def test_a_wrong_verb_says_so_and_names_both(self):
         outcome = handle(
             Request("DELETE", "/history", TOKEN, b"", client=HERE),
-            None, NOW, BOOT, TOKEN,
+            None, NOW, BOOT, EFFORT, TOKEN,
         )
         self.assertEqual(405, outcome.status)
         self.assertEqual(["GET", "POST"], outcome.payload["allowed"])
@@ -679,7 +700,7 @@ class ReportingAndServingTheChart(unittest.TestCase):
         held = self.published()
         outcome = handle(
             Request("GET", "/history", TOKEN, b"", client="192.168.1.26"),
-            None, NOW, BOOT, TOKEN, history=held,
+            None, NOW, BOOT, EFFORT, TOKEN, history=held,
         )
         self.assertEqual(200, outcome.status)
         self.assertEqual(360, outcome.payload["daily_minutes"])
@@ -689,7 +710,7 @@ class ReportingAndServingTheChart(unittest.TestCase):
         held = self.published()
         outcome = handle(
             Request("GET", "/history", "wrong-token", b"", client="192.168.1.26"),
-            None, NOW, BOOT, TOKEN, history=held,
+            None, NOW, BOOT, EFFORT, TOKEN, history=held,
         )
         self.assertEqual(401, outcome.status)
 
@@ -699,7 +720,7 @@ class ReportingAndServingTheChart(unittest.TestCase):
         # on for the first.
         outcome = handle(
             Request("GET", "/history", TOKEN, b"", client="192.168.1.26"),
-            None, NOW, BOOT, TOKEN, history=None,
+            None, NOW, BOOT, EFFORT, TOKEN, history=None,
         )
         self.assertEqual(404, outcome.status)
 
@@ -707,7 +728,7 @@ class ReportingAndServingTheChart(unittest.TestCase):
         held = self.published(stamp=NOW - 7_200_000)
         outcome = handle(
             Request("GET", "/history", TOKEN, b"", client="192.168.1.26"),
-            None, NOW, BOOT, TOKEN, history=held,
+            None, NOW, BOOT, EFFORT, TOKEN, history=held,
         )
         self.assertEqual(404, outcome.status)
 
@@ -717,7 +738,7 @@ class ReportingAndServingTheChart(unittest.TestCase):
         held = self.published(stamp=NOW - 300_000)
         outcome = handle(
             Request("GET", "/history", TOKEN, b"", client="192.168.1.26"),
-            None, NOW, BOOT, TOKEN, history=held,
+            None, NOW, BOOT, EFFORT, TOKEN, history=held,
         )
         self.assertEqual(200, outcome.status)
 
@@ -725,7 +746,7 @@ class ReportingAndServingTheChart(unittest.TestCase):
         held = self.published(worked_hours=(6, 0, 3))
         outcome = handle(
             Request("GET", "/history", TOKEN, b"", client="192.168.1.26"),
-            None, NOW, BOOT, TOKEN, history=held,
+            None, NOW, BOOT, EFFORT, TOKEN, history=held,
         )
         worked = [day["worked_ms"] for day in outcome.payload["days"]]
         self.assertEqual([6 * self.HOUR_MS, 0, 3 * self.HOUR_MS], worked)
@@ -742,6 +763,6 @@ class ReportingAndServingTheChart(unittest.TestCase):
         self.assertNotIn("history", payload)
         outcome = handle(
             Request("GET", "/session", TOKEN, b"", client="192.168.1.26"),
-            running(), NOW, BOOT, TOKEN, history=self.published(),
+            running(), NOW, BOOT, EFFORT, TOKEN, history=self.published(),
         )
         self.assertNotIn("history", outcome.payload)

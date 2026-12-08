@@ -184,8 +184,17 @@ def token_matches(presented: str | None, expected: str) -> bool:
     return hmac.compare_digest(presented, expected)
 
 
-def phase_payload(session: Session, now_wall_ms: int, now_boot_ms: int) -> dict | None:
-    snapshot = session.snapshot(now_wall_ms, now_boot_ms)
+def phase_payload(session: Session, effective_ms: int) -> dict | None:
+    """
+    The phase, as it travels.
+
+    remaining_ms keeps its name and changes what it counts: it is now effort
+    remaining, not time remaining. A reader cannot tell when the phase will
+    end from it, because that depends on work not yet done, and the one
+    honest thing to say about the wall clock is that it will be at least
+    this long.
+    """
+    snapshot = session.snapshot(effective_ms)
     if snapshot is None:
         return None
     return {
@@ -200,7 +209,7 @@ def phase_payload(session: Session, now_wall_ms: int, now_boot_ms: int) -> dict 
 def session_payload(
     state: StoredState | None,
     now_wall_ms: int,
-    now_boot_ms: int,
+    effective_ms: int,
     report: ReportedProgress | None = None,
     tabs: TabSet | None = None,
     focused: FocusedApp | None = None,
@@ -261,7 +270,7 @@ def session_payload(
         "day": state.day.to_dict(),
         "progress": progress,
         "tabs": open_tabs,
-        "phase": phase_payload(state.session, now_wall_ms, now_boot_ms),
+        "phase": phase_payload(state.session, effective_ms),
     }
 
 
@@ -348,6 +357,7 @@ def handle(
     state: StoredState | None,
     now_wall_ms: int,
     now_boot_ms: int,
+    effective_ms: int,
     token: str,
     report: ReportedProgress | None = None,
     tabs: TabSet | None = None,
@@ -472,7 +482,7 @@ def handle(
 
     if request.method == "GET":
         return Outcome(
-            200, session_payload(state, now_wall_ms, now_boot_ms, report, tabs, focused)
+            200, session_payload(state, now_wall_ms, effective_ms, report, tabs, focused)
         )
 
     if request.method == "DELETE":
@@ -491,11 +501,11 @@ def handle(
         # That is what focusctl stop does and for the same reason: the file
         # on disk is what makes the daemon hold apps, so leaving it behind is
         # not the harmless tidiness it looks like.
-        answer = dict(session_payload(None, now_wall_ms, now_boot_ms))
+        answer = dict(session_payload(None, now_wall_ms, 0))
         answer["ended"] = state is not None
         return Outcome(200, answer, stop=state is not None)
 
-    running = state is not None and state.session.snapshot(now_wall_ms, now_boot_ms) is not None
+    running = state is not None and state.session.snapshot(effective_ms) is not None
     if running:
         # The same refusal the command line gives, and for the same reason:
         # replacing a running session with one whose first phase is a break
@@ -504,7 +514,7 @@ def handle(
             409,
             {
                 "error": "a session is already running",
-                "phase": phase_payload(state.session, now_wall_ms, now_boot_ms),
+                "phase": phase_payload(state.session, effective_ms),
             },
         )
 
@@ -512,24 +522,15 @@ def handle(
     if requested is None:
         return Outcome(400, {"error": "could not read the requested session"})
 
-    # A session old enough to have finished is refused rather than written.
-    # Now that the caller's start time is honoured, an offer can arrive with
-    # its plan already run out, and saving one would have the daemon hold
-    # nothing, log a session, and clear it again on its next tick. The test
-    # is the same snapshot the rest of the file uses for "is this running",
-    # so there is one rule about when a session is over rather than two.
-    if requested.session.snapshot(now_wall_ms, now_boot_ms) is None:
-        return Outcome(
-            410,
-            {
-                "error": "that session had already finished",
-                "started_wall_ms": requested.session.start.wall_ms,
-                "total_ms": requested.session.settings.build_plan().total_ms,
-            },
-        )
+    # An offered session can no longer have finished before it is saved, and
+    # the refusal that used to stand here has gone with the reason for it.
+    # A session's progress is the effort banked into it, an offered one has
+    # banked none, so however old the start time is the plan is at its
+    # beginning. The start time is identity now, not progress. A test pins
+    # the new answer rather than leaving the old one to be rediscovered.
 
     return Outcome(
         200,
-        session_payload(requested, now_wall_ms, now_boot_ms),
+        session_payload(requested, now_wall_ms, 0),
         start=requested,
     )

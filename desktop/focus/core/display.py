@@ -57,14 +57,21 @@ class OverlayState:
     blocking: tuple[str, ...] = ()
 
     #: Milliseconds until the last phase of the plan ends, breaks included.
-    #: The clock counts down this block; this is the one that answers "when
-    #: am I finished", which is a different question and the one you ask when
-    #: deciding whether to start something else.
+    #: The clock counts down this block; this is the one that answers "how
+    #: much work is left", which is a different question and the one you ask
+    #: when deciding whether to start something else.
+    #:
+    #: Work, not time. It falls only while something can see you working, so
+    #: the wall clock will always take at least this long and usually longer.
     session_remaining_ms: int = 0
 
-    #: The same instant as a wall clock time, "07:42". A duration answers how
-    #: long and a time answers when, and the second is the one you compare
-    #: against everything else in your day without doing arithmetic.
+    #: The soonest that could be, as a wall clock time, "07:42".
+    #:
+    #: The soonest, not the time. It assumes you work every second from here,
+    #: which is the one assumption that makes a time computable at all. A
+    #: duration answers how long and a time answers when, and the second is
+    #: the one you compare against the rest of your day without arithmetic,
+    #: so it is worth keeping even as a lower bound.
     finish_at: str = ""
 
     #: How far through the whole plan you are, breaks included.
@@ -96,8 +103,8 @@ class OverlayState:
 
 def overlay_state(
     session: Session | None,
+    effective_ms: int,
     now_wall_ms: int,
-    now_boot_ms: int,
     blocking: tuple[str, ...] = (),
 ) -> OverlayState:
     """
@@ -110,7 +117,7 @@ def overlay_state(
     if session is None:
         return OverlayState(False, "Idle", "", "No session", ACCENT_IDLE, 0.0)
 
-    snapshot = session.snapshot(now_wall_ms, now_boot_ms)
+    snapshot = session.snapshot(effective_ms)
     if snapshot is None:
         return OverlayState(False, "Done", "", "Session finished", ACCENT_IDLE, 0.0)
 
@@ -123,12 +130,17 @@ def overlay_state(
         label=PHASE_LABELS[snapshot.kind],
         clock=format_clock(snapshot.remaining_ms),
         # The phase, then the whole session. Two numbers because they answer
-        # different questions: the clock above says how long this block has
-        # left, and this says when the plan is over, breaks included.
+        # different questions: the clock above says how much of this block
+        # is left, and this says how much of the plan is, breaks included.
+        #
+        # Both are now amounts of work rather than amounts of time, so the
+        # finish time is the earliest it could be and is labelled as such.
+        # Saying "ends 19:42" of a figure that only moves while you type
+        # would be the window making a promise the clock cannot keep.
         detail=(
             f"{snapshot.human_index} of {snapshot.total_phases}"
-            f" \u00b7 {format_span(session_remaining_ms)} left"
-            f" \u00b7 ends {format_time_of_day(now_wall_ms + session_remaining_ms)}"
+            f" \u00b7 {format_span(session_remaining_ms)} of work left"
+            f" \u00b7 {format_time_of_day(now_wall_ms + session_remaining_ms)} earliest"
         ),
         accent=accent,
         progress=snapshot.fraction_done,
@@ -453,9 +465,7 @@ class SegmentBoard:
         return f"{self.blocks_total} blocks to go"
 
 
-def segments_for(
-    session: Session | None, now_wall_ms: int, now_boot_ms: int
-) -> SegmentBoard:
+def segments_for(session: Session | None, effective_ms: int) -> SegmentBoard:
     """
     The plan as a row of boxes at this instant.
 
@@ -471,7 +481,7 @@ def segments_for(
 
     plan = session.settings.build_plan()
     focus_total = sum(1 for phase in plan.phases if phase.kind.is_focus)
-    snapshot = session.snapshot(now_wall_ms, now_boot_ms)
+    snapshot = session.snapshot(effective_ms)
 
     if snapshot is None:
         return SegmentBoard(
@@ -588,7 +598,7 @@ class Controls:
     blocked_reason: str = ""
 
 
-def controls_for(session: Session | None, now_wall_ms: int, now_boot_ms: int,
+def controls_for(session: Session | None, effective_ms: int,
                  hovered: bool, day: Day | None = None,
                  choice: str = "") -> Controls:
     """
@@ -606,7 +616,7 @@ def controls_for(session: Session | None, now_wall_ms: int, now_boot_ms: int,
     focus phase without one, and ending a focus phase without one is the
     single thing this project exists to prevent.
     """
-    running = session is not None and session.snapshot(now_wall_ms, now_boot_ms) is not None
+    running = session is not None and session.snapshot(effective_ms) is not None
     allowed = may_start(day, choice) if day is not None else True
     reason = why_not_start(day, choice) if day is not None else ""
     if running:

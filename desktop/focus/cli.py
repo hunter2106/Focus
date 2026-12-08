@@ -36,6 +36,7 @@ from .core.tasks import (
     why_not_start,
 )
 from .daemon import now_boot_ms, now_wall_ms
+from .effortread import effective_now
 from .store import SessionStore, TokenStore
 from .tracking import ChoiceStore, day_start_wall_ms
 
@@ -201,7 +202,9 @@ def cmd_start(args) -> int:
     store = SessionStore(args.session)
     existing = store.load()
     if existing is not None:
-        snapshot = existing.session.snapshot(now_wall_ms(), now_boot_ms())
+        snapshot = existing.session.snapshot(
+            effective_now(existing.session, now_wall_ms(), now_boot_ms())
+        )
         if snapshot is not None:
             # Starting a session while one is running would be a way to end it
             # early without sudo: replace it with a plan whose first phase is a
@@ -374,7 +377,8 @@ def cmd_status(args) -> int:
     if state is None:
         print(f"session         none ({store.path})")
     else:
-        snapshot = state.session.snapshot(now_wall_ms(), now_boot_ms())
+        effort_ms = effective_now(state.session, now_wall_ms(), now_boot_ms())
+        snapshot = state.session.snapshot(effort_ms)
         task = state.allowlist.task or "no task named"
         if snapshot is None:
             print(f"session         finished, not yet cleared: {task}")
@@ -382,7 +386,10 @@ def cmd_status(args) -> int:
             print(f"session         {task}")
             print(f"  phase         {snapshot.kind.value} "
                   f"{snapshot.human_index} of {snapshot.total_phases}")
-            print(f"  remaining     {format_clock(snapshot.remaining_ms)}")
+            # Of work, because that is what it counts. The wall clock will
+            # take at least this long and usually longer.
+            print(f"  work left     {format_clock(snapshot.remaining_ms)}")
+            print(f"  effort done   {format_clock(effort_ms)}")
             print(f"  blocking      {', '.join(state.allowlist.freeze) or 'nothing'}")
     holder = args.holder
     exists = cgroups._abs(holder).is_dir()
@@ -417,7 +424,12 @@ def cmd_studied(args) -> int:
     state = store.load()
     session = state.session if state else None
     activity = ActivityStore(args.activity)
-    live = read_only_live(activity, session, now_wall_ms(), now_boot_ms())
+    live = read_only_live(
+        activity,
+        session,
+        now_wall_ms(),
+        effective_now(session, now_wall_ms(), now_boot_ms()),
+    )
 
     print(f"counted when    your last key or mouse move was under "
           f"{IDLE_THRESHOLD_MS // 1000} seconds ago")
@@ -566,7 +578,9 @@ def cmd_selftest(args) -> int:
     """
     store = SessionStore(args.session)
     state = store.load()
-    active = state is not None and state.session.snapshot(now_wall_ms(), now_boot_ms()) is not None
+    active = state is not None and state.session.snapshot(
+        effective_now(state.session, now_wall_ms(), now_boot_ms())
+    ) is not None
 
     checks = selftest.run(holder=args.selftest_holder, session_active=active)
     width = max(len(check.name) for check in checks)

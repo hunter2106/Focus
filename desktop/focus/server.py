@@ -25,7 +25,7 @@ from typing import Callable
 from .core.access import AccessLog
 from .core.api import Request, handle
 from .daemon import now_boot_ms, now_wall_ms
-from .store import SessionStore, TokenStore
+from .store import EffectiveStore, SessionStore, TokenStore
 
 DEFAULT_PORT = 46337
 TOKEN_HEADER = "X-Focus-Token"
@@ -94,9 +94,11 @@ class SessionServer:
         host: str = DEFAULT_HOST,
         port: int = DEFAULT_PORT,
         log: Callable[[str], None] | None = None,
+        clocks: EffectiveStore | None = None,
     ):
         self.session_store = session_store
         self.token_store = token_store
+        self.clocks = clocks if clocks is not None else EffectiveStore()
         self.host = host
         self.port = port
         self.log = log or (lambda message: print(message, flush=True))
@@ -132,6 +134,21 @@ class SessionServer:
         if line:
             self.log(line)
 
+    def effective_ms(self, state) -> int:
+        """
+        How much effort the running session has banked.
+
+        Read from the file the daemon writes, which makes this answer at most
+        one tick stale and never ahead. No fallback to wall elapsed, unlike
+        the readers in effortread.py: this figure is what a paired phone
+        adopts and enforces from, so guessing it would export the escape
+        hatch to another device.
+        """
+        if state is None:
+            return 0
+        clock = self.clocks.for_session(state.session.start.wall_ms)
+        return clock.effective_ms if clock is not None else 0
+
     def respond_to(self, request: Request) -> tuple[int, dict]:
         """The whole request path, minus the socket. Used directly by tests."""
         with self._lock:
@@ -139,11 +156,13 @@ class SessionServer:
             tabs = self._tabs
             focused = self._focused
             history = self._history
+        state = self.session_store.load()
         outcome = handle(
             request=request,
-            state=self.session_store.load(),
+            state=state,
             now_wall_ms=now_wall_ms(),
             now_boot_ms=now_boot_ms(),
+            effective_ms=self.effective_ms(state),
             token=self.token_store.read(),
             report=report,
             tabs=tabs,
@@ -188,7 +207,7 @@ class SessionServer:
                 # between.
                 current = self.session_store.load()
                 if current is not None and current.session.snapshot(
-                    now_wall_ms(), now_boot_ms()
+                    self.effective_ms(current)
                 ) is not None:
                     return 409, {"error": "a session is already running"}
                 self.session_store.save(outcome.start)

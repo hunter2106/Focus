@@ -43,7 +43,7 @@ from .core.activity import (
     worked_by_task_since,
     worked_since,
 )
-from .core.plan import Session, elapsed_ms
+from .core.plan import Session
 from .core.tasks import Chosen, Day, chosen_task, day_from_config
 from .idle import IdleUnavailable
 from .store import write_atomically
@@ -309,6 +309,7 @@ class Tracker:
         session: Session | None,
         now_wall_ms: int,
         now_boot_ms: int,
+        effective_ms: int = 0,
         task: str = "",
         day: Day | None = None,
         active: ActiveTab | None = None,
@@ -335,7 +336,7 @@ class Tracker:
         # the handler above, which was the same thing said twice: no test
         # could tell the two apart, because one of them did nothing.
         current = Sample(now_wall_ms, idle_ms) if idle_ms is not None else None
-        snapshot = session.snapshot(now_wall_ms, now_boot_ms) if session else None
+        snapshot = session.snapshot(effective_ms) if session else None
 
         if session is None or snapshot is None:
             # Nothing running. Write out whatever the last session earned
@@ -384,7 +385,7 @@ class Tracker:
             studied=studied_for(
                 record,
                 session.settings.build_plan(),
-                elapsed_ms(session.start, now_wall_ms, now_boot_ms),
+                effective_ms,
             ),
             worked_today_ms=today[0],
             note=self._note,
@@ -466,7 +467,7 @@ def read_only_live(
     store: ActivityStore,
     session: Session | None,
     now_wall_ms: int,
-    now_boot_ms: int,
+    effective_ms: int = 0,
     day: Day | None = None,
     chosen: Chosen | None = None,
 ) -> Live:
@@ -492,7 +493,7 @@ def read_only_live(
         studied=studied_for(
             record,
             session.settings.build_plan(),
-            elapsed_ms(session.start, now_wall_ms, now_boot_ms),
+            effective_ms,
         ),
         worked_today_ms=worked_today,
         today_by_task=by_task,

@@ -84,6 +84,20 @@ class Harness(unittest.TestCase):
         self.slept.append(seconds)
         self.elapsed += int(seconds * 1000)
 
+    def _at(self, loop, elapsed_ms):
+        """
+        Run one iteration with the session this far along.
+
+        Two iterations, not one, and that is the behaviour rather than the
+        harness: the first tick of a session plants the clock and measures
+        nothing, so a test that teleported straight to minute twenty-six
+        would find a session still at its beginning. Which is correct, and
+        is what a daemon restarted mid session now sees.
+        """
+        loop.run_once()
+        self.elapsed = elapsed_ms
+        return loop.run_once()
+
     def _save(self, settings=None, allowlist=None):
         self.store.save(StoredState(
             session=Session(settings or FocusSettings(), START),
@@ -243,39 +257,47 @@ class DuringASession(Harness):
 
     def test_a_break_releases(self):
         self._save()
-        self.elapsed = 26 * MINUTE_MS
-        decision = self._loop().run_once()
+        decision = self._at(self._loop(), 26 * MINUTE_MS)
         self.assertIs(decision.enforcement, Enforcement.RELEASE)
-        self.assertEqual(self.enforcer.calls, ["release"])
+        self.assertEqual(self.enforcer.calls[-1], "release")
 
     def test_a_whole_session_holds_exactly_the_focus_phases(self):
+        # Walked in fixed steps rather than by sleeping to each boundary,
+        # because a focus phase no longer has a boundary it can sleep to:
+        # when it ends depends on work not yet done. Half a minute a step,
+        # which is finer than any phase here.
         settings = FocusSettings(focus_minutes=5, short_break_minutes=1, focus_blocks_per_set=3)
         self._save(settings)
         plan = settings.build_plan()
-        loop = self._loop()
+        loop = self._loop(poll_ms=30_000)
+        step = 30_000
 
         seen = []
-        for _ in plan.phases:
+        wanted = []
+        while self.elapsed < plan.total_ms:
             decision = loop.run_once()
+            snapshot = plan.snapshot_at(self.elapsed)
             seen.append(decision.should_hold)
-            self._sleep(decision.sleep_ms / 1000)
+            wanted.append(snapshot is not None and snapshot.kind.is_focus)
+            self.elapsed += step
 
-        self.assertEqual(seen, [phase.kind.is_focus for phase in plan.phases])
-        self.assertEqual(len(self.slept), len(plan.phases))
+        self.assertEqual(seen, wanted)
+        # And it really did walk the whole plan rather than stopping early.
+        self.assertEqual(plan.total_ms // step, len(seen))
+        self.assertIn(True, seen)
+        self.assertIn(False, seen)
 
     def test_the_session_is_cleared_once_the_plan_ends(self):
         self._save()
-        self.elapsed = FocusSettings().build_plan().total_ms
-        decision = self._loop().run_once()
+        decision = self._at(self._loop(), FocusSettings().build_plan().total_ms)
         self.assertTrue(decision.session_over)
         self.assertIsNone(self.store.load())
         self.assertIn("session finished, clearing it", self.logged)
 
     def test_clearing_a_finished_session_releases_rather_than_holds(self):
         self._save()
-        self.elapsed = FocusSettings().build_plan().total_ms
-        self._loop().run_once()
-        self.assertEqual(self.enforcer.calls, ["release"])
+        self._at(self._loop(), FocusSettings().build_plan().total_ms)
+        self.assertEqual(self.enforcer.calls[-1], "release")
 
 
 class WhatItReports(Harness):

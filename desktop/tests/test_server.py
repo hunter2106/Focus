@@ -203,12 +203,15 @@ class OverRealHttp(Harness):
         self.assertEqual(status, 200)
         self.assertEqual(payload["session"]["start_wall_ms"], began)
         self.assertEqual(self.sessions.load().session.start.wall_ms, began)
-        # Seven minutes into a twenty five minute first phase, which is the
-        # fact the timer on either device draws.
+        # The start time is kept verbatim, which is the whole of that bug.
+        # Where the plan stands is a separate fact now and comes from the
+        # effort clock: nothing has reported any, and this server has no
+        # daemon beside it writing one, so the phase is at its beginning.
+        # The seven minutes are seven minutes of wall clock, and the plan no
+        # longer spends itself on those.
         status, payload = self._call("GET", "/session", token=self.token)
         self.assertEqual(payload["phase"]["index"], 1)
-        self.assertLess(payload["phase"]["remaining_ms"], 18 * 60_000 + 2_000)
-        self.assertGreater(payload["phase"]["remaining_ms"], 18 * 60_000 - 2_000)
+        self.assertEqual(payload["phase"]["remaining_ms"], 25 * 60_000)
 
     def test_a_hundred_routine_requests_leave_one_line_in_the_journal(self):
         """

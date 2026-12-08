@@ -54,12 +54,21 @@ class Tick:
 
 def tick(
     session: Session | None,
-    now_wall_ms: int,
-    now_boot_ms: int,
+    effective_ms: int,
     poll_ms: int = POLL_MS,
 ) -> Tick:
     """
     The whole decision.
+
+    effective_ms is effort banked, not time since the start, and it arrives
+    as a value because this function reads no clocks. The caller owns the
+    accumulation; this owns what to do about it.
+
+    There is no fallback for a missing clock and there must not be. A daemon
+    that reverted to wall elapsed when nothing was reporting would hand back
+    the old behaviour to anyone who stopped the thing that reports, which is
+    the one escape this design exists to close. No clock means no effort,
+    which means the session is at its beginning and a focus phase is held.
 
     session_over distinguishes "the plan has finished, so clear it" from
     "there is no session", because the daemon has to release apps and then
@@ -77,7 +86,7 @@ def tick(
             reason="no session is running",
         )
 
-    snapshot = session.snapshot(now_wall_ms, now_boot_ms)
+    snapshot = session.snapshot(effective_ms)
     if snapshot is None:
         return Tick(
             enforcement=Enforcement.RELEASE,
@@ -88,11 +97,20 @@ def tick(
             reason="the plan has finished",
         )
 
-    # Wake at the boundary rather than up to a poll interval after it. Late on
-    # a focus boundary means a window where nothing is held; late on a break
-    # boundary means apps stay frozen past the point the break began, which is
-    # the more annoying of the two.
-    sleep_ms = max(MIN_SLEEP_MS, min(poll_ms, snapshot.remaining_ms))
+    # Wake at the boundary rather than up to a poll interval after it, where
+    # the boundary can be known. Late on a focus boundary means a window where
+    # nothing is held; late on a break boundary means apps stay frozen past
+    # the point the break began, which is the more annoying of the two.
+    #
+    # During focus the boundary cannot be known, because when it arrives
+    # depends on work not yet done, and remaining_ms is now effort remaining
+    # rather than time remaining. Sleeping that long would be sleeping
+    # through the phase. So focus keeps the poll it already had for catching
+    # newly launched apps, and only a break can still sleep to its boundary.
+    if snapshot.kind.is_focus:
+        sleep_ms = poll_ms
+    else:
+        sleep_ms = max(MIN_SLEEP_MS, min(poll_ms, snapshot.remaining_ms))
 
     if snapshot.kind.is_focus:
         return Tick(

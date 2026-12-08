@@ -158,11 +158,15 @@ class TamperResistance(unittest.TestCase):
         )
 
     def test_winding_the_clock_forward_does_not_end_a_focus_phase(self):
+        # Through elapsed_ms rather than through the session, because the
+        # session no longer reads a clock: it is handed effort. What is
+        # tested here is the clock arithmetic that still feeds the span the
+        # effort clock is credited against.
         session = Session(FocusSettings(), SessionStart(wall_ms=0, boot_ms=0))
-        honest = session.snapshot(now_wall_ms=60_000, now_boot_ms=60_000)
-        cheated = session.snapshot(now_wall_ms=99_000_000, now_boot_ms=60_000)
+        honest = elapsed_ms(session.start, now_wall_ms=60_000, now_boot_ms=60_000)
+        cheated = elapsed_ms(session.start, now_wall_ms=99_000_000, now_boot_ms=60_000)
         self.assertEqual(honest, cheated)
-        self.assertIs(cheated.kind, F)
+        self.assertIs(session.snapshot(cheated).kind, F)
 
     def test_after_a_reboot_the_wall_clock_takes_over(self):
         start = SessionStart(wall_ms=1_000_000, boot_ms=900_000)
@@ -198,12 +202,15 @@ class Adoption(unittest.TestCase):
         age = 27 * MINUTE_MS
         now_wall = 1_700_000_000_000 + age
         pc = Session(settings, adopt(phone.start.wall_ms, now_wall, now_boot_ms=98_765_000))
-        self.assertEqual(
-            pc.snapshot(now_wall, 98_765_000),
-            phone.snapshot(now_wall, 12_345 + age),
-        )
-        self.assertIs(pc.snapshot(now_wall, 98_765_000).kind, S)
-        self.assertEqual(pc.snapshot(now_wall, 98_765_000).remaining_ms, 3 * MINUTE_MS)
+        # Both reconstruct the same age from the same wall clock, which is
+        # what adopt is for. Progress is no longer read from that age, but
+        # the span the effort clock measures still is.
+        on_pc = elapsed_ms(pc.start, now_wall, 98_765_000)
+        on_phone = elapsed_ms(phone.start, now_wall, 12_345 + age)
+        self.assertEqual(on_pc, on_phone)
+        self.assertEqual(pc.snapshot(on_pc), phone.snapshot(on_phone))
+        self.assertIs(pc.snapshot(on_pc).kind, S)
+        self.assertEqual(pc.snapshot(on_pc).remaining_ms, 3 * MINUTE_MS)
 
     def test_adopting_a_session_that_just_started_reads_as_zero(self):
         start = adopt(start_wall_ms=5_000_000, now_wall_ms=5_000_000, now_boot_ms=4_000)

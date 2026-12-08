@@ -92,13 +92,35 @@ down. A clock whose session does not match the running one is treated as no
 clock at all, which is what stops a leftover file handing a fresh session a
 head start.
 
-Nothing reads it yet. It is credited with every span in full, so it tracks
-wall elapsed exactly and not one phase boundary has moved. The arithmetic
-lives in `core/effort.py`, which is pure and measures nothing: the daemon is
-handed spans and claims and believes neither beyond what it can bound itself.
-A clock it cannot write is logged once and carried past, because a daemon that
-exits over a file it only uses for convenience is a daemon that has stopped
-holding your apps.
+Everything on this machine now reads it. It is still credited with every span
+in full, so it tracks wall elapsed exactly and the phases fall where they
+always did; what has changed is where the number comes from, not yet what it
+says. The arithmetic lives in `core/effort.py`, which is pure and measures
+nothing: the daemon is handed spans and claims and believes neither beyond
+what it can bound itself. A clock it cannot write is logged once and carried
+past, because a daemon that exits over a file it only uses for convenience is
+a daemon that has stopped holding your apps.
+
+`Session.snapshot()` takes one argument now, the effort, where it used to take
+two clocks. That is deliberate rather than tidiness: a caller that had not
+been told about the effort clock would otherwise have gone on passing
+timestamps and quietly advancing a session on its own, and instead it is a
+TypeError. Switching it turned 195 tests red in one go, which is the right
+number for a change to the fact everything rests on.
+
+Three things the switch changed in passing, each small and each visible:
+
+- **The daemon cannot sleep to a focus boundary any more**, because when that
+  boundary arrives depends on work not yet done. It keeps the one second poll
+  it already had for catching newly launched apps. A break still sleeps to its
+  boundary, since a break runs on the ordinary clock.
+- **The timer says "19:42 earliest" rather than "ends 19:42"**, and `focusctl
+  status` says "work left" rather than "remaining". A figure that only falls
+  while you type cannot promise a time.
+- **An offered session with an ancient start time is accepted rather than
+  refused.** It used to be a 410: a start that old meant the plan had run out.
+  It cannot mean that now, because progress is the effort banked and an
+  offered session has banked none. The start time is identity, not progress.
 
 `core/supervisor.py` is that decision as a pure function, so a whole session is
 walked in the tests in microseconds with the clock, the sleep and the cgroups
@@ -1730,7 +1752,7 @@ transcribed wrongly.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 1339 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 1342 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked
