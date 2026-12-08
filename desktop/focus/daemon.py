@@ -39,6 +39,18 @@ def now_wall_ms() -> int:
 #: counting across the second.
 BOOT_ID_PATH = "/proc/sys/kernel/random/boot_id"
 
+#: How often the effort clock reaches the disk, in milliseconds.
+#:
+#: The clock moves every tick and is kept in memory; this bounds how much a
+#: kill loses and how stale the figure the API serves can be. A phase change
+#: flushes regardless, because that is the edge the phone's blocker acts on.
+#:
+#: It is a throttle rather than a write per tick because the write is not
+#: free: a temporary file, an fsync and a rename, which at one hertz is
+#: eighty six thousand of each a day on the root filesystem for a number
+#: that matters to nobody between one second and the next.
+CLOCK_FLUSH_MS = 5_000
+
 
 def boot_id() -> str:
     """
@@ -141,9 +153,40 @@ class Loop:
         self.stopping = False
         self._last_reason: str | None = None
         self._clock_problem: str | None = None
+        #: The clock as it stands, which is the authority between flushes.
+        #:
+        #: Not for arithmetic: each clock carries the stamps the span is
+        #: measured from, so reading a copy four seconds old and crediting
+        #: four seconds reaches the same place as four one second ticks.
+        #: That was tried as a negative control and stayed green, which is
+        #: the cumulative scheme being idempotent rather than a test being
+        #: weak.
+        #:
+        #: It is for the write failing. A full disk or a read only root
+        #: leaves the file where it was for ever, and a daemon that read it
+        #: back would start every tick from the same figure and never get
+        #: past one span: the session would freeze, holding your apps, with
+        #: nothing able to release them. In memory it goes on exactly as
+        #: before and only the copy other processes read is stale.
+        self._clock: EffectiveClock | None = None
+        self._flushed_boot_ms = 0
+        self._flushed_phase: tuple[str, int] | None = None
 
     def request_stop(self, *_: object) -> None:
         self.stopping = True
+
+    @property
+    def clock(self) -> EffectiveClock | None:
+        """
+        The clock as this daemon has it, whether or not it has been written.
+
+        The file is up to CLOCK_FLUSH_MS behind on purpose, so anything that
+        wants to know what the daemon is enforcing asks the daemon. Readers
+        in other processes have no choice but the file, and being a few
+        seconds behind costs them nothing: they draw a countdown, they do not
+        decide anything.
+        """
+        return self._clock
 
     def keep_the_clock(self, state) -> EffectiveClock | None:
         """
@@ -170,18 +213,26 @@ class Loop:
             # Not cleared here. The clock is keyed by its session, so a
             # leftover file is already worthless, and clearing on every idle
             # tick would be a write per second for nothing.
+            self._clock = None
             return None
 
         now_wall = self.wall()
         now_boot = self.boot()
         this_boot = self.boot_id_of()
         start = state.session.start.wall_ms
+        plan = state.session.settings.build_plan()
 
-        clock = self.clocks.for_session(start)
+        # In memory first, and the file only when there is nothing in memory
+        # for this session: a daemon just started, or a session just
+        # replaced. See _clock.
+        clock = self._clock if (
+            self._clock is not None and self._clock.belongs_to(start)
+        ) else self.clocks.for_session(start)
         if clock is None:
             clock = started(start, now_wall, now_boot, this_boot)
             self.log(f"effort clock started for the session begun at {start}")
-            self._write_clock(clock)
+            self._clock = clock
+            self._flush_clock(clock, plan, now_boot, force=True)
             return clock
 
         span = clock.span_since(now_wall, now_boot, this_boot)
@@ -199,15 +250,38 @@ class Loop:
             )
             bank = CLAIM_BANK_MS
         moved = clock.advanced(
-            state.session.settings.build_plan(),
+            plan,
             now_wall,
             now_boot,
             this_boot,
             total_claimed_ms=claimed,
             bank_ms=bank,
         )
-        self._write_clock(moved)
+        self._clock = moved
+        self._flush_clock(moved, plan, now_boot)
         return moved
+
+    def _flush_clock(self, clock, plan, now_boot_ms: int, force: bool = False) -> None:
+        """
+        Write the clock down, if it is time or if the phase just changed.
+
+        A phase change is never throttled. It is the one edge something else
+        acts on: the phone's blocker reads a stored number rather than
+        deriving one, so a break that reached the disk five seconds late
+        would be five seconds of a break spent blocked.
+        """
+        snapshot = plan.snapshot_at(clock.effective_ms)
+        phase = (
+            (snapshot.kind.value, snapshot.human_index)
+            if snapshot is not None
+            else ("over", 0)
+        )
+        due = abs(now_boot_ms - self._flushed_boot_ms) >= CLOCK_FLUSH_MS
+        if not (force or due or phase != self._flushed_phase):
+            return
+        self._write_clock(clock)
+        self._flushed_boot_ms = now_boot_ms
+        self._flushed_phase = phase
 
     def _write_clock(self, clock: EffectiveClock) -> None:
         """
@@ -278,6 +352,8 @@ class Loop:
                 pass
             if self.claims is not None:
                 self.claims.clear()
+            self._clock = None
+            self._flushed_phase = None
             self._last_reason = None
 
         return decision
@@ -300,6 +376,13 @@ class Loop:
                     break
                 self.sleep(decision.sleep_ms / 1000)
         finally:
+            # Before releasing, because the release is the slow part and this
+            # is the last chance to keep the seconds since the last flush. A
+            # clock that lost them would restart the phase a little behind,
+            # which is the safe direction but is still a few seconds of work
+            # the user did and does not get.
+            if self._clock is not None:
+                self._write_clock(self._clock)
             released = self.enforcer.release()
             self.log(f"stopping, released {released} processes")
         return 0

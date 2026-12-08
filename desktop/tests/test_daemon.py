@@ -485,7 +485,9 @@ class TheClockRunsOnWorkRatherThanTime(Harness):
         self.elapsed += SECOND
         self.claim(HOUR_MS, age_ms=0)
         loop.run_once()
-        self.assertEqual(SECOND, self.clock().effective_ms)
+        # The daemon's own clock, not the file: the file is written at most
+        # every five seconds and this is one second in.
+        self.assertEqual(SECOND, loop.clock.effective_ms)
 
         # The reporter is gone. Its claim is still in the box and still
         # fresh, and the clock keeps wall time while that is true. Past the
@@ -535,6 +537,144 @@ class TheClockRunsOnWorkRatherThanTime(Harness):
         self.work(loop, 10 * SECOND, 30)
         self.assertIsNone(self.clock())
         self.assertEqual((), self.box.all())
+
+
+class HowOftenTheClockReachesTheDisk(Harness):
+    """
+    The write is a temporary file, an fsync and a rename. At one hertz that
+    is eighty six thousand of each a day on the root filesystem, for a
+    figure nobody consults between one second and the next, so it is
+    throttled.
+
+    The clock lives in memory and the file is a copy for other processes.
+    Not for the arithmetic's sake: a clock carries the stamps its span is
+    measured from, so reading a copy four seconds old and crediting four
+    seconds lands where four one second ticks land, and that was tried as a
+    negative control and stayed green. It is for the write failing, which is
+    the last test here.
+    """
+
+    def writes(self):
+        return len([m for m in self.logged if m.startswith("wrote")])
+
+    def _loop(self, **kwargs):
+        loop = super()._loop(**kwargs)
+        # Counted here rather than by stat()ing the file, so a write of
+        # identical bytes still counts as a write: it is the fsync and the
+        # rename that cost, not the change.
+        original = loop._write_clock
+
+        def noted(clock):
+            self.logged.append(f"wrote {clock.effective_ms}")
+            return original(clock)
+
+        loop._write_clock = noted
+        return loop
+
+    def test_the_first_tick_of_a_session_writes_at_once(self):
+        self._save()
+        loop = self._loop()
+        loop.run_once()
+        self.assertEqual(1, self.writes())
+        self.assertIsNotNone(self.clocks.load())
+
+    def test_a_second_of_ticks_does_not_write_a_second_of_files(self):
+        self._save()
+        loop = self._loop()
+        loop.run_once()
+        for _ in range(4):
+            self.elapsed += 1_000
+            loop.run_once()
+        self.assertEqual(1, self.writes())
+
+    def test_and_it_goes_out_once_the_interval_has_passed(self):
+        self._save()
+        loop = self._loop()
+        loop.run_once()
+        for _ in range(6):
+            self.elapsed += 1_000
+            loop.run_once()
+        self.assertEqual(2, self.writes())
+
+    def test_a_phase_change_is_never_throttled(self):
+        # The edge something else acts on: the phone's blocker reads a stored
+        # number rather than deriving one, so a break that reached the disk
+        # five seconds late would be five seconds of a break spent blocked.
+        self._save()
+        loop = self._loop()
+        loop.run_once()
+        self.elapsed = FocusSettings().build_plan().phases[0].duration_ms
+        loop.run_once()
+        self.assertEqual(2, self.writes())
+        snapshot = self.store.load().session.snapshot(self.clocks.load().effective_ms)
+        self.assertFalse(snapshot.kind.is_focus)
+
+    def test_the_unflushed_seconds_are_still_counted(self):
+        self._save()
+        loop = self._loop()
+        loop.run_once()
+        for _ in range(5):
+            self.elapsed += 1_000
+            loop.run_once()
+        self.assertEqual(5_000, loop.clock.effective_ms)
+
+    def test_a_clock_that_cannot_be_written_goes_on_moving(self):
+        """
+        Why the clock is held in memory, and the one thing that would
+        genuinely break without it.
+
+        A full disk or a read only root leaves the file where it was for
+        ever. A daemon that read it back each tick would start from the same
+        figure every time and never get past one span, so the session would
+        freeze part way through a focus phase, holding your apps, with
+        nothing any amount of work could do to release them. The written
+        copy is allowed to fail. The session is not.
+        """
+        self._save()
+        self.clocks.path = Path("/var/lib/focus-does-not-exist/nope/clock.json")
+        loop = self._loop()
+        loop.run_once()
+        for _ in range(10):
+            self.elapsed += 1_000
+            loop.run_once()
+        self.assertEqual(10_000, loop.clock.effective_ms)
+        self.assertEqual(
+            1, len([m for m in self.logged if "could not write" in m])
+        )
+
+    def test_stopping_writes_what_the_last_flush_missed(self):
+        self._save()
+        loop = self._loop()
+        loop.run_once()
+        self.elapsed += 3_000
+        loop.run_once()
+        self.assertEqual(0, self.clocks.load().effective_ms)
+
+        loop.request_stop()
+        loop.run()
+        self.assertEqual(3_000, self.clocks.load().effective_ms)
+
+    def test_a_restarted_daemon_picks_the_file_up_rather_than_its_memory(self):
+        # Two Loops over one store. The second has nothing in memory, so the
+        # file is the only thing that can tell it where the session is.
+        self._save()
+        first = self._loop()
+        first.run_once()
+        self.elapsed += 10_000
+        first.run_once()
+        self.assertEqual(10_000, self.clocks.load().effective_ms)
+
+        self.elapsed += 10_000
+        second = self._loop()
+        second.run_once()
+        self.assertEqual(20_000, second.clock.effective_ms)
+
+    def test_an_idle_daemon_writes_nothing_at_all(self):
+        loop = self._loop()
+        for _ in range(10):
+            self.elapsed += 1_000
+            loop.run_once()
+        self.assertEqual(0, self.writes())
 
 
 class WithNoSession(Harness):
