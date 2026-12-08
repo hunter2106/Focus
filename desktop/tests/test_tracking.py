@@ -95,6 +95,62 @@ class TrackerCase(unittest.TestCase):
         return live
 
 
+class TheShareIsAgainstTheClockAndNotTheEffort(TrackerCase):
+    """
+    The badge's denominator, which breaks silently without the pair.
+
+    The effort clock advances by exactly the work credited, so a badge that
+    derived "focus time so far" from the plan and the effort would be
+    comparing the work against itself and reading one hundred per cent for
+    every session for ever. The clock keeps the wall time those blocks took,
+    and that is what has to arrive here.
+    """
+
+    def test_the_wall_time_in_blocks_is_the_denominator(self):
+        # Ten minutes at the desk, five of them working. The clock says so,
+        # and the badge must say five of ten rather than five of five.
+        session = a_session(minutes=25)
+        tracker = self.tracker()
+        start = session.start.wall_ms
+        self.keyboard.idle_ms = 0
+        tracker.sample(session, start, start, Effort(0, 0), task="algebra")
+        live = tracker.sample(
+            session, start + 10 * SECOND, start + 10 * SECOND,
+            Effort(effective_ms=5 * MINUTE_MS, focus_wall_ms=10 * MINUTE_MS),
+            task="algebra",
+        )
+        self.assertEqual(10 * MINUTE_MS, live.studied.focus_elapsed_ms)
+
+    def test_and_the_effort_is_not(self):
+        session = a_session(minutes=25)
+        tracker = self.tracker()
+        start = session.start.wall_ms
+        self.keyboard.idle_ms = 0
+        tracker.sample(session, start, start, Effort(0, 0), task="algebra")
+        live = tracker.sample(
+            session, start + 10 * SECOND, start + 10 * SECOND,
+            Effort(effective_ms=5 * MINUTE_MS, focus_wall_ms=10 * MINUTE_MS),
+            task="algebra",
+        )
+        self.assertNotEqual(5 * MINUTE_MS, live.studied.focus_elapsed_ms)
+
+    def test_the_read_only_view_uses_the_same_figure(self):
+        # focusctl studied and the window must not disagree about what the
+        # share is a share of.
+        session = a_session(minutes=25)
+        self.store.save([Record(
+            start_wall_ms=session.start.wall_ms,
+            worked_ms=5 * MINUTE_MS,
+            watched_ms=10 * MINUTE_MS,
+        )])
+        live = read_only_live(
+            self.store, session, session.start.wall_ms + 10 * MINUTE_MS,
+            Effort(effective_ms=5 * MINUTE_MS, focus_wall_ms=10 * MINUTE_MS),
+        )
+        self.assertEqual(10 * MINUTE_MS, live.studied.focus_elapsed_ms)
+        self.assertEqual(50, live.studied.percent)
+
+
 class WalkingAWholeSession(TrackerCase):
     def test_working_all_the_way_through_credits_all_of_it(self):
         # Six minutes, walked for five, so the last reading is still inside

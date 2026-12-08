@@ -342,6 +342,22 @@ class TheClockRunsOnWorkRatherThanTime(Harness):
         loop.run_once()
         self.assertEqual(10 * SECOND, self.clock().effective_ms)
 
+    def test_and_only_the_span_is_written_down_as_spent(self):
+        """
+        The quieter half of the clamp, and the one a test of the clock alone
+        would miss. advance() clamps activity to the span again, so a credit
+        that escaped the first clamp would still not move the phase; what it
+        would do is record an hour as spent against a claim that bought ten
+        seconds, and the backlog accounting would be wrong from then on.
+        """
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        self.elapsed += 10 * SECOND
+        self.claim(60 * MINUTE_MS)
+        loop.run_once()
+        self.assertEqual(10 * SECOND, self.clock().credited_total_ms)
+
     def test_a_forged_total_buys_at_most_the_bank_before_it_has_to_speak_again(self):
         # A reporter that was quiet for an hour, or lied about one, cannot
         # spend the whole backlog on the tick it arrives on.
@@ -374,16 +390,24 @@ class TheClockRunsOnWorkRatherThanTime(Harness):
         self.assertEqual(0, self.clock().effective_ms)
 
     def test_two_devices_watching_one_person_are_not_added_together(self):
-        # Both saw the same minute. Crediting two would let a laptop and a
-        # phone on one desk earn a block twice as fast as either alone.
+        """
+        Both saw the same ten seconds of a twenty second span. Adding them
+        would credit the whole span and let a laptop and a phone on one desk
+        earn a block twice as fast as either alone.
+
+        Half the span each, deliberately. Two claims of the whole span would
+        sum to more than the span and be clamped back down to it by the
+        clamp, so the sum would be invisible and this test would pass whether
+        the combine took the maximum or not.
+        """
         self._save()
         loop = self._loop(claims=self.box)
         loop.run_once()
         self.elapsed += 20 * SECOND
-        self.claim(20 * SECOND, source=LOCAL)
-        self.claim(20 * SECOND, source=REMOTE)
+        self.claim(10 * SECOND, source=LOCAL)
+        self.claim(10 * SECOND, source=REMOTE)
         loop.run_once()
-        self.assertEqual(20 * SECOND, self.clock().effective_ms)
+        self.assertEqual(10 * SECOND, self.clock().effective_ms)
 
     def test_whichever_device_saw_more_of_you_is_the_one_believed(self):
         self._save()

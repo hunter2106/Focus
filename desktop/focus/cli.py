@@ -38,7 +38,7 @@ from .core.tasks import (
 )
 from .daemon import now_boot_ms, now_wall_ms
 from .effortread import clock_now, effective_now, effort_now
-from .store import SessionStore, TokenStore
+from .store import EffectiveStore, SessionStore, TokenStore
 from .tracking import ChoiceStore, day_start_wall_ms
 
 # The apps actually installed on this machine, read off it rather than guessed:
@@ -204,7 +204,8 @@ def cmd_start(args) -> int:
     existing = store.load()
     if existing is not None:
         snapshot = existing.session.snapshot(
-            effective_now(existing.session, now_wall_ms(), now_boot_ms())
+            effective_now(existing.session, now_wall_ms(), now_boot_ms(),
+                          EffectiveStore(args.clock))
         )
         if snapshot is not None:
             # Starting a session while one is running would be a way to end it
@@ -378,7 +379,8 @@ def cmd_status(args) -> int:
     if state is None:
         print(f"session         none ({store.path})")
     else:
-        effort_ms = effective_now(state.session, now_wall_ms(), now_boot_ms())
+        clocks = EffectiveStore(args.clock)
+        effort_ms = effective_now(state.session, now_wall_ms(), now_boot_ms(), clocks)
         snapshot = state.session.snapshot(effort_ms)
         task = state.allowlist.task or "no task named"
         if snapshot is None:
@@ -395,7 +397,7 @@ def cmd_status(args) -> int:
             # looks the same whether you are away from the desk or nothing is
             # measuring whether you are, and the second one is a bug report.
             doing = describe_clock(
-                clock_now(state.session),
+                clock_now(state.session, clocks),
                 state.session.settings.build_plan(),
                 now_wall_ms(),
             )
@@ -438,7 +440,7 @@ def cmd_studied(args) -> int:
         activity,
         session,
         now_wall_ms(),
-        effort_now(session, now_wall_ms(), now_boot_ms()),
+        effort_now(session, now_wall_ms(), now_boot_ms(), EffectiveStore(args.clock)),
     )
 
     print(f"counted when    your last key or mouse move was under "
@@ -589,7 +591,8 @@ def cmd_selftest(args) -> int:
     store = SessionStore(args.session)
     state = store.load()
     active = state is not None and state.session.snapshot(
-        effective_now(state.session, now_wall_ms(), now_boot_ms())
+        effective_now(state.session, now_wall_ms(), now_boot_ms(),
+                      EffectiveStore(args.clock))
     ) is not None
 
     checks = selftest.run(holder=args.selftest_holder, session_active=active)
@@ -687,6 +690,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--holder", default=DEFAULT_HOLDER, help="cgroup to hold apps in")
     parser.add_argument("--session", default=str(SessionStore().path), help="session store path")
     parser.add_argument("--token", default=str(TokenStore().path), help="api token path")
+    parser.add_argument("--clock", default=str(EffectiveStore().path),
+                        help="effort clock path, which only the daemon writes")
     parser.add_argument("--activity", default=None,
                         help="tracked hours json (default the user's own state directory)")
     parser.add_argument("--choice", default=None,

@@ -15,6 +15,7 @@ import unittest
 import urllib.error
 import urllib.request
 
+from focus.claims import LOCAL, REMOTE, ClaimBox
 from focus.core.api import Request
 from focus.server import TOKEN_HEADER, SessionServer, now_wall_ms
 from focus.store import SessionStore, TokenStore
@@ -29,8 +30,10 @@ class Harness(unittest.TestCase):
         self.tokens = TokenStore(box / "token")
         self.token = self.tokens.ensure()
         self.logged = []
+        self.claims = ClaimBox()
         self.server = SessionServer(
-            self.sessions, self.tokens, host="127.0.0.1", port=0, log=self.logged.append
+            self.sessions, self.tokens, host="127.0.0.1", port=0,
+            log=self.logged.append, claims=self.claims,
         )
 
 
@@ -417,3 +420,113 @@ class TheServerRemembersWhatWasReported(Harness):
             Request("GET", "/session", client="127.0.0.1")
         )
         self.assertEqual(payload["progress"]["worked_ms"], 60_000)
+
+
+class TheClaimGetsFromTheSocketToTheLoop(Harness):
+    """
+    The only thing the server does with a claim, and the only way one ever
+    reaches the clock: it puts it in the box the daemon's loop reads.
+
+    The bucket comes from the socket the request arrived on and never from
+    anything in the body. A sender able to name its own bucket could pose as
+    several witnesses and raise the maximum combine() takes, which is the one
+    figure every clamp in core/effort.py is protecting.
+    """
+
+    def _start_a_session(self):
+        from focus.core.allowlist import Allowlist
+        from focus.core.plan import FocusSettings, Session, SessionStart
+        from focus.core.state import StoredState
+        from focus.daemon import now_boot_ms
+
+        self.started_at = now_wall_ms()
+        self.sessions.save(StoredState(
+            session=Session(FocusSettings(focus_minutes=180),
+                            SessionStart(wall_ms=self.started_at, boot_ms=now_boot_ms())),
+            allowlist=Allowlist(task="x"),
+        ))
+
+    def _post(self, worked_ms, client="127.0.0.1", session=None, token=None):
+        from focus.tracking import day_start_wall_ms
+
+        body = json.dumps({
+            "day_start_wall_ms": day_start_wall_ms(now_wall_ms()),
+            "worked_ms": worked_ms,
+            "effort": {
+                "session_start_wall_ms": self.started_at if session is None else session,
+                "worked_ms": worked_ms,
+            },
+        }).encode()
+        return self.server.respond_to(
+            Request("POST", "/progress", token=token, body=body, client=client)
+        )
+
+    def test_a_claim_from_this_machine_lands_in_the_box(self):
+        self._start_a_session()
+        status, payload = self._post(42_000)
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["effort"])
+        self.assertEqual(
+            [(LOCAL, 42_000)],
+            [(LOCAL, claim.worked_ms) for claim in self.claims.all()],
+        )
+
+    def test_it_is_stamped_with_when_it_arrived(self):
+        self._start_a_session()
+        before = now_wall_ms()
+        self._post(1_000)
+        claim = self.claims.all()[0]
+        self.assertGreaterEqual(claim.received_wall_ms, before)
+        self.assertTrue(claim.fresh(now_wall_ms()))
+
+    def test_a_later_claim_replaces_the_earlier_one_from_the_same_source(self):
+        self._start_a_session()
+        self._post(60_000)
+        self._post(120_000)
+        self.assertEqual([120_000], [c.worked_ms for c in self.claims.all()])
+
+    def test_a_report_with_no_claim_leaves_the_box_empty(self):
+        from focus.tracking import day_start_wall_ms
+
+        self._start_a_session()
+        body = json.dumps({
+            "day_start_wall_ms": day_start_wall_ms(now_wall_ms()),
+            "worked_ms": 60_000,
+        }).encode()
+        status, payload = self.server.respond_to(
+            Request("POST", "/progress", body=body, client="127.0.0.1")
+        )
+        self.assertEqual(status, 200)
+        self.assertFalse(payload["effort"])
+        self.assertEqual((), self.claims.all())
+
+    def test_a_paired_phone_cannot_put_one_there_yet(self):
+        # The route is loopback only, so nothing of this request reaches the
+        # box, token or no token. Opening it to a paired device is its own
+        # change, and it will arrive in the remote bucket rather than this one.
+        self._start_a_session()
+        status, _ = self._post(60_000, client="192.168.1.28", token=self.token)
+        self.assertEqual(status, 403)
+        self.assertEqual((), self.claims.all())
+
+    def test_a_server_built_without_a_box_still_answers(self):
+        # A server alone in a test, or one whose daemon runs with no clock:
+        # the claim is taken and dropped rather than refused, because
+        # answering 500 to a reporter would be a worse way to say "there is
+        # nobody to tell".
+        alone = SessionServer(self.sessions, self.tokens, host="127.0.0.1", port=0,
+                              log=self.logged.append)
+        self._start_a_session()
+        status, payload = alone.respond_to(
+            Request("POST", "/progress", body=json.dumps({
+                "day_start_wall_ms": 0,
+                "worked_ms": 1,
+                "effort": {"session_start_wall_ms": self.started_at, "worked_ms": 1},
+            }).encode(), client="127.0.0.1")
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual((), self.claims.all())
+        self.assertEqual(1, len(alone.claims.all()))
+
+    def test_the_two_buckets_exist_and_are_not_the_same(self):
+        self.assertNotEqual(LOCAL, REMOTE)

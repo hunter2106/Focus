@@ -777,3 +777,108 @@ class StartingNeedsATaskToBeChosen(unittest.TestCase):
         self.config.write_text(json.dumps({"freeze": []}))
         _, _, err = self._run("start")
         self.assertNotIn("Pick a task", err)
+
+
+class WhatTheStatusSaysAboutTheClock(unittest.TestCase):
+    """
+    The line that tells the two silences apart.
+
+    A countdown that has stopped looks identical whether you are away from
+    the desk or nothing is measuring whether you are, they are the two things
+    to check when a block will not end, and one of them is a bug report. The
+    clock keeps two stamps so this line can say which.
+    """
+
+    def setUp(self):
+        from focus.core.allowlist import Allowlist
+        from focus.core.plan import FocusSettings, Session, SessionStart
+        from focus.core.state import StoredState
+        from focus.daemon import now_boot_ms, now_wall_ms
+        from focus.store import EffectiveStore, SessionStore
+
+        isolate_home(self)
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        box = pathlib.Path(directory.name)
+        self.session_path = str(box / "session.json")
+        # Injected rather than left at /var/lib/focus, or this reads whatever
+        # the daemon on this machine happens to have written and passes or
+        # fails according to whether a session is running right now.
+        self.clock_path = str(box / "effective.json")
+        self.clocks = EffectiveStore(self.clock_path)
+        self.now_wall, self.now_boot = now_wall_ms(), now_boot_ms()
+        SessionStore(self.session_path).save(StoredState(
+            session=Session(
+                FocusSettings(),
+                SessionStart(wall_ms=self.now_wall - 600_000,
+                             boot_ms=self.now_boot - 600_000),
+            ),
+            allowlist=Allowlist(task="running", freeze=("discord",)),
+        ))
+
+    def _status(self):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            cli.main(["--session", self.session_path, "--clock", self.clock_path,
+                      "status"])
+        return out.getvalue()
+
+    def _write_clock(self, effective_ms=0, quiet_ms=0, looked_ms=0):
+        from focus.core.effort import EffectiveClock
+
+        self.clocks.save(EffectiveClock(
+            session_start_wall_ms=self.now_wall - 600_000,
+            effective_ms=effective_ms,
+            updated_wall_ms=self.now_wall - looked_ms,
+            updated_boot_ms=self.now_boot - looked_ms,
+            moved_wall_ms=self.now_wall - quiet_ms,
+        ))
+
+    def test_with_no_clock_it_says_nothing_is_keeping_one(self):
+        out = self._status()
+        self.assertIn("Nothing is keeping the effort clock", out)
+
+    def test_and_falls_back_to_wall_time_so_the_phase_still_reads(self):
+        # A checkout with no daemon shows a timer rather than 0:00 for ever.
+        out = self._status()
+        self.assertIn("focus 1 of 7", out)
+
+    def test_a_clock_that_is_moving_says_it_is_counting(self):
+        self._write_clock(effective_ms=120_000)
+        out = self._status()
+        self.assertIn("Counting while you work", out)
+        self.assertIn("effort done", out)
+
+    def test_a_clock_standing_still_says_it_is_waiting_on_you(self):
+        self._write_clock(effective_ms=120_000, quiet_ms=240_000)
+        out = self._status()
+        self.assertIn("Waiting on you", out)
+        self.assertIn("4 min", out)
+
+    def test_a_clock_nobody_has_touched_says_nothing_is_measuring(self):
+        # The daemon stopped. Different words, and a different thing to do
+        # about it.
+        self._write_clock(effective_ms=120_000, looked_ms=600_000)
+        out = self._status()
+        self.assertIn("nothing is measuring", out)
+        self.assertNotIn("Waiting on you", out)
+
+    def test_the_phase_comes_from_the_clock_and_not_from_the_wall(self):
+        # Ten minutes since it started, two minutes of it worked, so the
+        # work left is twenty-three minutes rather than fifteen.
+        self._write_clock(effective_ms=120_000)
+        out = self._status()
+        self.assertIn("23:00", out)
+
+    def test_a_clock_from_another_session_is_not_read_at_all(self):
+        from focus.core.effort import EffectiveClock
+
+        self.clocks.save(EffectiveClock(
+            session_start_wall_ms=self.now_wall - 999_999_999,
+            effective_ms=20 * 60_000,
+            updated_wall_ms=self.now_wall,
+            updated_boot_ms=self.now_boot,
+            moved_wall_ms=self.now_wall,
+        ))
+        out = self._status()
+        self.assertIn("Nothing is keeping the effort clock", out)

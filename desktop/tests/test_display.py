@@ -303,6 +303,33 @@ class TheHoverControls(unittest.TestCase):
              "blocked_reason", "closes", "close_tooltip"},
         )
 
+    def test_with_no_session_the_close_button_closes(self):
+        controls = self._controls()
+        self.assertTrue(controls.closes)
+        self.assertEqual("Close the timer", controls.close_tooltip)
+
+    def test_mid_session_it_hides_instead(self):
+        """
+        The timer is the only thing on this machine watching whether you are
+        working, and a focus phase now advances by nothing else. A timer that
+        quit would leave a block that no amount of typing could finish, and
+        the only way out would be the password.
+        """
+        controls = self._controls(elapsed_ms=60_000)
+        self.assertFalse(controls.closes)
+        self.assertIn("Hide", controls.close_tooltip)
+        self.assertIn("keeps counting", controls.close_tooltip)
+
+    def test_a_break_is_mid_session_too(self):
+        # The break ends on its own, but the focus phase after it would open
+        # with nothing reporting, so the window stays alive through both.
+        controls = self._controls(elapsed_ms=26 * 60_000)
+        self.assertFalse(controls.closes)
+
+    def test_once_the_plan_is_over_it_closes_again(self):
+        controls = self._controls(elapsed_ms=FocusSettings().build_plan().total_ms + 1)
+        self.assertTrue(controls.closes)
+
     def test_there_is_no_pause(self):
         # A pause reachable without a password is a way to end a focus phase
         # without one, which is the single thing this project exists to
