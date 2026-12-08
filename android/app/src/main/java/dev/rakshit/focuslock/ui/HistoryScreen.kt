@@ -100,6 +100,14 @@ object DayColours {
     }
 }
 
+/**
+ * The backdrop: time inside a focus block that something was watching, which
+ * the solid bar in front of it is the worked part of. Grey rather than a
+ * paler green, because it is not a weaker version of having met the goal, it
+ * is a different fact.
+ */
+private val BACKDROP = Color(0x22FFFFFF)
+
 /** The smallest bar a day with any work at all gets, in dp. */
 private val MIN_VISIBLE = 2.dp
 
@@ -239,6 +247,12 @@ fun HistoryScreen(onClose: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // A bar means two things now, so one line says which is which.
+            Text(
+                text = stringResource(R.string.history_backdrop_line),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.outline,
+            )
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -248,6 +262,7 @@ fun HistoryScreen(onClose: () -> Unit) {
                 history.describeGoal(),
                 history.describeStreak(),
                 history.describeWeek(),
+                history.describeEffort(),
             )) {
                 Text(
                     text = line,
@@ -293,18 +308,34 @@ private fun HistoryChart(history: StudyHistory, modifier: Modifier = Modifier) {
         )
 
         history.bars.forEachIndexed { index, bar ->
+            val left = slot * index + (slot - barWidth) / 2f
+            val corner = CornerRadius(min(3f, barWidth / 2f))
+
+            // The backdrop first, so the worked bar sits in front of it and
+            // the part that shows above is exactly the part you sat through
+            // without working.
+            var sat = (floor * bar.watchedHeight(history.scaleMs)).toFloat()
+            if (bar.watchedMs > 0L) sat = max(sat, minVisible)
+            if (sat > 0f) {
+                drawRoundRect(
+                    color = BACKDROP,
+                    topLeft = Offset(left, floor - sat),
+                    size = Size(barWidth, sat),
+                    cornerRadius = corner,
+                )
+            }
+
             // height, not share: share is worked over the goal and caps at
             // the goal, which would draw an eight hour day and a six hour one
             // at the same height and make the target line decoration.
             var tall = (floor * bar.height(history.scaleMs)).toFloat()
             if (bar.workedMs > 0L) tall = max(tall, minVisible)
             if (tall <= 0f) return@forEachIndexed
-            val left = slot * index + (slot - barWidth) / 2f
             drawRoundRect(
                 color = DayColours.of(bar.state),
                 topLeft = Offset(left, floor - tall),
                 size = Size(barWidth, tall),
-                cornerRadius = CornerRadius(min(3f, barWidth / 2f)),
+                cornerRadius = corner,
             )
         }
 

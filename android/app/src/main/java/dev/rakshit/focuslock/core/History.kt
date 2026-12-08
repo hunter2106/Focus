@@ -80,10 +80,14 @@ fun stateFor(
 /**
  * One day's bar.
  *
- * watchedMs rides along beside workedMs because the two are measured together
- * and separating them would mean reading the records twice to draw one chart.
- * Nothing here compares them; it is carried so a caller wanting the gap does
- * not have to go back for it.
+ * workedMs is the part of the day your last input was under ten seconds ago.
+ * watchedMs is the part something was actually looking, which is not the same
+ * as the part of the day that passed: a focus block the tracker never saw is
+ * neither worked nor watched, because nothing was there to have an opinion.
+ *
+ * The gap between them is the day's sitting without working, and it is the
+ * one figure the chart could not show before: a bar could say you did three
+ * hours and not whether that took three hours or eight.
  */
 data class DayBar(
     val dayStartWallMs: Long,
@@ -120,6 +124,49 @@ data class DayBar(
     fun height(scaleMs: Long): Double {
         if (scaleMs <= 0L) return 0.0
         return (workedMs.toDouble() / scaleMs).coerceIn(0.0, 1.0)
+    }
+
+    /**
+     * Watched and not working: sat in a focus block, doing nothing.
+     *
+     * Clamped at zero rather than allowed to go negative. The two figures are
+     * credited from the same span so worked can never exceed watched by
+     * arithmetic, but they survive a round trip through a file and a wire,
+     * and a negative gap drawn on a chart is a bar growing downwards.
+     */
+    val idleMs: Long get() = maxOf(0L, watchedMs - workedMs)
+
+    /**
+     * What share of the watched time was worked, as a whole percent.
+     *
+     * Null, not zero, when nothing was watched. A day the tracker never saw
+     * is not a day you idled through, and the two have to look different or
+     * a week with the timer closed reads as a week of sitting still.
+     *
+     * A percent rather than a fraction, and rounded here rather than at each
+     * chart, because this figure is read out in words that both devices have
+     * to word identically. Half up, written out, because Python rounds half
+     * to even and Java rounds half up, and a figure that differs by one
+     * between the two devices on exactly the days it lands on a half is the
+     * worst kind of bug to go looking for.
+     */
+    val effectivePercent: Int?
+        get() {
+            if (watchedMs <= 0L) return null
+            val share = (workedMs.toDouble() / watchedMs).coerceIn(0.0, 1.0)
+            return (share * 100 + 0.5).toInt()
+        }
+
+    /**
+     * How tall to draw the backdrop, on the same scale as the bar itself.
+     *
+     * Same clamp as height() because it is the same question asked of the
+     * other figure, and it has to share the scale or the backdrop and the bar
+     * in front of it would be two charts drawn on top of each other.
+     */
+    fun watchedHeight(scaleMs: Long): Double {
+        if (scaleMs <= 0L) return 0.0
+        return (watchedMs.toDouble() / scaleMs).coerceIn(0.0, 1.0)
     }
 
     val worked: String get() = formatWorked(workedMs)
@@ -243,6 +290,26 @@ data class StudyHistory(
      * days off in it; this answers "how much am I getting done", which is what
      * a six hour goal is about.
      */
+    /**
+     * Sitting without working, summed day by day rather than in total.
+     *
+     * Day by day because each day's gap is clamped at zero on its own. A
+     * total of totals would let one day where worked somehow exceeded
+     * watched quietly pay for another day's idling.
+     */
+    val idleMs: Long get() = bars.sumOf { it.idleMs }
+
+    /** The longest watched day, which is what the backdrop has to fit. */
+    val busiestMs: Long get() = bars.maxOfOrNull { it.watchedMs } ?: 0L
+
+    /** The window's worked share of its watched time. See DayBar's. */
+    val effectivePercent: Int?
+        get() {
+            if (watchedMs <= 0L) return null
+            val share = (totalMs.toDouble() / watchedMs).coerceIn(0.0, 1.0)
+            return (share * 100 + 0.5).toInt()
+        }
+
     val averageMs: Long get() = if (bars.isEmpty()) 0L else totalMs / days
 
     /**
@@ -287,10 +354,15 @@ data class StudyHistory(
      *
      * Never zero: a chart with no goal and no work still has to divide by
      * something, and every bar in it is zero anyway.
+     *
+     * The busiest watched day counts towards the top as well as the best
+     * worked one, because the backdrop is drawn on this scale too and a
+     * backdrop taller than the ceiling is clipped flat, which reads as a
+     * short day rather than as a long one.
      */
     val scaleMs: Long
         get() {
-            val top = maxOf(goalMs, bestMs)
+            val top = maxOf(goalMs, bestMs, busiestMs)
             if (top <= 0L) return 1L
             return top + top / 10
         }
@@ -346,6 +418,23 @@ data class StudyHistory(
      * beside a figure is read as the figure being negative about a third of
      * the time, which is a bug report waiting to happen.
      */
+    /**
+     * The sitting against the working, which is the point of the backdrop.
+     *
+     * Worded as the share first and the waste second, because the share is
+     * the figure you watch move and the waste is the one that stings. Says
+     * "in focus blocks" rather than "today", and that qualifier is load
+     * bearing: watched time is only ever credited inside a focus phase, so
+     * this is not a claim about the hours of your day, it is a claim about
+     * the hours you told the timer you were working.
+     */
+    fun describeEffort(): String {
+        val percent = effectivePercent ?: return "Nothing watched yet"
+        // "0s idle" is a true sentence nobody wants to read.
+        if (idleMs <= 0L) return "$percent% effective"
+        return "$percent% effective · ${formatWorked(idleMs)} idle in focus blocks"
+    }
+
     fun describeWeek(): String {
         val thisWeek = formatWorked(weekMs)
         val change = weekChangeMs

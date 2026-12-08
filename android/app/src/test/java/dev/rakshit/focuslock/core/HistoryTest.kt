@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -120,6 +121,23 @@ class HistoryTest {
                     wanted.getInt("height_percent").toLong(),
                     Math.round(bar.height(history.scaleMs) * 100),
                 )
+                assertEquals(
+                    "$where backdrop",
+                    wanted.getInt("watched_height_percent").toLong(),
+                    Math.round(bar.watchedHeight(history.scaleMs) * 100),
+                )
+                assertEquals("$where idle", wanted.getLong("idle_ms"), bar.idleMs)
+                // Null and zero are different claims and the fixture carries
+                // the difference, so read it as one rather than defaulting.
+                if (wanted.isNull("effective_percent")) {
+                    assertNull("$where effective", bar.effectivePercent)
+                } else {
+                    assertEquals(
+                        "$where effective",
+                        wanted.getInt("effective_percent"),
+                        bar.effectivePercent,
+                    )
+                }
             }
         }
     }
@@ -160,6 +178,17 @@ class HistoryTest {
             assertEquals("$name best day", case.getLong("best_ms"), history.bestMs)
             assertEquals("$name streak", case.getInt("streak"), history.streak)
             assertEquals("$name best streak", case.getInt("best_streak"), history.bestStreak)
+            assertEquals("$name busiest", case.getLong("busiest_ms"), history.busiestMs)
+            assertEquals("$name idle", case.getLong("idle_ms"), history.idleMs)
+            if (case.isNull("effective_percent")) {
+                assertNull("$name effective", history.effectivePercent)
+            } else {
+                assertEquals(
+                    "$name effective",
+                    case.getInt("effective_percent"),
+                    history.effectivePercent,
+                )
+            }
         }
     }
 
@@ -198,6 +227,11 @@ class HistoryTest {
                 "$name week words",
                 case.getString("describe_week"),
                 history.describeWeek(),
+            )
+            assertEquals(
+                "$name effort words",
+                case.getString("describe_effort"),
+                history.describeEffort(),
             )
         }
     }
@@ -713,5 +747,114 @@ class HistoryWireTest {
         val empty = HistoryReport(emptyList(), 360, now)
         val chart = chartToDraw(empty, records(2.0, 2.0, 2.0), starts, 360, now)
         assertEquals(6 * hour, chart.totalMs)
+    }
+}
+
+/**
+ * The gap between sitting and working, checked on this side rather than
+ * only through the fixture.
+ *
+ * The fixture proves the two devices agree. These prove this device is right
+ * about the cases the fixture would still pass if both sides were wrong
+ * together, which is the one thing a shared fixture cannot catch.
+ */
+class SittingAgainstWorkingTest {
+
+    private val hour = 3_600_000L
+
+    private fun bar(workedHours: Double, watchedHours: Double, goalHours: Double = 6.0) =
+        DayBar(
+            dayStartWallMs = 0L,
+            workedMs = (workedHours * hour).toLong(),
+            watchedMs = (watchedHours * hour).toLong(),
+            goalMs = (goalHours * hour).toLong(),
+        )
+
+    private fun history(vararg pairs: Pair<Double, Double>, goalHours: Double = 6.0) =
+        StudyHistory(
+            bars = pairs.mapIndexed { index, (worked, watched) ->
+                DayBar(
+                    dayStartWallMs = index * DAY_MS,
+                    workedMs = (worked * hour).toLong(),
+                    watchedMs = (watched * hour).toLong(),
+                    goalMs = (goalHours * hour).toLong(),
+                )
+            },
+            goalMs = (goalHours * hour).toLong(),
+        )
+
+    @Test
+    fun `the gap is the watching you did not work through`() {
+        assertEquals(7 * hour, bar(2.0, 9.0).idleMs)
+    }
+
+    @Test
+    fun `a day you worked every watched minute has no gap`() {
+        assertEquals(0L, bar(5.0, 5.0).idleMs)
+    }
+
+    @Test
+    fun `a figure that came back wrong cannot draw downwards`() {
+        assertEquals(0L, bar(9.0, 2.0).idleMs)
+    }
+
+    @Test
+    fun `the share is worked over watched, rounded half up`() {
+        assertEquals(50, bar(4.0, 8.0).effectivePercent)
+        // 37.5%, which Java rounds up and Python rounds to even. Written out
+        // in both, so both say 38.
+        assertEquals(38, bar(3.0, 8.0).effectivePercent)
+    }
+
+    @Test
+    fun `nothing watched is unknown and not nought percent`() {
+        assertNull(bar(0.0, 0.0).effectivePercent)
+    }
+
+    @Test
+    fun `but watched and not worked really is nought percent`() {
+        assertEquals(0, bar(0.0, 7.0).effectivePercent)
+    }
+
+    @Test
+    fun `the backdrop stands above the bar and below the ceiling`() {
+        val chart = history(2.0 to 9.0)
+        val only = chart.bars.first()
+        assertTrue(only.watchedHeight(chart.scaleMs) > only.height(chart.scaleMs))
+        assertTrue(only.watchedHeight(chart.scaleMs) < 1.0)
+        assertTrue(only.watchedHeight(chart.scaleMs) > 0.85)
+    }
+
+    @Test
+    fun `the scale makes room for the tallest backdrop`() {
+        assertEquals(9 * hour, history(2.0 to 9.0).busiestMs)
+    }
+
+    @Test
+    fun `a window adds its gaps day by day`() {
+        assertEquals(8 * hour, history(2.0 to 9.0, 3.0 to 4.0, 0.0 to 0.0).idleMs)
+    }
+
+    @Test
+    fun `one impossible day cannot pay for another's idling`() {
+        assertEquals(7 * hour, history(9.0 to 2.0, 1.0 to 8.0).idleMs)
+    }
+
+    @Test
+    fun `the words lead with the share and follow with the waste`() {
+        assertEquals(
+            "22% effective · 7 h idle in focus blocks",
+            history(2.0 to 9.0).describeEffort(),
+        )
+    }
+
+    @Test
+    fun `nothing wasted does not say nought seconds idle`() {
+        assertEquals("100% effective", history(5.0 to 5.0).describeEffort())
+    }
+
+    @Test
+    fun `nothing watched says so rather than claiming nought percent`() {
+        assertEquals("Nothing watched yet", history(0.0 to 0.0).describeEffort())
     }
 }

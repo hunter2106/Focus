@@ -57,6 +57,13 @@ STATE_COLOURS = {
     DayState.MISSED: (0.97, 0.44, 0.44),
 }
 
+#: The backdrop: time inside a focus block that something was watching, which
+#: the solid bar in front of it is the worked part of. Grey rather than a
+#: paler green, because it is not a weaker version of having met the goal, it
+#: is a different fact. Dim enough that a chart of full bars still reads as
+#: bars rather than as a grey field.
+BACKDROP = (1.0, 1.0, 1.0, 0.13)
+
 #: The goal line. Brighter than the grid, because it is the one line on the
 #: chart that means something, and dashed so it reads as a target rather than
 #: as the top of the chart.
@@ -152,6 +159,17 @@ class Chart(Gtk.DrawingArea):
             # height, not share: share is worked over the goal and caps at
             # the goal, which would draw an eight hour day and a six hour one
             # at the same height and make the target line decoration.
+            # The backdrop first, so the worked bar sits in front of it and
+            # the part that shows above is exactly the part you sat through
+            # without working.
+            sat = plot_height * bar.watched_height(scale_ms)
+            if bar.watched_ms > 0:
+                sat = max(sat, MIN_VISIBLE)
+            if sat > 0:
+                context.set_source_rgba(*BACKDROP)
+                self._rounded(context, left, baseline - sat, bar_width, sat)
+                context.fill()
+
             tall = plot_height * bar.height(scale_ms)
             if bar.worked_ms > 0:
                 tall = max(tall, MIN_VISIBLE)
@@ -269,14 +287,26 @@ class DetailsWindow(Gtk.Window):
 
         self.chart = Chart()
         self.chart.set_margin_top(10)
-        self.chart.set_margin_bottom(6)
+        self.chart.set_margin_bottom(2)
         outer.pack_start(self.chart, True, True, 0)
 
+        # A bar means two things now, so one line says which is which. The
+        # figures below give the same fact as a number; this is for the
+        # moment before you have read them.
+        self.legend = Gtk.Label(xalign=0.0)
+        self.legend.get_style_context().add_class("details-legend")
+        self.legend.set_text(
+            "Grey behind a bar is time in the block you were not working"
+        )
+        self.legend.set_margin_bottom(8)
+        outer.pack_start(self.legend, False, False, 0)
+
         # The figures, one per line, in the order you would ask them: how
-        # much, how fast, how often, how many in a row, and this week.
+        # much, how fast, how often, how many in a row, this week, and how
+        # much of the sitting was work.
         self.figures = {}
         grid = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        for key in ("total", "average", "goal", "streak", "week"):
+        for key in ("total", "average", "goal", "streak", "week", "effort"):
             label = Gtk.Label(xalign=0.0)
             label.get_style_context().add_class("details-figure")
             self.figures[key] = label
@@ -292,6 +322,7 @@ class DetailsWindow(Gtk.Window):
         label { color: #fafafa; }
         .details-heading { font-size: 14px; font-weight: 600; }
         .details-figure { font-size: 12px; color: rgba(250, 250, 250, 0.72); }
+        .details-legend { font-size: 11px; color: rgba(250, 250, 250, 0.45); }
         radiobutton { color: rgba(250, 250, 250, 0.72); font-size: 11px; }
         """
         provider = Gtk.CssProvider()
@@ -336,6 +367,7 @@ class DetailsWindow(Gtk.Window):
         self.figures["goal"].set_text(history.describe_goal())
         self.figures["streak"].set_text(history.describe_streak())
         self.figures["week"].set_text(history.describe_week())
+        self.figures["effort"].set_text(history.describe_effort())
 
 
 def open_details(store: ActivityStore | None = None) -> DetailsWindow:

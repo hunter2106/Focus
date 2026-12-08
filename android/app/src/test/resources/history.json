@@ -26,6 +26,9 @@
      "state": "missed",
      "share_percent": 0,
      "height_percent": 0,
+     "watched_height_percent": 0,
+     "idle_ms": 0,
+     "effective_percent": null,
      "worked": "0s"
     },
     {
@@ -35,6 +38,9 @@
      "state": "missed",
      "share_percent": 0,
      "height_percent": 0,
+     "watched_height_percent": 0,
+     "idle_ms": 0,
+     "effective_percent": null,
      "worked": "0s"
     },
     {
@@ -44,6 +50,9 @@
      "state": "missed",
      "share_percent": 0,
      "height_percent": 0,
+     "watched_height_percent": 0,
+     "idle_ms": 0,
+     "effective_percent": null,
      "worked": "0s"
     },
     {
@@ -53,6 +62,9 @@
      "state": "missed",
      "share_percent": 0,
      "height_percent": 0,
+     "watched_height_percent": 0,
+     "idle_ms": 0,
+     "effective_percent": null,
      "worked": "0s"
     },
     {
@@ -62,6 +74,9 @@
      "state": "missed",
      "share_percent": 0,
      "height_percent": 0,
+     "watched_height_percent": 0,
+     "idle_ms": 0,
+     "effective_percent": null,
      "worked": "0s"
     },
     {
@@ -71,6 +86,9 @@
      "state": "missed",
      "share_percent": 0,
      "height_percent": 0,
+     "watched_height_percent": 0,
+     "idle_ms": 0,
+     "effective_percent": null,
      "worked": "0s"
     },
     {
@@ -80,6 +98,9 @@
      "state": "missed",
      "share_percent": 0,
      "height_percent": 0,
+     "watched_height_percent": 0,
+     "idle_ms": 0,
+     "effective_percent": null,
      "worked": "0s"
     }
    ],
@@ -93,13 +114,17 @@
    "week_change_ms": 0,
    "days_met": 0,
    "best_ms": 0,
+   "busiest_ms": 0,
+   "idle_ms": 0,
+   "effective_percent": null,
    "streak": 0,
    "best_streak": 0,
    "describe_total": "0s over 7 days",
    "describe_average": "0s a day \u00b7 0s a week",
    "describe_goal": "Goal met 0 of 7 days",
    "describe_streak": "No streak yet",
-   "describe_week": "0s this week"
+   "describe_week": "0s this week",
+   "describe_effort": "Nothing watched yet"
   },
   {
    "name": "one good day",
@@ -122,7 +147,7 @@
     }
    ],
    "goal_ms": 21600000,
-   "scale_ms": 23760000,
+   "scale_ms": 23826000,
    "goal_height_percent": 91,
    "bars": [
     {
@@ -132,6 +157,9 @@
      "state": "missed",
      "share_percent": 0,
      "height_percent": 0,
+     "watched_height_percent": 0,
+     "idle_ms": 0,
+     "effective_percent": null,
      "worked": "0s"
     },
     {
@@ -141,6 +169,9 @@
      "state": "missed",
      "share_percent": 0,
      "height_percent": 0,
+     "watched_height_percent": 0,
+     "idle_ms": 0,
+     "effective_percent": null,
      "worked": "0s"
     },
     {
@@ -150,6 +181,9 @@
      "state": "missed",
      "share_percent": 0,
      "height_percent": 0,
+     "watched_height_percent": 0,
+     "idle_ms": 0,
+     "effective_percent": null,
      "worked": "0s"
     },
     {
@@ -159,6 +193,9 @@
      "state": "missed",
      "share_percent": 0,
      "height_percent": 0,
+     "watched_height_percent": 0,
+     "idle_ms": 0,
+     "effective_percent": null,
      "worked": "0s"
     },
     {
@@ -168,6 +205,9 @@
      "state": "missed",
      "share_percent": 0,
      "height_percent": 0,
+     "watched_height_percent": 0,
+     "idle_ms": 0,
+     "effective_percent": null,
      "worked": "0s"
     },
     {
@@ -177,6 +217,9 @@
      "state": "missed",
      "share_percent": 0,
      "height_percent": 0,
+     "watched_height_percent": 0,
+     "idle_ms": 0,
+     "effective_percent": null,
      "worked": "0s"
     },
     {
@@ -186,6 +229,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     }
    ],
@@ -199,13 +245,17 @@
    "week_change_ms": 0,
    "days_met": 1,
    "best_ms": 21600000,
+   "busiest_ms": 21660000,
+   "idle_ms": 60000,
+   "effective_percent": 100,
    "streak": 1,
    "best_streak": 1,
    "describe_total": "6 h over 7 days",
    "describe_average": "51 min a day \u00b7 6 h a week",
    "describe_goal": "Goal met 1 of 7 day",
    "describe_streak": "1 day running",
-   "describe_week": "6 h this week"
+   "describe_week": "6 h this week",
+   "describe_effort": "100% effective \u00b7 1 min idle in focus blocks"
   },
   {
    "name": "a gap in the middle",
@@ -258,7 +308,7 @@
     }
    ],
    "goal_ms": 21600000,
-   "scale_ms": 23760000,
+   "scale_ms": 23826000,
    "goal_height_percent": 91,
    "bars": [
     {
@@ -268,6 +318,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     },
     {
@@ -277,6 +330,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     },
     {
@@ -286,6 +342,9 @@
      "state": "missed",
      "share_percent": 0,
      "height_percent": 0,
+     "watched_height_percent": 0,
+     "idle_ms": 0,
+     "effective_percent": null,
      "worked": "0s"
     },
     {
@@ -295,6 +354,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     },
     {
@@ -304,6 +366,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     },
     {
@@ -313,6 +378,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     },
     {
@@ -322,6 +390,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     }
    ],
@@ -335,13 +406,17 @@
    "week_change_ms": 0,
    "days_met": 6,
    "best_ms": 21600000,
+   "busiest_ms": 21660000,
+   "idle_ms": 360000,
+   "effective_percent": 100,
    "streak": 4,
    "best_streak": 4,
    "describe_total": "36 h over 7 days",
    "describe_average": "5 h 8 min a day \u00b7 36 h a week",
    "describe_goal": "Goal met 6 of 7 days",
    "describe_streak": "4 days running",
-   "describe_week": "36 h this week"
+   "describe_week": "36 h this week",
+   "describe_effort": "100% effective \u00b7 6 min idle in focus blocks"
   },
   {
    "name": "today in flight after a run",
@@ -400,7 +475,7 @@
     }
    ],
    "goal_ms": 21600000,
-   "scale_ms": 23760000,
+   "scale_ms": 23826000,
    "goal_height_percent": 91,
    "bars": [
     {
@@ -410,6 +485,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     },
     {
@@ -419,6 +497,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     },
     {
@@ -428,6 +509,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     },
     {
@@ -437,6 +521,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     },
     {
@@ -446,6 +533,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     },
     {
@@ -455,6 +545,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     },
     {
@@ -464,6 +557,9 @@
      "state": "missed",
      "share_percent": 17,
      "height_percent": 15,
+     "watched_height_percent": 15,
+     "idle_ms": 60000,
+     "effective_percent": 98,
      "worked": "1 h"
     }
    ],
@@ -477,13 +573,17 @@
    "week_change_ms": 0,
    "days_met": 6,
    "best_ms": 21600000,
+   "busiest_ms": 21660000,
+   "idle_ms": 420000,
+   "effective_percent": 100,
    "streak": 6,
    "best_streak": 6,
    "describe_total": "37 h over 7 days",
    "describe_average": "5 h 17 min a day \u00b7 37 h a week",
    "describe_goal": "Goal met 6 of 7 days",
    "describe_streak": "6 days running",
-   "describe_week": "37 h this week"
+   "describe_week": "37 h this week",
+   "describe_effort": "100% effective \u00b7 7 min idle in focus blocks"
   },
   {
    "name": "today finishes the run",
@@ -542,7 +642,7 @@
     }
    ],
    "goal_ms": 21600000,
-   "scale_ms": 23760000,
+   "scale_ms": 23826000,
    "goal_height_percent": 91,
    "bars": [
     {
@@ -552,6 +652,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     },
     {
@@ -561,6 +664,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     },
     {
@@ -570,6 +676,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     },
     {
@@ -579,6 +688,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     },
     {
@@ -588,6 +700,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     },
     {
@@ -597,6 +712,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     },
     {
@@ -606,6 +724,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     }
    ],
@@ -619,13 +740,17 @@
    "week_change_ms": 0,
    "days_met": 7,
    "best_ms": 21600000,
+   "busiest_ms": 21660000,
+   "idle_ms": 420000,
+   "effective_percent": 100,
    "streak": 7,
    "best_streak": 7,
    "describe_total": "42 h over 7 days",
    "describe_average": "6 h a day \u00b7 42 h a week",
    "describe_goal": "Goal met 7 of 7 days",
    "describe_streak": "7 days running",
-   "describe_week": "42 h this week"
+   "describe_week": "42 h this week",
+   "describe_effort": "100% effective \u00b7 7 min idle in focus blocks"
   },
   {
    "name": "all orange",
@@ -694,6 +819,9 @@
      "state": "partial",
      "share_percent": 50,
      "height_percent": 45,
+     "watched_height_percent": 46,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "3 h"
     },
     {
@@ -703,6 +831,9 @@
      "state": "partial",
      "share_percent": 50,
      "height_percent": 45,
+     "watched_height_percent": 46,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "3 h"
     },
     {
@@ -712,6 +843,9 @@
      "state": "partial",
      "share_percent": 50,
      "height_percent": 45,
+     "watched_height_percent": 46,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "3 h"
     },
     {
@@ -721,6 +855,9 @@
      "state": "partial",
      "share_percent": 50,
      "height_percent": 45,
+     "watched_height_percent": 46,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "3 h"
     },
     {
@@ -730,6 +867,9 @@
      "state": "partial",
      "share_percent": 50,
      "height_percent": 45,
+     "watched_height_percent": 46,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "3 h"
     },
     {
@@ -739,6 +879,9 @@
      "state": "partial",
      "share_percent": 50,
      "height_percent": 45,
+     "watched_height_percent": 46,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "3 h"
     },
     {
@@ -748,6 +891,9 @@
      "state": "partial",
      "share_percent": 50,
      "height_percent": 45,
+     "watched_height_percent": 46,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "3 h"
     }
    ],
@@ -761,13 +907,17 @@
    "week_change_ms": 0,
    "days_met": 0,
    "best_ms": 10800000,
+   "busiest_ms": 10860000,
+   "idle_ms": 420000,
+   "effective_percent": 99,
    "streak": 0,
    "best_streak": 0,
    "describe_total": "21 h over 7 days",
    "describe_average": "3 h a day \u00b7 21 h a week",
    "describe_goal": "Goal met 0 of 7 days",
    "describe_streak": "No streak yet",
-   "describe_week": "21 h this week"
+   "describe_week": "21 h this week",
+   "describe_effort": "99% effective \u00b7 7 min idle in focus blocks"
   },
   {
    "name": "a run broken by one orange day",
@@ -826,7 +976,7 @@
     }
    ],
    "goal_ms": 21600000,
-   "scale_ms": 23760000,
+   "scale_ms": 23826000,
    "goal_height_percent": 91,
    "bars": [
     {
@@ -836,6 +986,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     },
     {
@@ -845,6 +998,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     },
     {
@@ -854,6 +1010,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     },
     {
@@ -863,6 +1022,9 @@
      "state": "partial",
      "share_percent": 50,
      "height_percent": 45,
+     "watched_height_percent": 46,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "3 h"
     },
     {
@@ -872,6 +1034,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     },
     {
@@ -881,6 +1046,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     },
     {
@@ -890,6 +1058,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     }
    ],
@@ -903,13 +1074,17 @@
    "week_change_ms": 0,
    "days_met": 6,
    "best_ms": 21600000,
+   "busiest_ms": 21660000,
+   "idle_ms": 420000,
+   "effective_percent": 100,
    "streak": 3,
    "best_streak": 3,
    "describe_total": "39 h over 7 days",
    "describe_average": "5 h 34 min a day \u00b7 39 h a week",
    "describe_goal": "Goal met 6 of 7 days",
    "describe_streak": "3 days running",
-   "describe_week": "39 h this week"
+   "describe_week": "39 h this week",
+   "describe_effort": "100% effective \u00b7 7 min idle in focus blocks"
   },
   {
    "name": "mixed week",
@@ -950,7 +1125,7 @@
     }
    ],
    "goal_ms": 21600000,
-   "scale_ms": 27720000,
+   "scale_ms": 27786000,
    "goal_height_percent": 78,
    "bars": [
     {
@@ -960,6 +1135,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "7 h"
     },
     {
@@ -969,6 +1147,9 @@
      "state": "partial",
      "share_percent": 67,
      "height_percent": 52,
+     "watched_height_percent": 52,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "4 h"
     },
     {
@@ -978,6 +1159,9 @@
      "state": "missed",
      "share_percent": 0,
      "height_percent": 0,
+     "watched_height_percent": 0,
+     "idle_ms": 0,
+     "effective_percent": null,
      "worked": "0s"
     },
     {
@@ -987,6 +1171,9 @@
      "state": "missed",
      "share_percent": 17,
      "height_percent": 13,
+     "watched_height_percent": 13,
+     "idle_ms": 60000,
+     "effective_percent": 98,
      "worked": "1 h"
     },
     {
@@ -996,6 +1183,9 @@
      "state": "missed",
      "share_percent": 0,
      "height_percent": 0,
+     "watched_height_percent": 0,
+     "idle_ms": 0,
+     "effective_percent": null,
      "worked": "0s"
     },
     {
@@ -1005,6 +1195,9 @@
      "state": "missed",
      "share_percent": 0,
      "height_percent": 0,
+     "watched_height_percent": 0,
+     "idle_ms": 0,
+     "effective_percent": null,
      "worked": "0s"
     },
     {
@@ -1014,6 +1207,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 78,
+     "watched_height_percent": 78,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     }
    ],
@@ -1027,13 +1223,17 @@
    "week_change_ms": 0,
    "days_met": 2,
    "best_ms": 25200000,
+   "busiest_ms": 25260000,
+   "idle_ms": 240000,
+   "effective_percent": 100,
    "streak": 1,
    "best_streak": 1,
    "describe_total": "18 h over 7 days",
    "describe_average": "2 h 34 min a day \u00b7 18 h a week",
    "describe_goal": "Goal met 2 of 7 days",
    "describe_streak": "1 day running",
-   "describe_week": "18 h this week"
+   "describe_week": "18 h this week",
+   "describe_effort": "100% effective \u00b7 4 min idle in focus blocks"
   },
   {
    "name": "one very long day",
@@ -1056,7 +1256,7 @@
     }
    ],
    "goal_ms": 21600000,
-   "scale_ms": 47520000,
+   "scale_ms": 47586000,
    "goal_height_percent": 45,
    "bars": [
     {
@@ -1066,6 +1266,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "12 h"
     },
     {
@@ -1075,6 +1278,9 @@
      "state": "missed",
      "share_percent": 0,
      "height_percent": 0,
+     "watched_height_percent": 0,
+     "idle_ms": 0,
+     "effective_percent": null,
      "worked": "0s"
     },
     {
@@ -1084,6 +1290,9 @@
      "state": "missed",
      "share_percent": 0,
      "height_percent": 0,
+     "watched_height_percent": 0,
+     "idle_ms": 0,
+     "effective_percent": null,
      "worked": "0s"
     },
     {
@@ -1093,6 +1302,9 @@
      "state": "missed",
      "share_percent": 0,
      "height_percent": 0,
+     "watched_height_percent": 0,
+     "idle_ms": 0,
+     "effective_percent": null,
      "worked": "0s"
     },
     {
@@ -1102,6 +1314,9 @@
      "state": "missed",
      "share_percent": 0,
      "height_percent": 0,
+     "watched_height_percent": 0,
+     "idle_ms": 0,
+     "effective_percent": null,
      "worked": "0s"
     },
     {
@@ -1111,6 +1326,9 @@
      "state": "missed",
      "share_percent": 0,
      "height_percent": 0,
+     "watched_height_percent": 0,
+     "idle_ms": 0,
+     "effective_percent": null,
      "worked": "0s"
     },
     {
@@ -1120,6 +1338,9 @@
      "state": "missed",
      "share_percent": 0,
      "height_percent": 0,
+     "watched_height_percent": 0,
+     "idle_ms": 0,
+     "effective_percent": null,
      "worked": "0s"
     }
    ],
@@ -1133,13 +1354,17 @@
    "week_change_ms": 0,
    "days_met": 1,
    "best_ms": 43200000,
+   "busiest_ms": 43260000,
+   "idle_ms": 60000,
+   "effective_percent": 100,
    "streak": 0,
    "best_streak": 1,
    "describe_total": "12 h over 7 days",
    "describe_average": "1 h 42 min a day \u00b7 12 h a week",
    "describe_goal": "Goal met 1 of 7 day",
    "describe_streak": "No streak \u00b7 best 1",
-   "describe_week": "12 h this week"
+   "describe_week": "12 h this week",
+   "describe_effort": "100% effective \u00b7 1 min idle in focus blocks"
   },
   {
    "name": "a four hour goal",
@@ -1192,8 +1417,8 @@
     }
    ],
    "goal_ms": 14400000,
-   "scale_ms": 23760000,
-   "goal_height_percent": 61,
+   "scale_ms": 23826000,
+   "goal_height_percent": 60,
    "bars": [
     {
      "day_start_wall_ms": 1795651200000,
@@ -1202,6 +1427,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     },
     {
@@ -1210,7 +1438,10 @@
      "watched_ms": 14460000,
      "state": "met",
      "share_percent": 100,
-     "height_percent": 61,
+     "height_percent": 60,
+     "watched_height_percent": 61,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "4 h"
     },
     {
@@ -1220,6 +1451,9 @@
      "state": "partial",
      "share_percent": 50,
      "height_percent": 30,
+     "watched_height_percent": 30,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "2 h"
     },
     {
@@ -1229,6 +1463,9 @@
      "state": "missed",
      "share_percent": 48,
      "height_percent": 29,
+     "watched_height_percent": 29,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "1 h 54 min"
     },
     {
@@ -1238,6 +1475,9 @@
      "state": "missed",
      "share_percent": 0,
      "height_percent": 0,
+     "watched_height_percent": 0,
+     "idle_ms": 0,
+     "effective_percent": null,
      "worked": "0s"
     },
     {
@@ -1247,6 +1487,9 @@
      "state": "partial",
      "share_percent": 75,
      "height_percent": 45,
+     "watched_height_percent": 46,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "3 h"
     },
     {
@@ -1256,6 +1499,9 @@
      "state": "partial",
      "share_percent": 50,
      "height_percent": 30,
+     "watched_height_percent": 30,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "2 h"
     }
    ],
@@ -1269,13 +1515,17 @@
    "week_change_ms": 0,
    "days_met": 2,
    "best_ms": 21600000,
+   "busiest_ms": 21660000,
+   "idle_ms": 360000,
+   "effective_percent": 99,
    "streak": 0,
    "best_streak": 2,
    "describe_total": "18 h 54 min over 7 days",
    "describe_average": "2 h 42 min a day \u00b7 18 h 54 min a week",
    "describe_goal": "Goal met 2 of 7 days",
    "describe_streak": "No streak \u00b7 best 2",
-   "describe_week": "18 h 54 min this week"
+   "describe_week": "18 h 54 min this week",
+   "describe_effort": "99% effective \u00b7 6 min idle in focus blocks"
   },
   {
    "name": "a ten hour goal",
@@ -1328,7 +1578,7 @@
     }
    ],
    "goal_ms": 36000000,
-   "scale_ms": 39600000,
+   "scale_ms": 39666000,
    "goal_height_percent": 91,
    "bars": [
     {
@@ -1338,6 +1588,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "10 h"
     },
     {
@@ -1346,7 +1599,10 @@
      "watched_ms": 21660000,
      "state": "partial",
      "share_percent": 60,
-     "height_percent": 55,
+     "height_percent": 54,
+     "watched_height_percent": 55,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     },
     {
@@ -1356,6 +1612,9 @@
      "state": "partial",
      "share_percent": 50,
      "height_percent": 45,
+     "watched_height_percent": 46,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "5 h"
     },
     {
@@ -1364,7 +1623,10 @@
      "watched_ms": 17700000,
      "state": "missed",
      "share_percent": 49,
-     "height_percent": 45,
+     "height_percent": 44,
+     "watched_height_percent": 45,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "4 h 54 min"
     },
     {
@@ -1374,6 +1636,9 @@
      "state": "missed",
      "share_percent": 30,
      "height_percent": 27,
+     "watched_height_percent": 27,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "3 h"
     },
     {
@@ -1383,6 +1648,9 @@
      "state": "missed",
      "share_percent": 0,
      "height_percent": 0,
+     "watched_height_percent": 0,
+     "idle_ms": 0,
+     "effective_percent": null,
      "worked": "0s"
     },
     {
@@ -1392,6 +1660,9 @@
      "state": "partial",
      "share_percent": 90,
      "height_percent": 82,
+     "watched_height_percent": 82,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "9 h"
     }
    ],
@@ -1405,13 +1676,17 @@
    "week_change_ms": 0,
    "days_met": 1,
    "best_ms": 36000000,
+   "busiest_ms": 36060000,
+   "idle_ms": 360000,
+   "effective_percent": 100,
    "streak": 0,
    "best_streak": 1,
    "describe_total": "37 h 54 min over 7 days",
    "describe_average": "5 h 24 min a day \u00b7 37 h 54 min a week",
    "describe_goal": "Goal met 1 of 7 day",
    "describe_streak": "No streak \u00b7 best 1",
-   "describe_week": "37 h 54 min this week"
+   "describe_week": "37 h 54 min this week",
+   "describe_effort": "100% effective \u00b7 6 min idle in focus blocks"
   },
   {
    "name": "a fortnight, better second week",
@@ -1529,6 +1804,9 @@
      "state": "missed",
      "share_percent": 17,
      "height_percent": 15,
+     "watched_height_percent": 15,
+     "idle_ms": 60000,
+     "effective_percent": 98,
      "worked": "1 h"
     },
     {
@@ -1538,6 +1816,9 @@
      "state": "missed",
      "share_percent": 17,
      "height_percent": 15,
+     "watched_height_percent": 15,
+     "idle_ms": 60000,
+     "effective_percent": 98,
      "worked": "1 h"
     },
     {
@@ -1547,6 +1828,9 @@
      "state": "missed",
      "share_percent": 17,
      "height_percent": 15,
+     "watched_height_percent": 15,
+     "idle_ms": 60000,
+     "effective_percent": 98,
      "worked": "1 h"
     },
     {
@@ -1556,6 +1840,9 @@
      "state": "missed",
      "share_percent": 17,
      "height_percent": 15,
+     "watched_height_percent": 15,
+     "idle_ms": 60000,
+     "effective_percent": 98,
      "worked": "1 h"
     },
     {
@@ -1565,6 +1852,9 @@
      "state": "missed",
      "share_percent": 17,
      "height_percent": 15,
+     "watched_height_percent": 15,
+     "idle_ms": 60000,
+     "effective_percent": 98,
      "worked": "1 h"
     },
     {
@@ -1574,6 +1864,9 @@
      "state": "missed",
      "share_percent": 17,
      "height_percent": 15,
+     "watched_height_percent": 15,
+     "idle_ms": 60000,
+     "effective_percent": 98,
      "worked": "1 h"
     },
     {
@@ -1583,6 +1876,9 @@
      "state": "missed",
      "share_percent": 17,
      "height_percent": 15,
+     "watched_height_percent": 15,
+     "idle_ms": 60000,
+     "effective_percent": 98,
      "worked": "1 h"
     },
     {
@@ -1592,6 +1888,9 @@
      "state": "partial",
      "share_percent": 50,
      "height_percent": 45,
+     "watched_height_percent": 46,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "3 h"
     },
     {
@@ -1601,6 +1900,9 @@
      "state": "partial",
      "share_percent": 50,
      "height_percent": 45,
+     "watched_height_percent": 46,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "3 h"
     },
     {
@@ -1610,6 +1912,9 @@
      "state": "partial",
      "share_percent": 50,
      "height_percent": 45,
+     "watched_height_percent": 46,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "3 h"
     },
     {
@@ -1619,6 +1924,9 @@
      "state": "partial",
      "share_percent": 50,
      "height_percent": 45,
+     "watched_height_percent": 46,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "3 h"
     },
     {
@@ -1628,6 +1936,9 @@
      "state": "partial",
      "share_percent": 50,
      "height_percent": 45,
+     "watched_height_percent": 46,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "3 h"
     },
     {
@@ -1637,6 +1948,9 @@
      "state": "partial",
      "share_percent": 50,
      "height_percent": 45,
+     "watched_height_percent": 46,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "3 h"
     },
     {
@@ -1646,6 +1960,9 @@
      "state": "partial",
      "share_percent": 50,
      "height_percent": 45,
+     "watched_height_percent": 46,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "3 h"
     }
    ],
@@ -1659,13 +1976,17 @@
    "week_change_ms": 50400000,
    "days_met": 0,
    "best_ms": 10800000,
+   "busiest_ms": 10860000,
+   "idle_ms": 840000,
+   "effective_percent": 99,
    "streak": 0,
    "best_streak": 0,
    "describe_total": "28 h over 14 days",
    "describe_average": "2 h a day \u00b7 14 h a week",
    "describe_goal": "Goal met 0 of 14 days",
    "describe_streak": "No streak yet",
-   "describe_week": "21 h this week \u00b7 up 14 h"
+   "describe_week": "21 h this week \u00b7 up 14 h",
+   "describe_effort": "99% effective \u00b7 14 min idle in focus blocks"
   },
   {
    "name": "a fortnight, worse second week",
@@ -1783,6 +2104,9 @@
      "state": "partial",
      "share_percent": 50,
      "height_percent": 45,
+     "watched_height_percent": 46,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "3 h"
     },
     {
@@ -1792,6 +2116,9 @@
      "state": "partial",
      "share_percent": 50,
      "height_percent": 45,
+     "watched_height_percent": 46,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "3 h"
     },
     {
@@ -1801,6 +2128,9 @@
      "state": "partial",
      "share_percent": 50,
      "height_percent": 45,
+     "watched_height_percent": 46,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "3 h"
     },
     {
@@ -1810,6 +2140,9 @@
      "state": "partial",
      "share_percent": 50,
      "height_percent": 45,
+     "watched_height_percent": 46,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "3 h"
     },
     {
@@ -1819,6 +2152,9 @@
      "state": "partial",
      "share_percent": 50,
      "height_percent": 45,
+     "watched_height_percent": 46,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "3 h"
     },
     {
@@ -1828,6 +2164,9 @@
      "state": "partial",
      "share_percent": 50,
      "height_percent": 45,
+     "watched_height_percent": 46,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "3 h"
     },
     {
@@ -1837,6 +2176,9 @@
      "state": "partial",
      "share_percent": 50,
      "height_percent": 45,
+     "watched_height_percent": 46,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "3 h"
     },
     {
@@ -1846,6 +2188,9 @@
      "state": "missed",
      "share_percent": 17,
      "height_percent": 15,
+     "watched_height_percent": 15,
+     "idle_ms": 60000,
+     "effective_percent": 98,
      "worked": "1 h"
     },
     {
@@ -1855,6 +2200,9 @@
      "state": "missed",
      "share_percent": 17,
      "height_percent": 15,
+     "watched_height_percent": 15,
+     "idle_ms": 60000,
+     "effective_percent": 98,
      "worked": "1 h"
     },
     {
@@ -1864,6 +2212,9 @@
      "state": "missed",
      "share_percent": 17,
      "height_percent": 15,
+     "watched_height_percent": 15,
+     "idle_ms": 60000,
+     "effective_percent": 98,
      "worked": "1 h"
     },
     {
@@ -1873,6 +2224,9 @@
      "state": "missed",
      "share_percent": 17,
      "height_percent": 15,
+     "watched_height_percent": 15,
+     "idle_ms": 60000,
+     "effective_percent": 98,
      "worked": "1 h"
     },
     {
@@ -1882,6 +2236,9 @@
      "state": "missed",
      "share_percent": 17,
      "height_percent": 15,
+     "watched_height_percent": 15,
+     "idle_ms": 60000,
+     "effective_percent": 98,
      "worked": "1 h"
     },
     {
@@ -1891,6 +2248,9 @@
      "state": "missed",
      "share_percent": 17,
      "height_percent": 15,
+     "watched_height_percent": 15,
+     "idle_ms": 60000,
+     "effective_percent": 98,
      "worked": "1 h"
     },
     {
@@ -1900,6 +2260,9 @@
      "state": "missed",
      "share_percent": 17,
      "height_percent": 15,
+     "watched_height_percent": 15,
+     "idle_ms": 60000,
+     "effective_percent": 98,
      "worked": "1 h"
     }
    ],
@@ -1913,13 +2276,17 @@
    "week_change_ms": -50400000,
    "days_met": 0,
    "best_ms": 10800000,
+   "busiest_ms": 10860000,
+   "idle_ms": 840000,
+   "effective_percent": 99,
    "streak": 0,
    "best_streak": 0,
    "describe_total": "28 h over 14 days",
    "describe_average": "2 h a day \u00b7 14 h a week",
    "describe_goal": "Goal met 0 of 14 days",
    "describe_streak": "No streak yet",
-   "describe_week": "7 h this week \u00b7 down 14 h"
+   "describe_week": "7 h this week \u00b7 down 14 h",
+   "describe_effort": "99% effective \u00b7 14 min idle in focus blocks"
   },
   {
    "name": "a single day over the goal",
@@ -1936,7 +2303,7 @@
     }
    ],
    "goal_ms": 21600000,
-   "scale_ms": 31680000,
+   "scale_ms": 31746000,
    "goal_height_percent": 68,
    "bars": [
     {
@@ -1946,6 +2313,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "8 h"
     }
    ],
@@ -1959,13 +2329,17 @@
    "week_change_ms": 0,
    "days_met": 1,
    "best_ms": 28800000,
+   "busiest_ms": 28860000,
+   "idle_ms": 60000,
+   "effective_percent": 100,
    "streak": 1,
    "best_streak": 1,
    "describe_total": "8 h over 1 days",
    "describe_average": "8 h a day \u00b7 56 h a week",
    "describe_goal": "Goal met 1 of 1 day",
    "describe_streak": "1 day running",
-   "describe_week": "8 h this week"
+   "describe_week": "8 h this week",
+   "describe_effort": "100% effective \u00b7 1 min idle in focus blocks"
   },
   {
    "name": "a single unfinished day",
@@ -1992,6 +2366,9 @@
      "state": "missed",
      "share_percent": 33,
      "height_percent": 30,
+     "watched_height_percent": 31,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "2 h"
     }
    ],
@@ -2005,13 +2382,17 @@
    "week_change_ms": 0,
    "days_met": 0,
    "best_ms": 7200000,
+   "busiest_ms": 7260000,
+   "idle_ms": 60000,
+   "effective_percent": 99,
    "streak": 0,
    "best_streak": 0,
    "describe_total": "2 h over 1 days",
    "describe_average": "2 h a day \u00b7 14 h a week",
    "describe_goal": "Goal met 0 of 1 days",
    "describe_streak": "No streak yet",
-   "describe_week": "2 h this week"
+   "describe_week": "2 h this week",
+   "describe_effort": "99% effective \u00b7 1 min idle in focus blocks"
   },
   {
    "name": "thirty days",
@@ -2241,6 +2622,9 @@
      "state": "missed",
      "share_percent": 33,
      "height_percent": 30,
+     "watched_height_percent": 31,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "2 h"
     },
     {
@@ -2250,6 +2634,9 @@
      "state": "missed",
      "share_percent": 33,
      "height_percent": 30,
+     "watched_height_percent": 31,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "2 h"
     },
     {
@@ -2259,6 +2646,9 @@
      "state": "missed",
      "share_percent": 33,
      "height_percent": 30,
+     "watched_height_percent": 31,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "2 h"
     },
     {
@@ -2268,6 +2658,9 @@
      "state": "missed",
      "share_percent": 33,
      "height_percent": 30,
+     "watched_height_percent": 31,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "2 h"
     },
     {
@@ -2277,6 +2670,9 @@
      "state": "missed",
      "share_percent": 33,
      "height_percent": 30,
+     "watched_height_percent": 31,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "2 h"
     },
     {
@@ -2286,6 +2682,9 @@
      "state": "missed",
      "share_percent": 33,
      "height_percent": 30,
+     "watched_height_percent": 31,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "2 h"
     },
     {
@@ -2295,6 +2694,9 @@
      "state": "missed",
      "share_percent": 33,
      "height_percent": 30,
+     "watched_height_percent": 31,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "2 h"
     },
     {
@@ -2304,6 +2706,9 @@
      "state": "missed",
      "share_percent": 33,
      "height_percent": 30,
+     "watched_height_percent": 31,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "2 h"
     },
     {
@@ -2313,6 +2718,9 @@
      "state": "missed",
      "share_percent": 33,
      "height_percent": 30,
+     "watched_height_percent": 31,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "2 h"
     },
     {
@@ -2322,6 +2730,9 @@
      "state": "missed",
      "share_percent": 33,
      "height_percent": 30,
+     "watched_height_percent": 31,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "2 h"
     },
     {
@@ -2331,6 +2742,9 @@
      "state": "missed",
      "share_percent": 33,
      "height_percent": 30,
+     "watched_height_percent": 31,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "2 h"
     },
     {
@@ -2340,6 +2754,9 @@
      "state": "missed",
      "share_percent": 33,
      "height_percent": 30,
+     "watched_height_percent": 31,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "2 h"
     },
     {
@@ -2349,6 +2766,9 @@
      "state": "missed",
      "share_percent": 33,
      "height_percent": 30,
+     "watched_height_percent": 31,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "2 h"
     },
     {
@@ -2358,6 +2778,9 @@
      "state": "missed",
      "share_percent": 33,
      "height_percent": 30,
+     "watched_height_percent": 31,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "2 h"
     },
     {
@@ -2367,6 +2790,9 @@
      "state": "missed",
      "share_percent": 33,
      "height_percent": 30,
+     "watched_height_percent": 31,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "2 h"
     },
     {
@@ -2376,6 +2802,9 @@
      "state": "missed",
      "share_percent": 33,
      "height_percent": 30,
+     "watched_height_percent": 31,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "2 h"
     },
     {
@@ -2385,6 +2814,9 @@
      "state": "missed",
      "share_percent": 17,
      "height_percent": 15,
+     "watched_height_percent": 15,
+     "idle_ms": 60000,
+     "effective_percent": 98,
      "worked": "1 h"
     },
     {
@@ -2394,6 +2826,9 @@
      "state": "missed",
      "share_percent": 17,
      "height_percent": 15,
+     "watched_height_percent": 15,
+     "idle_ms": 60000,
+     "effective_percent": 98,
      "worked": "1 h"
     },
     {
@@ -2403,6 +2838,9 @@
      "state": "missed",
      "share_percent": 17,
      "height_percent": 15,
+     "watched_height_percent": 15,
+     "idle_ms": 60000,
+     "effective_percent": 98,
      "worked": "1 h"
     },
     {
@@ -2412,6 +2850,9 @@
      "state": "missed",
      "share_percent": 17,
      "height_percent": 15,
+     "watched_height_percent": 15,
+     "idle_ms": 60000,
+     "effective_percent": 98,
      "worked": "1 h"
     },
     {
@@ -2421,6 +2862,9 @@
      "state": "missed",
      "share_percent": 17,
      "height_percent": 15,
+     "watched_height_percent": 15,
+     "idle_ms": 60000,
+     "effective_percent": 98,
      "worked": "1 h"
     },
     {
@@ -2430,6 +2874,9 @@
      "state": "missed",
      "share_percent": 17,
      "height_percent": 15,
+     "watched_height_percent": 15,
+     "idle_ms": 60000,
+     "effective_percent": 98,
      "worked": "1 h"
     },
     {
@@ -2439,6 +2886,9 @@
      "state": "missed",
      "share_percent": 17,
      "height_percent": 15,
+     "watched_height_percent": 15,
+     "idle_ms": 60000,
+     "effective_percent": 98,
      "worked": "1 h"
     },
     {
@@ -2448,6 +2898,9 @@
      "state": "partial",
      "share_percent": 67,
      "height_percent": 61,
+     "watched_height_percent": 61,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "4 h"
     },
     {
@@ -2457,6 +2910,9 @@
      "state": "partial",
      "share_percent": 67,
      "height_percent": 61,
+     "watched_height_percent": 61,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "4 h"
     },
     {
@@ -2466,6 +2922,9 @@
      "state": "partial",
      "share_percent": 67,
      "height_percent": 61,
+     "watched_height_percent": 61,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "4 h"
     },
     {
@@ -2475,6 +2934,9 @@
      "state": "partial",
      "share_percent": 67,
      "height_percent": 61,
+     "watched_height_percent": 61,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "4 h"
     },
     {
@@ -2484,6 +2946,9 @@
      "state": "partial",
      "share_percent": 67,
      "height_percent": 61,
+     "watched_height_percent": 61,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "4 h"
     },
     {
@@ -2493,6 +2958,9 @@
      "state": "partial",
      "share_percent": 67,
      "height_percent": 61,
+     "watched_height_percent": 61,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "4 h"
     },
     {
@@ -2502,6 +2970,9 @@
      "state": "partial",
      "share_percent": 67,
      "height_percent": 61,
+     "watched_height_percent": 61,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "4 h"
     }
    ],
@@ -2515,13 +2986,17 @@
    "week_change_ms": 75600000,
    "days_met": 0,
    "best_ms": 14400000,
+   "busiest_ms": 14460000,
+   "idle_ms": 1800000,
+   "effective_percent": 99,
    "streak": 0,
    "best_streak": 0,
    "describe_total": "67 h over 30 days",
    "describe_average": "2 h 14 min a day \u00b7 15 h 38 min a week",
    "describe_goal": "Goal met 0 of 30 days",
    "describe_streak": "No streak yet",
-   "describe_week": "28 h this week \u00b7 up 21 h"
+   "describe_week": "28 h this week \u00b7 up 21 h",
+   "describe_effort": "99% effective \u00b7 30 min idle in focus blocks"
   },
   {
    "name": "exactly the goal",
@@ -2538,7 +3013,7 @@
     }
    ],
    "goal_ms": 21600000,
-   "scale_ms": 23760000,
+   "scale_ms": 23826000,
    "goal_height_percent": 91,
    "bars": [
     {
@@ -2548,6 +3023,9 @@
      "state": "met",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "6 h"
     }
    ],
@@ -2561,13 +3039,17 @@
    "week_change_ms": 0,
    "days_met": 1,
    "best_ms": 21600000,
+   "busiest_ms": 21660000,
+   "idle_ms": 60000,
+   "effective_percent": 100,
    "streak": 1,
    "best_streak": 1,
    "describe_total": "6 h over 1 days",
    "describe_average": "6 h a day \u00b7 42 h a week",
    "describe_goal": "Goal met 1 of 1 day",
    "describe_streak": "1 day running",
-   "describe_week": "6 h this week"
+   "describe_week": "6 h this week",
+   "describe_effort": "100% effective \u00b7 1 min idle in focus blocks"
   },
   {
    "name": "one millisecond under the goal",
@@ -2584,7 +3066,7 @@
     }
    ],
    "goal_ms": 21600000,
-   "scale_ms": 23760000,
+   "scale_ms": 23825998,
    "goal_height_percent": 91,
    "bars": [
     {
@@ -2594,6 +3076,9 @@
      "state": "partial",
      "share_percent": 100,
      "height_percent": 91,
+     "watched_height_percent": 91,
+     "idle_ms": 60000,
+     "effective_percent": 100,
      "worked": "5 h 59 min"
     }
    ],
@@ -2607,13 +3092,17 @@
    "week_change_ms": 0,
    "days_met": 0,
    "best_ms": 21599999,
+   "busiest_ms": 21659999,
+   "idle_ms": 60000,
+   "effective_percent": 100,
    "streak": 0,
    "best_streak": 0,
    "describe_total": "5 h 59 min over 1 days",
    "describe_average": "5 h 59 min a day \u00b7 41 h 59 min a week",
    "describe_goal": "Goal met 0 of 1 days",
    "describe_streak": "No streak yet",
-   "describe_week": "5 h 59 min this week"
+   "describe_week": "5 h 59 min this week",
+   "describe_effort": "100% effective \u00b7 1 min idle in focus blocks"
   },
   {
    "name": "exactly half the goal",
@@ -2640,6 +3129,9 @@
      "state": "partial",
      "share_percent": 50,
      "height_percent": 45,
+     "watched_height_percent": 46,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "3 h"
     }
    ],
@@ -2653,13 +3145,17 @@
    "week_change_ms": 0,
    "days_met": 0,
    "best_ms": 10800000,
+   "busiest_ms": 10860000,
+   "idle_ms": 60000,
+   "effective_percent": 99,
    "streak": 0,
    "best_streak": 0,
    "describe_total": "3 h over 1 days",
    "describe_average": "3 h a day \u00b7 21 h a week",
    "describe_goal": "Goal met 0 of 1 days",
    "describe_streak": "No streak yet",
-   "describe_week": "3 h this week"
+   "describe_week": "3 h this week",
+   "describe_effort": "99% effective \u00b7 1 min idle in focus blocks"
   },
   {
    "name": "one millisecond under half",
@@ -2686,6 +3182,9 @@
      "state": "missed",
      "share_percent": 50,
      "height_percent": 45,
+     "watched_height_percent": 46,
+     "idle_ms": 60000,
+     "effective_percent": 99,
      "worked": "2 h 59 min"
     }
    ],
@@ -2699,13 +3198,17 @@
    "week_change_ms": 0,
    "days_met": 0,
    "best_ms": 10799999,
+   "busiest_ms": 10859999,
+   "idle_ms": 60000,
+   "effective_percent": 99,
    "streak": 0,
    "best_streak": 0,
    "describe_total": "2 h 59 min over 1 days",
    "describe_average": "2 h 59 min a day \u00b7 20 h 59 min a week",
    "describe_goal": "Goal met 0 of 1 days",
    "describe_streak": "No streak yet",
-   "describe_week": "2 h 59 min this week"
+   "describe_week": "2 h 59 min this week",
+   "describe_effort": "99% effective \u00b7 1 min idle in focus blocks"
   },
   {
    "name": "a single millisecond",
@@ -2732,6 +3235,9 @@
      "state": "missed",
      "share_percent": 0,
      "height_percent": 0,
+     "watched_height_percent": 0,
+     "idle_ms": 60000,
+     "effective_percent": 0,
      "worked": "0s"
     }
    ],
@@ -2745,13 +3251,659 @@
    "week_change_ms": 0,
    "days_met": 0,
    "best_ms": 1,
+   "busiest_ms": 60001,
+   "idle_ms": 60000,
+   "effective_percent": 0,
    "streak": 0,
    "best_streak": 0,
    "describe_total": "0s over 1 days",
    "describe_average": "0s a day \u00b7 0s a week",
    "describe_goal": "Goal met 0 of 1 days",
    "describe_streak": "No streak yet",
-   "describe_week": "0s this week"
+   "describe_week": "0s this week",
+   "describe_effort": "0% effective \u00b7 1 min idle in focus blocks"
+  },
+  {
+   "name": "a long sit for a short day",
+   "day_starts": [
+    1796169600000
+   ],
+   "daily_minutes": 360,
+   "records": [
+    {
+     "start_wall_ms": 1796173200000,
+     "task": "",
+     "worked_ms": 7200000,
+     "watched_ms": 32400000
+    }
+   ],
+   "goal_ms": 21600000,
+   "scale_ms": 35640000,
+   "goal_height_percent": 61,
+   "bars": [
+    {
+     "day_start_wall_ms": 1796169600000,
+     "worked_ms": 7200000,
+     "watched_ms": 32400000,
+     "state": "missed",
+     "share_percent": 33,
+     "height_percent": 20,
+     "watched_height_percent": 91,
+     "idle_ms": 25200000,
+     "effective_percent": 22,
+     "worked": "2 h"
+    }
+   ],
+   "days": 1,
+   "total_ms": 7200000,
+   "watched_ms": 32400000,
+   "average_ms": 7200000,
+   "weekly_average_ms": 50400000,
+   "week_ms": 7200000,
+   "previous_week_ms": 0,
+   "week_change_ms": 0,
+   "days_met": 0,
+   "best_ms": 7200000,
+   "busiest_ms": 32400000,
+   "idle_ms": 25200000,
+   "effective_percent": 22,
+   "streak": 0,
+   "best_streak": 0,
+   "describe_total": "2 h over 1 days",
+   "describe_average": "2 h a day \u00b7 14 h a week",
+   "describe_goal": "Goal met 0 of 1 days",
+   "describe_streak": "No streak yet",
+   "describe_week": "2 h this week",
+   "describe_effort": "22% effective \u00b7 7 h idle in focus blocks"
+  },
+  {
+   "name": "sat all week, worked half of it",
+   "day_starts": [
+    1795651200000,
+    1795737600000,
+    1795824000000,
+    1795910400000,
+    1795996800000,
+    1796083200000,
+    1796169600000
+   ],
+   "daily_minutes": 360,
+   "records": [
+    {
+     "start_wall_ms": 1795654800000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 28800000
+    },
+    {
+     "start_wall_ms": 1795741200000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 28800000
+    },
+    {
+     "start_wall_ms": 1795827600000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 28800000
+    },
+    {
+     "start_wall_ms": 1795914000000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 28800000
+    },
+    {
+     "start_wall_ms": 1796000400000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 28800000
+    },
+    {
+     "start_wall_ms": 1796086800000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 28800000
+    },
+    {
+     "start_wall_ms": 1796173200000,
+     "task": "",
+     "worked_ms": 10800000,
+     "watched_ms": 28800000
+    }
+   ],
+   "goal_ms": 21600000,
+   "scale_ms": 31680000,
+   "goal_height_percent": 68,
+   "bars": [
+    {
+     "day_start_wall_ms": 1795651200000,
+     "worked_ms": 10800000,
+     "watched_ms": 28800000,
+     "state": "partial",
+     "share_percent": 50,
+     "height_percent": 34,
+     "watched_height_percent": 91,
+     "idle_ms": 18000000,
+     "effective_percent": 38,
+     "worked": "3 h"
+    },
+    {
+     "day_start_wall_ms": 1795737600000,
+     "worked_ms": 10800000,
+     "watched_ms": 28800000,
+     "state": "partial",
+     "share_percent": 50,
+     "height_percent": 34,
+     "watched_height_percent": 91,
+     "idle_ms": 18000000,
+     "effective_percent": 38,
+     "worked": "3 h"
+    },
+    {
+     "day_start_wall_ms": 1795824000000,
+     "worked_ms": 10800000,
+     "watched_ms": 28800000,
+     "state": "partial",
+     "share_percent": 50,
+     "height_percent": 34,
+     "watched_height_percent": 91,
+     "idle_ms": 18000000,
+     "effective_percent": 38,
+     "worked": "3 h"
+    },
+    {
+     "day_start_wall_ms": 1795910400000,
+     "worked_ms": 10800000,
+     "watched_ms": 28800000,
+     "state": "partial",
+     "share_percent": 50,
+     "height_percent": 34,
+     "watched_height_percent": 91,
+     "idle_ms": 18000000,
+     "effective_percent": 38,
+     "worked": "3 h"
+    },
+    {
+     "day_start_wall_ms": 1795996800000,
+     "worked_ms": 10800000,
+     "watched_ms": 28800000,
+     "state": "partial",
+     "share_percent": 50,
+     "height_percent": 34,
+     "watched_height_percent": 91,
+     "idle_ms": 18000000,
+     "effective_percent": 38,
+     "worked": "3 h"
+    },
+    {
+     "day_start_wall_ms": 1796083200000,
+     "worked_ms": 10800000,
+     "watched_ms": 28800000,
+     "state": "partial",
+     "share_percent": 50,
+     "height_percent": 34,
+     "watched_height_percent": 91,
+     "idle_ms": 18000000,
+     "effective_percent": 38,
+     "worked": "3 h"
+    },
+    {
+     "day_start_wall_ms": 1796169600000,
+     "worked_ms": 10800000,
+     "watched_ms": 28800000,
+     "state": "partial",
+     "share_percent": 50,
+     "height_percent": 34,
+     "watched_height_percent": 91,
+     "idle_ms": 18000000,
+     "effective_percent": 38,
+     "worked": "3 h"
+    }
+   ],
+   "days": 7,
+   "total_ms": 75600000,
+   "watched_ms": 201600000,
+   "average_ms": 10800000,
+   "weekly_average_ms": 75600000,
+   "week_ms": 75600000,
+   "previous_week_ms": 0,
+   "week_change_ms": 0,
+   "days_met": 0,
+   "best_ms": 10800000,
+   "busiest_ms": 28800000,
+   "idle_ms": 126000000,
+   "effective_percent": 38,
+   "streak": 0,
+   "best_streak": 0,
+   "describe_total": "21 h over 7 days",
+   "describe_average": "3 h a day \u00b7 21 h a week",
+   "describe_goal": "Goal met 0 of 7 days",
+   "describe_streak": "No streak yet",
+   "describe_week": "21 h this week",
+   "describe_effort": "38% effective \u00b7 35 h idle in focus blocks"
+  },
+  {
+   "name": "every minute counted",
+   "day_starts": [
+    1796169600000
+   ],
+   "daily_minutes": 360,
+   "records": [
+    {
+     "start_wall_ms": 1796173200000,
+     "task": "",
+     "worked_ms": 18000000,
+     "watched_ms": 18000000
+    }
+   ],
+   "goal_ms": 21600000,
+   "scale_ms": 23760000,
+   "goal_height_percent": 91,
+   "bars": [
+    {
+     "day_start_wall_ms": 1796169600000,
+     "worked_ms": 18000000,
+     "watched_ms": 18000000,
+     "state": "partial",
+     "share_percent": 83,
+     "height_percent": 76,
+     "watched_height_percent": 76,
+     "idle_ms": 0,
+     "effective_percent": 100,
+     "worked": "5 h"
+    }
+   ],
+   "days": 1,
+   "total_ms": 18000000,
+   "watched_ms": 18000000,
+   "average_ms": 18000000,
+   "weekly_average_ms": 126000000,
+   "week_ms": 18000000,
+   "previous_week_ms": 0,
+   "week_change_ms": 0,
+   "days_met": 0,
+   "best_ms": 18000000,
+   "busiest_ms": 18000000,
+   "idle_ms": 0,
+   "effective_percent": 100,
+   "streak": 0,
+   "best_streak": 0,
+   "describe_total": "5 h over 1 days",
+   "describe_average": "5 h a day \u00b7 35 h a week",
+   "describe_goal": "Goal met 0 of 1 days",
+   "describe_streak": "No streak yet",
+   "describe_week": "5 h this week",
+   "describe_effort": "100% effective"
+  },
+  {
+   "name": "watched all day, worked none of it",
+   "day_starts": [
+    1796169600000
+   ],
+   "daily_minutes": 360,
+   "records": [
+    {
+     "start_wall_ms": 1796173200000,
+     "task": "",
+     "worked_ms": 0,
+     "watched_ms": 25200000
+    }
+   ],
+   "goal_ms": 21600000,
+   "scale_ms": 27720000,
+   "goal_height_percent": 78,
+   "bars": [
+    {
+     "day_start_wall_ms": 1796169600000,
+     "worked_ms": 0,
+     "watched_ms": 25200000,
+     "state": "missed",
+     "share_percent": 0,
+     "height_percent": 0,
+     "watched_height_percent": 91,
+     "idle_ms": 25200000,
+     "effective_percent": 0,
+     "worked": "0s"
+    }
+   ],
+   "days": 1,
+   "total_ms": 0,
+   "watched_ms": 25200000,
+   "average_ms": 0,
+   "weekly_average_ms": 0,
+   "week_ms": 0,
+   "previous_week_ms": 0,
+   "week_change_ms": 0,
+   "days_met": 0,
+   "best_ms": 0,
+   "busiest_ms": 25200000,
+   "idle_ms": 25200000,
+   "effective_percent": 0,
+   "streak": 0,
+   "best_streak": 0,
+   "describe_total": "0s over 1 days",
+   "describe_average": "0s a day \u00b7 0s a week",
+   "describe_goal": "Goal met 0 of 1 days",
+   "describe_streak": "No streak yet",
+   "describe_week": "0s this week",
+   "describe_effort": "0% effective \u00b7 7 h idle in focus blocks"
+  },
+  {
+   "name": "some days watched, some not seen at all",
+   "day_starts": [
+    1795651200000,
+    1795737600000,
+    1795824000000,
+    1795910400000,
+    1795996800000,
+    1796083200000,
+    1796169600000
+   ],
+   "daily_minutes": 360,
+   "records": [
+    {
+     "start_wall_ms": 1795654800000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 25200000
+    },
+    {
+     "start_wall_ms": 1795827600000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 32400000
+    },
+    {
+     "start_wall_ms": 1796000400000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 25200000
+    },
+    {
+     "start_wall_ms": 1796173200000,
+     "task": "",
+     "worked_ms": 21600000,
+     "watched_ms": 25200000
+    }
+   ],
+   "goal_ms": 21600000,
+   "scale_ms": 35640000,
+   "goal_height_percent": 61,
+   "bars": [
+    {
+     "day_start_wall_ms": 1795651200000,
+     "worked_ms": 21600000,
+     "watched_ms": 25200000,
+     "state": "met",
+     "share_percent": 100,
+     "height_percent": 61,
+     "watched_height_percent": 71,
+     "idle_ms": 3600000,
+     "effective_percent": 86,
+     "worked": "6 h"
+    },
+    {
+     "day_start_wall_ms": 1795737600000,
+     "worked_ms": 0,
+     "watched_ms": 0,
+     "state": "missed",
+     "share_percent": 0,
+     "height_percent": 0,
+     "watched_height_percent": 0,
+     "idle_ms": 0,
+     "effective_percent": null,
+     "worked": "0s"
+    },
+    {
+     "day_start_wall_ms": 1795824000000,
+     "worked_ms": 21600000,
+     "watched_ms": 32400000,
+     "state": "met",
+     "share_percent": 100,
+     "height_percent": 61,
+     "watched_height_percent": 91,
+     "idle_ms": 10800000,
+     "effective_percent": 67,
+     "worked": "6 h"
+    },
+    {
+     "day_start_wall_ms": 1795910400000,
+     "worked_ms": 0,
+     "watched_ms": 0,
+     "state": "missed",
+     "share_percent": 0,
+     "height_percent": 0,
+     "watched_height_percent": 0,
+     "idle_ms": 0,
+     "effective_percent": null,
+     "worked": "0s"
+    },
+    {
+     "day_start_wall_ms": 1795996800000,
+     "worked_ms": 21600000,
+     "watched_ms": 25200000,
+     "state": "met",
+     "share_percent": 100,
+     "height_percent": 61,
+     "watched_height_percent": 71,
+     "idle_ms": 3600000,
+     "effective_percent": 86,
+     "worked": "6 h"
+    },
+    {
+     "day_start_wall_ms": 1796083200000,
+     "worked_ms": 0,
+     "watched_ms": 0,
+     "state": "missed",
+     "share_percent": 0,
+     "height_percent": 0,
+     "watched_height_percent": 0,
+     "idle_ms": 0,
+     "effective_percent": null,
+     "worked": "0s"
+    },
+    {
+     "day_start_wall_ms": 1796169600000,
+     "worked_ms": 21600000,
+     "watched_ms": 25200000,
+     "state": "met",
+     "share_percent": 100,
+     "height_percent": 61,
+     "watched_height_percent": 71,
+     "idle_ms": 3600000,
+     "effective_percent": 86,
+     "worked": "6 h"
+    }
+   ],
+   "days": 7,
+   "total_ms": 86400000,
+   "watched_ms": 108000000,
+   "average_ms": 12342857,
+   "weekly_average_ms": 86400000,
+   "week_ms": 86400000,
+   "previous_week_ms": 0,
+   "week_change_ms": 0,
+   "days_met": 4,
+   "best_ms": 21600000,
+   "busiest_ms": 32400000,
+   "idle_ms": 21600000,
+   "effective_percent": 80,
+   "streak": 1,
+   "best_streak": 1,
+   "describe_total": "24 h over 7 days",
+   "describe_average": "3 h 25 min a day \u00b7 24 h a week",
+   "describe_goal": "Goal met 4 of 7 days",
+   "describe_streak": "1 day running",
+   "describe_week": "24 h this week",
+   "describe_effort": "80% effective \u00b7 6 h idle in focus blocks"
+  },
+  {
+   "name": "a long sit under a small goal",
+   "day_starts": [
+    1795651200000,
+    1795737600000,
+    1795824000000,
+    1795910400000,
+    1795996800000,
+    1796083200000,
+    1796169600000
+   ],
+   "daily_minutes": 120,
+   "records": [
+    {
+     "start_wall_ms": 1795654800000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 36000000
+    },
+    {
+     "start_wall_ms": 1795741200000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 36000000
+    },
+    {
+     "start_wall_ms": 1795827600000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 36000000
+    },
+    {
+     "start_wall_ms": 1795914000000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 36000000
+    },
+    {
+     "start_wall_ms": 1796000400000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 36000000
+    },
+    {
+     "start_wall_ms": 1796086800000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 36000000
+    },
+    {
+     "start_wall_ms": 1796173200000,
+     "task": "",
+     "worked_ms": 3600000,
+     "watched_ms": 36000000
+    }
+   ],
+   "goal_ms": 7200000,
+   "scale_ms": 39600000,
+   "goal_height_percent": 18,
+   "bars": [
+    {
+     "day_start_wall_ms": 1795651200000,
+     "worked_ms": 3600000,
+     "watched_ms": 36000000,
+     "state": "partial",
+     "share_percent": 50,
+     "height_percent": 9,
+     "watched_height_percent": 91,
+     "idle_ms": 32400000,
+     "effective_percent": 10,
+     "worked": "1 h"
+    },
+    {
+     "day_start_wall_ms": 1795737600000,
+     "worked_ms": 3600000,
+     "watched_ms": 36000000,
+     "state": "partial",
+     "share_percent": 50,
+     "height_percent": 9,
+     "watched_height_percent": 91,
+     "idle_ms": 32400000,
+     "effective_percent": 10,
+     "worked": "1 h"
+    },
+    {
+     "day_start_wall_ms": 1795824000000,
+     "worked_ms": 3600000,
+     "watched_ms": 36000000,
+     "state": "partial",
+     "share_percent": 50,
+     "height_percent": 9,
+     "watched_height_percent": 91,
+     "idle_ms": 32400000,
+     "effective_percent": 10,
+     "worked": "1 h"
+    },
+    {
+     "day_start_wall_ms": 1795910400000,
+     "worked_ms": 3600000,
+     "watched_ms": 36000000,
+     "state": "partial",
+     "share_percent": 50,
+     "height_percent": 9,
+     "watched_height_percent": 91,
+     "idle_ms": 32400000,
+     "effective_percent": 10,
+     "worked": "1 h"
+    },
+    {
+     "day_start_wall_ms": 1795996800000,
+     "worked_ms": 3600000,
+     "watched_ms": 36000000,
+     "state": "partial",
+     "share_percent": 50,
+     "height_percent": 9,
+     "watched_height_percent": 91,
+     "idle_ms": 32400000,
+     "effective_percent": 10,
+     "worked": "1 h"
+    },
+    {
+     "day_start_wall_ms": 1796083200000,
+     "worked_ms": 3600000,
+     "watched_ms": 36000000,
+     "state": "partial",
+     "share_percent": 50,
+     "height_percent": 9,
+     "watched_height_percent": 91,
+     "idle_ms": 32400000,
+     "effective_percent": 10,
+     "worked": "1 h"
+    },
+    {
+     "day_start_wall_ms": 1796169600000,
+     "worked_ms": 3600000,
+     "watched_ms": 36000000,
+     "state": "partial",
+     "share_percent": 50,
+     "height_percent": 9,
+     "watched_height_percent": 91,
+     "idle_ms": 32400000,
+     "effective_percent": 10,
+     "worked": "1 h"
+    }
+   ],
+   "days": 7,
+   "total_ms": 25200000,
+   "watched_ms": 252000000,
+   "average_ms": 3600000,
+   "weekly_average_ms": 25200000,
+   "week_ms": 25200000,
+   "previous_week_ms": 0,
+   "week_change_ms": 0,
+   "days_met": 0,
+   "best_ms": 3600000,
+   "busiest_ms": 36000000,
+   "idle_ms": 226800000,
+   "effective_percent": 10,
+   "streak": 0,
+   "best_streak": 0,
+   "describe_total": "7 h over 7 days",
+   "describe_average": "1 h a day \u00b7 7 h a week",
+   "describe_goal": "Goal met 0 of 7 days",
+   "describe_streak": "No streak yet",
+   "describe_week": "7 h this week",
+   "describe_effort": "10% effective \u00b7 63 h idle in focus blocks"
   }
  ]
 }

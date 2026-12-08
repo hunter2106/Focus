@@ -81,6 +81,33 @@ SCENARIOS = [
     ("thirty days", hours(*([2] * 16 + [1] * 7 + [4] * 7)), GOAL),
 ]
 
+#: Cases that state watching separately from working, for the gap between
+#: sitting at the desk and getting something done. The scenarios above all
+#: watch a minute more than they work, which exercises that the two numbers
+#: are carried separately and nothing else: every one of them is 99%
+#: effective, so none of them would notice a chart that drew the backdrop
+#: from the wrong figure.
+#:
+#: Each line is (name, worked hours a day, watched hours a day, goal).
+SITTING = [
+    ("a long sit for a short day", hours(2), hours(9), GOAL),
+    ("sat all week, worked half of it", hours(*[3] * 7), hours(*[8] * 7), GOAL),
+    ("every minute counted", hours(5), hours(5), GOAL),
+    ("watched all day, worked none of it", hours(0), hours(7), GOAL),
+    (
+        "some days watched, some not seen at all",
+        hours(6, 0, 6, 0, 6, 0, 6),
+        hours(7, 0, 9, 0, 7, 0, 7),
+        GOAL,
+    ),
+    (
+        "a long sit under a small goal",
+        hours(*[1] * 7),
+        hours(*[10] * 7),
+        120,
+    ),
+]
+
 #: Cases built from exact millisecond figures rather than hours, for the
 #: boundaries. Hours cannot express "one millisecond under the goal".
 EXACT = [
@@ -92,32 +119,47 @@ EXACT = [
 ]
 
 
-def records_for(day_starts, worked_ms_per_day):
+def records_for(day_starts, worked_ms_per_day, watched_ms_per_day=None):
     """
-    One record per day that had work, begun an hour into the day.
+    One record per day that had work or was watched, an hour into the day.
 
     An hour in rather than at midnight so the fixture also pins that a record
     is bucketed by the day it falls in and not by being equal to a boundary.
-    Watched time is worked plus a minute, so the two are never the same number
-    and a side that read one for the other would show it.
+
+    Watched defaults to worked plus a minute, so the two are never the same
+    number and a side that read one for the other would show it. A day with
+    no work gets no record at all under that default, which is what the
+    scenarios built before the gap was drawn expect, and changing it would
+    quietly move every figure in them.
+
+    A case may state watched itself, and that is how the sitting scenarios
+    say "nine hours at the desk, two of them working". Watched is floored at
+    worked: a table typo claiming less watching than working would otherwise
+    write a record whose gap is negative, and the clamp in DayBar would hide
+    it rather than the fixture catching it.
     """
+    watched_per_day = watched_ms_per_day or [
+        (int(worked) + MINUTE if worked > 0 else 0) for worked in worked_ms_per_day
+    ]
     out = []
-    for start, worked in zip(day_starts, worked_ms_per_day):
-        if worked <= 0:
+    for start, worked, watched in zip(day_starts, worked_ms_per_day, watched_per_day):
+        worked = int(worked)
+        watched = max(int(watched), worked)
+        if worked <= 0 and watched <= 0:
             continue
         out.append(
             Record(
                 start_wall_ms=start + HOUR,
-                worked_ms=int(worked),
-                watched_ms=int(worked) + MINUTE,
+                worked_ms=worked,
+                watched_ms=watched,
             )
         )
     return out
 
 
-def case(name, worked_ms_per_day, goal_minutes):
+def case(name, worked_ms_per_day, goal_minutes, watched_ms_per_day=None):
     day_starts = window(ANCHOR, len(worked_ms_per_day))
-    records = records_for(day_starts, worked_ms_per_day)
+    records = records_for(day_starts, worked_ms_per_day, watched_ms_per_day)
     history = history_for(records, day_starts, goal_minutes)
     return {
         "name": name,
@@ -141,6 +183,13 @@ def case(name, worked_ms_per_day, goal_minutes):
                 # goal is taller than one that just met it, and both devices
                 # have to agree by how much.
                 "height_percent": round(b.height(history.scale_ms) * 100),
+                # The backdrop, on the same scale, and the gap it shows.
+                "watched_height_percent": round(b.watched_height(history.scale_ms) * 100),
+                "idle_ms": b.idle_ms,
+                # Null, not zero, on a day nothing was watching. The two mean
+                # different things and the fixture has to carry the
+                # difference or the phone is free to invent one.
+                "effective_percent": b.effective_percent,
                 "worked": b.worked,
             }
             for b in history.bars
@@ -155,6 +204,9 @@ def case(name, worked_ms_per_day, goal_minutes):
         "week_change_ms": history.week_change_ms,
         "days_met": history.days_met,
         "best_ms": history.best_ms,
+        "busiest_ms": history.busiest_ms,
+        "idle_ms": history.idle_ms,
+        "effective_percent": history.effective_percent,
         "streak": history.streak,
         "best_streak": history.best_streak,
         "describe_total": history.describe_total(),
@@ -162,12 +214,22 @@ def case(name, worked_ms_per_day, goal_minutes):
         "describe_goal": history.describe_goal(),
         "describe_streak": history.describe_streak(),
         "describe_week": history.describe_week(),
+        "describe_effort": history.describe_effort(),
     }
 
 
 def build() -> dict:
     cases = [case(name, [h * HOUR for h in hrs], goal) for name, hrs, goal in SCENARIOS]
     cases += [case(name, ms, goal) for name, ms, goal in EXACT]
+    cases += [
+        case(
+            name,
+            [h * HOUR for h in worked],
+            goal,
+            [h * HOUR for h in watched],
+        )
+        for name, worked, watched, goal in SITTING
+    ]
 
     # Two cases that differ only in their name test one thing twice and read
     # as two. This caught "a single day" and "exactly the goal" being the

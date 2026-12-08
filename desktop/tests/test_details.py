@@ -170,6 +170,27 @@ class TheFiguresItShows(DetailsWindowTests):
         self.assertIn("Goal met 0 of 7", self.figures(window)["goal"])
         self.assertIn("No streak yet", self.figures(window)["streak"])
 
+    def test_the_effort_line_is_shown_and_is_the_arithmetic_s_words(self):
+        self.write(6, 0, 3)
+        window = self.window()
+        self.assertEqual(
+            window.history().describe_effort(), self.figures(window)["effort"]
+        )
+
+    def test_a_bar_meaning_two_things_says_which_is_which(self):
+        # The grey is a second fact rather than a weaker shade of the first,
+        # so the window has to name it somewhere.
+        window = self.window()
+        self.assertIn("not working", window.legend.get_text())
+
+    def test_the_chart_is_given_the_watched_figure_too(self):
+        # The backdrop is drawn from watched_ms, so a window that handed the
+        # chart bars with watched stripped would draw nothing behind them
+        # and silently claim every block was fully worked.
+        self.write(3)
+        window = self.window()
+        self.assertGreater(window.chart.history.bars[-1].watched_ms, 0)
+
     def test_switching_the_range_updates_the_figures(self):
         # Fourteen days: a week window cannot compare against the previous
         # week and a month window can, so the week line has to change.

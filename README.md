@@ -634,21 +634,49 @@ The dotted line across the chart is the goal. It is drawn last, over the bars,
 because it is the thing being compared against and a bar on top of it hides
 exactly the comparison.
 
+**Behind each bar, in grey, is how long you sat there.** The solid bar is
+`worked_ms`, the part of the block your hands were moving. The backdrop is
+`watched_ms`, the part something was actually looking, and the grey showing
+above the colour is the difference: time inside a focus block, at the desk,
+not working. A bar drawn from worked alone says you did three hours and will
+not say whether that took three hours or nine, which is the question "am I
+being effective" actually asks. Both numbers were already measured, stored and
+sent to the phone every minute; for a while only the first was drawn.
+
+Grey rather than a paler green, because it is not a weaker version of having
+met the goal, it is a different fact. A day watched with nothing done is a
+full grey column with no colour at the bottom, and a day nobody watched is no
+bar at all: those are different claims and they look different.
+
+The gap is clamped at zero per day rather than in total. Worked cannot exceed
+watched by arithmetic, but the two survive a file and a wire, and one day
+arriving wrong would otherwise pay for another day's idling.
+
 **The bars are not capped at the goal.** How tall a bar is comes from
-`History.scale_ms`, which is the larger of the goal and the best day plus a
-tenth of headroom. Share is worked over goal and caps at one, and drawing from
-that made an eight hour day and a six hour one the same height, which turned
-the target into decoration. That was found by rendering it, which is what
-rendering is for.
+`History.scale_ms`, which is the largest of the goal, the best worked day and
+the busiest watched day, plus a tenth of headroom. Share is worked over goal
+and caps at one, and drawing from that made an eight hour day and a six hour
+one the same height, which turned the target into decoration. The busiest
+watched day is in there because the backdrop shares the scale, and a backdrop
+taller than the ceiling is clipped flat, which reads as a short day rather
+than a long one. Both were found by rendering it, which is what rendering is
+for.
 
 A day with any work at all is at least two pixels tall. Twenty minutes against
 a six hour goal is under one pixel, and drawing it as nothing says you did not
 work, which is not the same thing.
 
-Beside the chart, five figures: the best day, the average a day and a week,
-how often the goal was met, the streak, and this week against last. The week
-line says "up 2 h 10 min" rather than "-2h 10m", because a bare signed number
-beside a figure reads as the figure being negative about a third of the time.
+Beside the chart, six figures: the best day, the average a day and a week,
+how often the goal was met, the streak, this week against last, and how much
+of the sitting was work. The week line says "up 2 h 10 min" rather than
+"-2h 10m", because a bare signed number beside a figure reads as the figure
+being negative about a third of the time. The effort line says
+"58% effective · 2 h 50 min idle in focus blocks", and the qualifier is load
+bearing: watched time is only ever credited inside a focus phase, so that is
+not a claim about the hours of your day, it is a claim about the hours you
+told the timer you were working. A window nothing watched says "Nothing
+watched yet" rather than 0%, because a tracker that was never running is not
+evidence that you sat still.
 A streak counts days that met the goal, back from the newest, and skips today
 when today has not met it yet: a chart opened at nine in the morning that said
 your eleven day streak was over would be wrong about the one thing it is for.
@@ -661,10 +689,17 @@ about eleven dp each, which is not a label.
 **Both devices draw the same chart from the same arithmetic.**
 `core/history.py` and `core/History.kt` are the same functions twice, pinned
 against each other by `android/app/src/test/resources/history.json`, which
-`tools/write_history.py` generates from the Python: twenty-one cases, every
-bar's state, height and share, every figure, and every sentence. Day
-boundaries are passed in rather than computed, so the fixture is true in IST
-and in CI in UTC. Moving `PARTIAL_SHARE` on one side turns the other side red.
+`tools/write_history.py` generates from the Python: twenty-seven cases, every
+bar's state, height, share and backdrop, every figure, and every sentence.
+Day boundaries are passed in rather than computed, so the fixture is true in
+IST and in CI in UTC. Moving `PARTIAL_SHARE` on one side turns the other side
+red.
+
+Six of those cases state watching separately from working, and they had to be
+added for the backdrop. The original scenarios all watch a minute more than
+they work, which proves the two numbers are carried separately and nothing
+else: every one of them is 99% effective, so not one would notice a chart
+that drew the backdrop from the wrong figure.
 
 Nothing about the drawing is tested, and deliberately. Asserting the colour of
 a pixel is a test of cairo rather than of this project, and the two decisions
@@ -1240,7 +1275,7 @@ clone builds without touching any shell profile:
 
 ```
 cd android
-./gw :app:testDebugUnitTest     # 485 unit tests
+./gw :app:testDebugUnitTest     # 498 unit tests
 ./gw :app:assembleDebug         # app/build/outputs/apk/debug/app-debug.apk
 ./gw :app:lintDebug
 ```
@@ -1267,7 +1302,7 @@ Two things worth remembering about this combination:
 ### The phone
 
 `core/` is pure Kotlin with no Android imports, so it is tested on the JVM with
-no device and no emulator. 485 tests cover the plan shape, phase boundaries,
+no device and no emulator. 498 tests cover the plan shape, phase boundaries,
 clock tampering, settings clamping, the lockout case, time formatting, what the
 block screen should do before anything has loaded, how the timer screen sizes
 itself, the day's task split, the three states a task choice can be in, the
@@ -1678,7 +1713,7 @@ transcribed wrongly.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 1252 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 1273 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked

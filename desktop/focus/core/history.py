@@ -86,10 +86,15 @@ class DayBar:
     """
     One day's bar.
 
-    watched_ms rides along beside worked_ms because the two are measured
-    together and separating them here would mean reading the records twice to
-    draw one chart. Nothing in this file compares them; it is carried so a
-    caller that wants the gap does not have to go back for it.
+    worked_ms is the part of the day your last key or mouse move was under
+    ten seconds ago. watched_ms is the part something was actually looking,
+    which is not the same as the part of the day that passed: a focus block
+    with the timer closed is neither worked nor watched, because nothing was
+    there to have an opinion.
+
+    The gap between them is the day's sitting without working, and it is the
+    one figure the chart could not show before: a bar could say you did three
+    hours and not whether that took three hours or eight.
     """
 
     day_start_wall_ms: int
@@ -134,6 +139,51 @@ class DayBar:
         if scale_ms <= 0:
             return 0.0
         return min(1.0, max(0.0, self.worked_ms / scale_ms))
+
+    @property
+    def idle_ms(self) -> int:
+        """
+        Watched and not working: sat in a focus block, doing nothing.
+
+        Clamped at zero rather than allowed to go negative. The two figures
+        are credited from the same span so worked can never exceed watched by
+        arithmetic, but they survive a round trip through a file and a wire,
+        and a negative gap drawn on a chart is a bar growing downwards.
+        """
+        return max(0, self.watched_ms - self.worked_ms)
+
+    @property
+    def effective_percent(self) -> int | None:
+        """
+        What share of the watched time was worked, as a whole percent.
+
+        None, not zero, when nothing was watched. A day the tracker never saw
+        is not a day you idled through, and the two have to look different or
+        a week with the timer closed reads as a week of sitting still.
+
+        A percent rather than a fraction, and rounded here rather than at each
+        chart, because this figure is read out in words that both devices have
+        to word identically. Half up, written out, because Python rounds half
+        to even and Java rounds half up, and a figure that differs by one
+        between the two devices on exactly the days it lands on a half is the
+        worst kind of bug to go looking for.
+        """
+        if self.watched_ms <= 0:
+            return None
+        share = min(1.0, max(0.0, self.worked_ms / self.watched_ms))
+        return int(share * 100 + 0.5)
+
+    def watched_height(self, scale_ms: int) -> float:
+        """
+        How tall to draw the backdrop, on the same scale as the bar itself.
+
+        Same clamp as height() because it is the same question asked of the
+        other figure, and it has to share the scale or the backdrop and the
+        bar in front of it would be two charts drawn on top of each other.
+        """
+        if scale_ms <= 0:
+            return 0.0
+        return min(1.0, max(0.0, self.watched_ms / scale_ms))
 
     @property
     def worked(self) -> str:
@@ -272,6 +322,30 @@ class History:
         return sum(bar.watched_ms for bar in self.bars)
 
     @property
+    def idle_ms(self) -> int:
+        """
+        Sitting without working, summed day by day rather than in total.
+
+        Day by day because each day's gap is clamped at zero on its own. A
+        total of totals would let one day where worked somehow exceeded
+        watched quietly pay for another day's idling.
+        """
+        return sum(bar.idle_ms for bar in self.bars)
+
+    @property
+    def busiest_ms(self) -> int:
+        """The longest watched day, which is what the backdrop has to fit."""
+        return max((bar.watched_ms for bar in self.bars), default=0)
+
+    @property
+    def effective_percent(self) -> int | None:
+        """The window's worked share of its watched time. See DayBar's."""
+        if self.watched_ms <= 0:
+            return None
+        share = min(1.0, max(0.0, self.total_ms / self.watched_ms))
+        return int(share * 100 + 0.5)
+
+    @property
     def average_ms(self) -> int:
         """
         Worked per day across the window, counting the days you did nothing.
@@ -340,8 +414,13 @@ class History:
 
         Never zero: a chart with no goal and no work still has to divide by
         something, and every bar in it is zero anyway.
+
+        The busiest watched day counts towards the top as well as the best
+        worked one, because the backdrop is drawn on this scale too and a
+        backdrop taller than the ceiling is clipped flat, which reads as a
+        short day rather than as a long one.
         """
-        top = max(self.goal_ms, self.best_ms)
+        top = max(self.goal_ms, self.best_ms, self.busiest_ms)
         if top <= 0:
             return 1
         return top + top // 10
@@ -399,6 +478,25 @@ class History:
         if self.best_streak > self.streak:
             return f"{self.streak} {day_word} running · best {self.best_streak}"
         return f"{self.streak} {day_word} running"
+
+    def describe_effort(self) -> str:
+        """
+        The sitting against the working, which is the point of the backdrop.
+
+        Worded as the share first and the waste second, because the share is
+        the figure you watch move and the waste is the one that stings. Says
+        "in focus blocks" rather than "today", and that qualifier is load
+        bearing: watched time is only ever credited inside a focus phase, so
+        this is not a claim about the hours of your day, it is a claim about
+        the hours you told the timer you were working.
+        """
+        percent = self.effective_percent
+        if percent is None:
+            return "Nothing watched yet"
+        if self.idle_ms <= 0:
+            # "0s idle" is a true sentence nobody wants to read.
+            return f"{percent}% effective"
+        return f"{percent}% effective · {format_worked(self.idle_ms)} idle in focus blocks"
 
     def describe_week(self) -> str:
         """

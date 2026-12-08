@@ -453,6 +453,128 @@ class TheWordsBesideTheChart(unittest.TestCase):
         self.assertIn("a week", text)
 
 
+class SittingAgainstWorking(unittest.TestCase):
+    """
+    The gap the chart could not show.
+
+    worked is the part of a block your hands were moving; watched is the part
+    something was looking. A bar drawn from worked alone says you did three
+    hours and will not say whether that took three hours or nine, which is
+    exactly the question "am I being effective" asks.
+    """
+
+    def bar(self, worked_hours, watched_hours, goal_hours=6):
+        return DayBar(
+            day_start_wall_ms=0,
+            worked_ms=int(worked_hours * HOUR),
+            watched_ms=int(watched_hours * HOUR),
+            goal_ms=int(goal_hours * HOUR),
+        )
+
+    def history(self, pairs, goal_hours=6):
+        bars = tuple(
+            DayBar(
+                day_start_wall_ms=index * DAY_MS,
+                worked_ms=int(worked * HOUR),
+                watched_ms=int(watched * HOUR),
+                goal_ms=int(goal_hours * HOUR),
+            )
+            for index, (worked, watched) in enumerate(pairs)
+        )
+        return History(bars=bars, goal_ms=int(goal_hours * HOUR))
+
+    def test_the_gap_is_the_watching_you_did_not_work_through(self):
+        self.assertEqual(7 * HOUR, self.bar(2, 9).idle_ms)
+
+    def test_a_day_you_worked_every_watched_minute_has_no_gap(self):
+        self.assertEqual(0, self.bar(5, 5).idle_ms)
+
+    def test_a_day_nobody_watched_has_no_gap_rather_than_a_negative_one(self):
+        # Not a day you idled through. Nothing was there to say either way.
+        self.assertEqual(0, self.bar(0, 0).idle_ms)
+
+    def test_and_a_figure_that_came_back_wrong_cannot_draw_downwards(self):
+        # worked cannot exceed watched by arithmetic, but these survive a
+        # file and a wire, and a negative gap is a bar growing out of the
+        # bottom of the chart.
+        self.assertEqual(0, self.bar(9, 2).idle_ms)
+
+    def test_the_share_is_worked_over_watched(self):
+        self.assertEqual(50, self.bar(4, 8).effective_percent)
+
+    def test_rounded_half_up_so_both_devices_say_the_same_number(self):
+        # 3 of 8 is 37.5%. Python rounds half to even and gives 38 only by
+        # accident of the next bit; Java rounds half up. Written out, both
+        # say 38.
+        self.assertEqual(38, self.bar(3, 8).effective_percent)
+
+    def test_nothing_watched_is_unknown_and_not_nought_percent(self):
+        self.assertIsNone(self.bar(0, 0).effective_percent)
+
+    def test_but_watched_and_not_worked_really_is_nought_percent(self):
+        self.assertEqual(0, self.bar(0, 7).effective_percent)
+
+    def test_the_backdrop_is_drawn_on_the_chart_s_own_scale(self):
+        history = self.history([(2, 9)])
+        bar = history.bars[0]
+        self.assertAlmostEqual(
+            9 * HOUR / history.scale_ms, bar.watched_height(history.scale_ms)
+        )
+        self.assertGreater(
+            bar.watched_height(history.scale_ms), bar.height(history.scale_ms)
+        )
+
+    def test_the_scale_makes_room_for_the_tallest_backdrop(self):
+        # Nine hours sat against a six hour goal and a two hour day. Without
+        # the busiest day in the scale the backdrop is clipped flat at the
+        # ceiling, which reads as a short day rather than a long one.
+        history = self.history([(2, 9)])
+        self.assertEqual(9 * HOUR, history.busiest_ms)
+        self.assertLess(history.bars[0].watched_height(history.scale_ms), 1.0)
+        self.assertGreater(history.bars[0].watched_height(history.scale_ms), 0.85)
+
+    def test_a_window_adds_its_gaps_day_by_day(self):
+        history = self.history([(2, 9), (3, 4), (0, 0)])
+        self.assertEqual(8 * HOUR, history.idle_ms)
+
+    def test_one_impossible_day_cannot_pay_for_another_s_idling(self):
+        # Summed in total rather than per day, a day whose worked somehow
+        # exceeded its watched would cancel out a day of real sitting.
+        history = self.history([(9, 2), (1, 8)])
+        self.assertEqual(7 * HOUR, history.idle_ms)
+
+    def test_the_window_s_share_is_its_worked_over_its_watched(self):
+        history = self.history([(3, 6), (3, 6)])
+        self.assertEqual(50, history.effective_percent)
+
+    def test_a_window_nothing_watched_is_unknown(self):
+        self.assertIsNone(self.history([(0, 0), (0, 0)]).effective_percent)
+
+
+class TheWordsForTheGap(unittest.TestCase):
+    def history(self, pairs, goal_hours=6):
+        return SittingAgainstWorking().history(pairs, goal_hours)
+
+    def test_it_leads_with_the_share_and_follows_with_the_waste(self):
+        self.assertEqual(
+            "22% effective · 7 h idle in focus blocks",
+            self.history([(2, 9)]).describe_effort(),
+        )
+
+    def test_a_day_with_nothing_wasted_does_not_say_nought_seconds_idle(self):
+        self.assertEqual("100% effective", self.history([(5, 5)]).describe_effort())
+
+    def test_nothing_watched_says_so_rather_than_claiming_nought_percent(self):
+        self.assertEqual(
+            "Nothing watched yet", self.history([(0, 0)]).describe_effort()
+        )
+
+    def test_it_says_focus_blocks_rather_than_today(self):
+        # Load bearing. Watched time is only credited inside a focus phase,
+        # so this is not a claim about the hours of your day.
+        self.assertIn("focus blocks", self.history([(2, 9)]).describe_effort())
+
+
 class TheWindowOfDays(unittest.TestCase):
     def test_it_ends_on_the_day_given(self):
         self.assertEqual(TODAY, window(TODAY, WEEK_DAYS)[-1])

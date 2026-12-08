@@ -118,6 +118,7 @@
     <string name="history_range_week">7 days</string>
     <string name="history_range_month">30 days</string>
     <string name="history_goal_line">Dashed line \u00b7 goal %1$s</string>
+    <string name="history_backdrop_line">Grey behind a bar is time in the block you were not working</string>
     <string name="history_best_day">Best day %1$s</string>
     <string name="history_no_goal">No daily goal set, so there is nothing for a day to be measured against. Set one under Timer.</string>
     <string name="history_from_pc">Counted on the laptop</string>
