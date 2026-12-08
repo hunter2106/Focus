@@ -15,7 +15,7 @@ import {
 } from "../src/session.js";
 
 const full = JSON.stringify({
-  protocol: 1,
+  protocol: PROTOCOL,
   session: { settings: { focus_minutes: 25 }, start_wall_ms: 1700000000000 },
   allowlist: {
     task: "DSA: segment trees",
@@ -42,13 +42,13 @@ describe("reading the daemon's reply", () => {
     // The distinction this project has got wrong three times. Both block
     // nothing, but they do not mean the same thing to the blocked page or to
     // when we ask again.
-    assert.equal(readSession(JSON.stringify({ protocol: 1, session: null, phase: null })), IDLE);
+    assert.equal(readSession(JSON.stringify({ protocol: PROTOCOL, session: null, phase: null })), IDLE);
     assert.equal(readSession("not json"), UNKNOWN);
   });
 
   it("reads a finished but uncleared session as idle", () => {
     const body = JSON.stringify({
-      protocol: 1,
+      protocol: PROTOCOL,
       session: { settings: {}, start_wall_ms: 1 },
       phase: null,
     });
@@ -56,7 +56,11 @@ describe("reading the daemon's reply", () => {
   });
 
   it("refuses a protocol it does not speak", () => {
-    for (const protocol of [0, 2, 99, "1", null, 1.5]) {
+    // Every number that is not this build's, including the one before it:
+    // a daemon from before the effort clock calls itself protocol 1, and
+    // reading its phase would mean reading effort remaining as time
+    // remaining and leaving a tab open that should have closed.
+    for (const protocol of [0, PROTOCOL - 1, PROTOCOL + 1, 99, "1", null, 1.5]) {
       const body = JSON.stringify({ protocol, session: null });
       assert.equal(readSession(body), UNKNOWN, `protocol ${protocol}`);
     }
@@ -70,14 +74,14 @@ describe("reading the daemon's reply", () => {
 
   it("refuses a phase with no name", () => {
     for (const phase of [{ kind: "" }, { kind: 5 }, {}]) {
-      const body = JSON.stringify({ protocol: 1, session: { settings: {} }, phase });
+      const body = JSON.stringify({ protocol: PROTOCOL, session: { settings: {} }, phase });
       assert.equal(readSession(body), UNKNOWN);
     }
   });
 
   it("survives an allowlist that is missing or the wrong shape", () => {
     const body = JSON.stringify({
-      protocol: 1,
+      protocol: PROTOCOL,
       session: { settings: {} },
       phase: { kind: "focus", remaining_ms: 10 },
     });
@@ -90,7 +94,7 @@ describe("reading the daemon's reply", () => {
 
   it("survives sites that are not arrays", () => {
     const body = JSON.stringify({
-      protocol: 1,
+      protocol: PROTOCOL,
       session: { settings: {} },
       allowlist: { task: 5, sites: { domains: "leetcode.com", urls: 3 } },
       phase: { kind: "focus", remaining_ms: 1 },
@@ -102,7 +106,10 @@ describe("reading the daemon's reply", () => {
   });
 
   it("declares the protocol it speaks", () => {
-    assert.equal(PROTOCOL, 1);
+    // Two since the effort clock. The daemon refuses to speak to a build
+    // that says anything else, so this number and PROTOCOL in core/api.py
+    // are one fact: there is a test on the daemon's side that says the same.
+    assert.equal(PROTOCOL, 2);
   });
 });
 

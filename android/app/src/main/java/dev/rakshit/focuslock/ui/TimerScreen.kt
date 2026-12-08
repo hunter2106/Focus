@@ -90,9 +90,15 @@ fun TimerScreen() {
     val progress by store.progress.collectAsStateWithLifecycle(null)
     val chosen by store.chosen.collectAsStateWithLifecycle(null)
     val records by store.activityRecords.collectAsStateWithLifecycle(emptyList())
-    val snapshot by rememberPhaseSnapshot(session)
-    val board by rememberSegments(session)
-    val face by rememberTimerFace(session)
+    // The effort banked, which every phase on this screen is derived from.
+    // Null until the laptop has said, and null reads as the beginning of the
+    // plan rather than as elapsed time: a phone out of wifi shows a block
+    // that has not moved, which is the truth as far as it knows it.
+    val effort by store.effort.collectAsStateWithLifecycle(null)
+    val effectiveMs = effort?.effectiveMs ?: 0L
+    val snapshot by rememberPhaseSnapshot(session, effectiveMs)
+    val board by rememberSegments(session, effectiveMs)
+    val face by rememberTimerFace(session, effectiveMs)
     val dayStart by rememberDayStart()
 
     var readiness by remember { mutableStateOf(Readiness.unknown()) }

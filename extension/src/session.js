@@ -12,8 +12,15 @@
  * itself. Asking costs one request on loopback.
  */
 
-/** The protocol this build speaks, matching PROTOCOL in core/api.py. */
-export const PROTOCOL = 1;
+/**
+ * The protocol this build speaks, matching PROTOCOL in core/api.py.
+ *
+ * Two since the effort clock. The extension reads the phase to decide
+ * whether to close a tab, and remaining_ms now counts effort rather than
+ * time, so an old build against a current daemon would stop blocking early.
+ * A mismatch reads as unknown, which leaves tabs alone.
+ */
+export const PROTOCOL = 2;
 
 /** Chrome will not schedule an alarm sooner than this, so neither will we. */
 export const MIN_DELAY_MS = 30_000;

@@ -16,8 +16,16 @@ import org.json.JSONObject
  * at once.
  */
 
-/** The protocol this build speaks. Matches PROTOCOL in desktop/focus/core/api.py. */
-const val SYNC_PROTOCOL = 1
+/**
+ * The protocol this build speaks. Matches PROTOCOL in desktop/focus/core/api.py.
+ *
+ * Two since the effort clock. remaining_ms kept its name and changed what it
+ * counts, from time remaining to effort remaining, so a build of this app
+ * that read it as time would unblock apps early against a current daemon.
+ * The mismatch is refused outright rather than worked around, which leaves
+ * each device enforcing its own copy until both halves are installed.
+ */
+const val SYNC_PROTOCOL = 2
 
 /** What the PC said when asked about its session. */
 data class RemoteSession(
@@ -50,6 +58,22 @@ data class RemoteSession(
      * claim from zero and must be drawn differently.
      */
     val progress: ReportedProgress? = null,
+
+    /**
+     * The effort clock as the PC keeps it, or null when it sent none.
+     *
+     * Null is a real answer and not a zero. It means the PC is running a
+     * session whose clock it has not written yet, which happens for the
+     * first tick of one, and a phone that read that as "no effort banked"
+     * would be right for a second and wrong for nothing. What it must never
+     * do is read it as "start the plan again".
+     *
+     * This is what every phase on this phone is now derived from. The phase
+     * fields above are the PC's own derivation of the same number, kept
+     * because they are what the screens were written against and because a
+     * payload that disagreed with itself is worth noticing.
+     */
+    val effort: RemoteEffort? = null,
 ) {
     /**
      * Whether a session is actually running there.
@@ -58,6 +82,38 @@ data class RemoteSession(
      * it reads as not running, which is right: there is nothing to adopt.
      */
     val isRunning: Boolean get() = phaseKind != null
+}
+
+/**
+ * The effort clock as it travels, which is what the PC chose to say about it.
+ *
+ * Only what a reader needs. Not the credited total and not the bank: those
+ * are the daemon's accounting, and a phone that could see them would be able
+ * to reason about what it may spend, which is not its decision. Spending is
+ * decided by root on the laptop, from spans it timed itself.
+ */
+data class RemoteEffort(
+    val effectiveMs: Long,
+    val focusWallMs: Long,
+    val stalled: Boolean,
+    val updatedWallMs: Long,
+    val movedWallMs: Long,
+) {
+    /** The pair the bars and the badge want. */
+    val pair: Effort get() = Effort(effectiveMs = effectiveMs, focusWallMs = focusWallMs)
+
+    /**
+     * Whether this is recent enough to believe, on the receiver's clock.
+     *
+     * Stale means the laptop stopped keeping the clock, not that the session
+     * ended, and the two want different behaviour: a stale figure is still
+     * the best thing this phone knows and it keeps blocking from it. What it
+     * must not do is tell you it is current.
+     */
+    fun fresh(nowWallMs: Long, staleMs: Long = CLAIM_STALE_MS): Boolean {
+        val age = nowWallMs - updatedWallMs
+        return age in 0L..staleMs
+    }
 }
 
 /** A session on this phone, reduced to the two facts it actually is. */
@@ -184,12 +240,16 @@ fun isSameSession(local: LocalSession, remote: RemoteSession): Boolean =
 fun syncAction(
     local: LocalSession?,
     remote: RemoteState,
-    nowWallMs: Long,
-    nowRealtimeMs: Long,
+    localEffectiveMs: Long,
     lastSharedStartWallMs: Long? = null,
 ): SyncAction {
+    // From the effort banked here, not from the time since it started. A
+    // session nobody has worked is still running however long ago it began,
+    // which is the point: this decides whether there is anything to adopt,
+    // and a session that had merely outlived its plan on the clock would
+    // have read as finished and been replaced.
     val localRunning = local != null && local.settings.buildPlan()
-        .snapshotAt(elapsedMs(local.start, nowWallMs, nowRealtimeMs)) != null
+        .snapshotAt(localEffectiveMs) != null
 
     // Whether the session running here is one the PC was also running, as
     // far as this device has ever seen. That single bit is the difference
@@ -252,6 +312,7 @@ fun parseSessionPayload(json: String): RemoteSession? {
 
     val phase = root.optJSONObject("phase")
     return RemoteSession(
+        effort = parseEffort(root.optJSONObject("effort")),
         day = parseDay(root.optJSONObject("day")),
         progress = parseProgress(root.optJSONObject("progress")),
         settings = settings,
@@ -264,6 +325,47 @@ fun parseSessionPayload(json: String): RemoteSession? {
         remainingMs = phase?.optLong("remaining_ms", 0L) ?: 0L,
     )
 }
+
+/**
+ * The effort clock from a payload, or null.
+ *
+ * Null for anything not understood in full, like every other decoder here,
+ * and the consequence of null is the safe one: with no clock to read, the
+ * phone keeps the last one it stored and goes on blocking from that. A half
+ * read clock that defaulted its fields to zero would restart the plan, which
+ * is the one answer that must never come out of a parser.
+ */
+fun parseEffort(raw: JSONObject?): RemoteEffort? {
+    if (raw == null) return null
+    val effective = raw.wholeNumberOrNull("effective_ms") ?: return null
+    val focusWall = raw.wholeNumberOrNull("focus_wall_ms") ?: return null
+    val updated = raw.wholeNumberOrNull("updated_wall_ms") ?: return null
+    if (effective < 0L || focusWall < 0L) return null
+    return RemoteEffort(
+        effectiveMs = effective,
+        focusWallMs = focusWall,
+        // Absent reads as not stalled, which is the modest claim: stalled is
+        // only ever used to say something on screen, and saying nothing is
+        // better than saying the wrong thing about a build that never sent it.
+        stalled = raw.optBoolean("stalled", false),
+        updatedWallMs = updated,
+        movedWallMs = raw.wholeNumberOrNull("moved_wall_ms") ?: updated,
+    )
+}
+
+/**
+ * The effort clock as json, so the phone can keep it across a restart.
+ *
+ * The same shape the PC sends, so one parser reads both and a round trip
+ * cannot drift from what arrives over the wire.
+ */
+fun effortToJson(effort: RemoteEffort): String = JSONObject()
+    .put("effective_ms", effort.effectiveMs)
+    .put("focus_wall_ms", effort.focusWallMs)
+    .put("stalled", effort.stalled)
+    .put("updated_wall_ms", effort.updatedWallMs)
+    .put("moved_wall_ms", effort.movedWallMs)
+    .toString()
 
 /**
  * A day as json, so the phone can keep it and draw bars with the PC asleep.

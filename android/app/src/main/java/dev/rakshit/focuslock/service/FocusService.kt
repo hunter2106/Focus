@@ -21,7 +21,8 @@ import dev.rakshit.focuslock.core.buildPlan
 import dev.rakshit.focuslock.core.choiceState
 import dev.rakshit.focuslock.core.chosenTask
 import dev.rakshit.focuslock.core.dayStartWallMs
-import dev.rakshit.focuslock.core.elapsedMs
+import dev.rakshit.focuslock.core.Effort
+import dev.rakshit.focuslock.core.formatSpan
 import dev.rakshit.focuslock.core.mayStart
 import dev.rakshit.focuslock.data.FocusStore
 import dev.rakshit.focuslock.data.Graph
@@ -186,12 +187,11 @@ class FocusService : Service() {
         }
 
         val plan = session.settings.buildPlan()
-        val elapsed = elapsedMs(
-            start = session.start,
-            nowWallMs = System.currentTimeMillis(),
-            nowRealtimeMs = SystemClock.elapsedRealtime(),
-        )
-        val snapshot = plan.snapshotAt(elapsed)
+        // The effort banked, read from what the laptop last said. Nothing in
+        // this process measures it, and nothing in it may guess: a session
+        // this phone cannot hear about stands still rather than running on,
+        // which keeps a block blocked instead of ending it early.
+        val snapshot = plan.snapshotAt(store.effectiveNow())
 
         if (snapshot == null) {
             endSession(completed = true)
@@ -222,6 +222,10 @@ class FocusService : Service() {
                     val nowWallMs = System.currentTimeMillis()
                     val nowRealtimeMs = SystemClock.elapsedRealtime()
                     val task = creditedTo(nowWallMs)
+                    // Read once per sample and used for both the phase and
+                    // the badge's denominator, so the two cannot disagree
+                    // about where in the session this span landed.
+                    val effort = store.effortNow()?.pair ?: Effort()
                     ledger.sample(
                         session = session?.let { LocalSession(it.start, it.settings) },
                         nowWallMs = nowWallMs,
@@ -230,12 +234,12 @@ class FocusService : Service() {
                         // is a third answer distinct from zero and from a long
                         // time: the span is dropped rather than guessed at.
                         idleMs = InputWatch.idleMs(nowRealtimeMs),
+                        effort = effort,
                         sessionTask = task,
                         creditedTo = task,
                     )
-                    val over = session == null || session.settings.buildPlan().snapshotAt(
-                        elapsedMs(session.start, nowWallMs, nowRealtimeMs),
-                    ) == null
+                    val over = session == null || session.settings.buildPlan()
+                        .snapshotAt(effort.effectiveMs) == null
                     if (over) break
                     if (ledger.dirty && nowRealtimeMs - lastFlushMs >= FLUSH_MS) {
                         store.saveActivityRecords(ledger.records)
@@ -379,14 +383,26 @@ class FocusService : Service() {
             .setSmallIcon(R.drawable.ic_stat_focus)
             .setContentTitle(title)
             .setContentText(
-                getString(R.string.notification_phase_of, snapshot.humanIndex, snapshot.totalPhases),
+                getString(
+                    if (snapshot.kind.isFocus) R.string.notification_work_left
+                    else R.string.notification_break_left,
+                    snapshot.humanIndex,
+                    snapshot.totalPhases,
+                    formatSpan(snapshot.remainingMs),
+                ),
             )
-            // The system counts this down by itself, so the service does not
-            // have to wake up every second to redraw a timer.
-            .setUsesChronometer(true)
-            .setChronometerCountDown(true)
-            .setWhen(System.currentTimeMillis() + snapshot.remainingMs)
-            .setShowWhen(true)
+            // No chronometer. It counted down to a moment, and a focus block
+            // no longer has one: it ends when the work is done, which may be
+            // in twenty-five minutes or never. The countdown would reach zero
+            // while the block was still running and then count upwards into
+            // the negative, which is a notification lying on your lock screen
+            // about the one number the app exists to be trusted on.
+            //
+            // A break still ends at a time, and the line says how long is
+            // left in it, refreshed at the boundary alarm like everything
+            // else here. Minute precision, because the service does not wake
+            // once a second to redraw a notification nobody is watching.
+            .setShowWhen(false)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)

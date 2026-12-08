@@ -268,7 +268,18 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
                 // devices enforce two different lists, which is the thing
                 // this project is against: block Slack on the laptop, pick
                 // up the phone, and Slack opens.
-                store.rememberRemote(session.day, session.progress, session.blocking)
+                store.rememberRemote(
+                    session.day,
+                    session.progress,
+                    session.blocking,
+                    // The effort, keyed to the session it is about. This is
+                    // the poll that keeps the phone's phase moving: every
+                    // five seconds the laptop says where the clock is, and
+                    // between those the phone holds still rather than
+                    // guessing forward.
+                    effort = session.effort,
+                    effortSessionStartWallMs = session.startWallMs,
+                )
                 // Seeing the PC running the same session this phone is in is
                 // what makes it a shared one. Without recording that, the
                 // phone cannot later tell "the PC ended it" from "the PC
@@ -313,8 +324,7 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
         val action = syncAction(
             local = local,
             remote = remote,
-            nowWallMs = System.currentTimeMillis(),
-            nowRealtimeMs = SystemClock.elapsedRealtime(),
+            localEffectiveMs = store.effectiveNow(),
             lastSharedStartWallMs = store.lastSharedStartNow(),
         )
         _state.value = _state.value.copy(remote = remote, action = action, busy = false, asked = true)
@@ -366,6 +376,12 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
                     nowRealtimeMs = SystemClock.elapsedRealtime(),
                 ),
                 settings = remote.settings,
+                // The effort comes with it. A session is two numbers and the
+                // work banked into it, and adopting the first two alone would
+                // put this phone at the start of a plan the laptop is an hour
+                // into: it would hold a focus phase the laptop had finished,
+                // and nothing you did on the phone could end it.
+                effort = remote.effort,
             )
             store.rememberSharedSession(remote.startWallMs)
             say("Adopted your PC's session.")

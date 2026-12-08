@@ -140,20 +140,19 @@ class SessionServer:
         if line:
             self.log(line)
 
-    def effective_ms(self, state) -> int:
+    def clock_for(self, state):
         """
-        How much effort the running session has banked.
+        The effort clock for a session, or None.
 
-        Read from the file the daemon writes, which makes this answer at most
-        one tick stale and never ahead. No fallback to wall elapsed, unlike
-        the readers in effortread.py: this figure is what a paired phone
-        adopts and enforces from, so guessing it would export the escape
-        hatch to another device.
+        Read from the file the daemon writes, which makes this answer a few
+        seconds stale and never ahead. No fallback to wall elapsed, unlike
+        the readers in effortread.py: this is what a paired phone adopts and
+        enforces from, so guessing it would export the escape hatch to
+        another device.
         """
         if state is None:
-            return 0
-        clock = self.clocks.for_session(state.session.start.wall_ms)
-        return clock.effective_ms if clock is not None else 0
+            return None
+        return self.clocks.for_session(state.session.start.wall_ms)
 
     def respond_to(self, request: Request) -> tuple[int, dict]:
         """The whole request path, minus the socket. Used directly by tests."""
@@ -168,7 +167,7 @@ class SessionServer:
             state=state,
             now_wall_ms=now_wall_ms(),
             now_boot_ms=now_boot_ms(),
-            effective_ms=self.effective_ms(state),
+            clock=self.clock_for(state),
             token=self.token_store.read(),
             report=report,
             tabs=tabs,
@@ -220,8 +219,9 @@ class SessionServer:
                 # outside it and another request may have started a session in
                 # between.
                 current = self.session_store.load()
+                running = self.clock_for(current)
                 if current is not None and current.session.snapshot(
-                    self.effective_ms(current)
+                    running.effective_ms if running is not None else 0
                 ) is not None:
                     return 409, {"error": "a session is already running"}
                 self.session_store.save(outcome.start)

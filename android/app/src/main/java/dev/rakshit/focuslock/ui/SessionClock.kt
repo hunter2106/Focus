@@ -25,17 +25,17 @@ import kotlinx.coroutines.delay
 /**
  * The phase this session is in right now.
  *
- * A session is a plan plus a start, so the phase is a pure function of it and
- * needs no tick to be known.
+ * A pure function of the plan and the effort banked into it, which is why
+ * the effort has to be handed in: it is measured by whatever can see your
+ * hands and kept by the laptop, and a screen cannot work it out from a
+ * clock reading the way it used to.
+ *
+ * Zero is the honest answer when nothing has been reported, and it is the
+ * safe one: the beginning of the plan, which is a focus phase, which is
+ * blocked.
  */
-fun ActiveSession.snapshotNow(): PhaseSnapshot? =
-    settings.buildPlan().snapshotAt(
-        elapsedMs(
-            start = start,
-            nowWallMs = System.currentTimeMillis(),
-            nowRealtimeMs = SystemClock.elapsedRealtime(),
-        ),
-    )
+fun ActiveSession.snapshotNow(effectiveMs: Long): PhaseSnapshot? =
+    settings.buildPlan().snapshotAt(effectiveMs)
 
 /**
  * Derives the current phase for the screen, recomputed a few times a second
@@ -51,13 +51,18 @@ fun ActiveSession.snapshotNow(): PhaseSnapshot? =
  * blocked app that was already on screen.
  */
 @Composable
-fun rememberPhaseSnapshot(session: ActiveSession?): State<PhaseSnapshot?> {
-    val snapshot = remember(session) { mutableStateOf(session?.snapshotNow()) }
-    LaunchedEffect(session) {
+fun rememberPhaseSnapshot(
+    session: ActiveSession?,
+    effectiveMs: Long,
+): State<PhaseSnapshot?> {
+    val snapshot = remember(session, effectiveMs) {
+        mutableStateOf(session?.snapshotNow(effectiveMs))
+    }
+    LaunchedEffect(session, effectiveMs) {
         if (session == null) return@LaunchedEffect
         while (true) {
             delay(250)
-            snapshot.value = session.snapshotNow()
+            snapshot.value = session.snapshotNow(effectiveMs)
         }
     }
     return snapshot
@@ -77,13 +82,15 @@ fun ActiveSession.asLocal(): LocalSession = LocalSession(start, settings)
  * filling up and a box that moved once a second would visibly step.
  */
 @Composable
-fun rememberSegments(session: ActiveSession?): State<SegmentBoard> {
-    val board = remember(session) { mutableStateOf(session.segmentsNow()) }
-    LaunchedEffect(session) {
+fun rememberSegments(session: ActiveSession?, effectiveMs: Long): State<SegmentBoard> {
+    val board = remember(session, effectiveMs) {
+        mutableStateOf(session.segmentsNow(effectiveMs))
+    }
+    LaunchedEffect(session, effectiveMs) {
         if (session == null) return@LaunchedEffect
         while (true) {
             delay(250)
-            board.value = session.segmentsNow()
+            board.value = session.segmentsNow(effectiveMs)
         }
     }
     return board
@@ -97,13 +104,19 @@ fun rememberSegments(session: ActiveSession?): State<SegmentBoard> {
  * second would be three reads out of four that could not change anything.
  */
 @Composable
-fun rememberTimerFace(session: ActiveSession?): State<TimerFace> {
-    val face = remember(session) { mutableStateOf(session.faceNow()) }
-    LaunchedEffect(session) {
+fun rememberTimerFace(session: ActiveSession?, effectiveMs: Long): State<TimerFace> {
+    val face = remember(session, effectiveMs) {
+        mutableStateOf(session.faceNow(effectiveMs))
+    }
+    LaunchedEffect(session, effectiveMs) {
         if (session == null) return@LaunchedEffect
         while (true) {
+            // Still a tick, though the effort between reports does not move:
+            // the earliest finishing time in it is a wall clock reading, and
+            // that one does. When this phone keeps its own clock the rest of
+            // the face starts moving again too.
             delay(1_000)
-            face.value = session.faceNow()
+            face.value = session.faceNow(effectiveMs)
         }
     }
     return face
@@ -129,16 +142,15 @@ fun rememberDayStart(): State<Long> {
     return start
 }
 
-private fun ActiveSession?.segmentsNow(): SegmentBoard = segmentsFor(
+private fun ActiveSession?.segmentsNow(effectiveMs: Long): SegmentBoard = segmentsFor(
     session = this?.asLocal(),
-    nowWallMs = System.currentTimeMillis(),
-    nowRealtimeMs = SystemClock.elapsedRealtime(),
+    effectiveMs = effectiveMs,
 )
 
-private fun ActiveSession?.faceNow(): TimerFace = timerFace(
+private fun ActiveSession?.faceNow(effectiveMs: Long): TimerFace = timerFace(
     session = this?.asLocal(),
+    effectiveMs = effectiveMs,
     nowWallMs = System.currentTimeMillis(),
-    nowRealtimeMs = SystemClock.elapsedRealtime(),
 )
 
 /**

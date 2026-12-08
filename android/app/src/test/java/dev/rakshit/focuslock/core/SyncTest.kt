@@ -43,11 +43,42 @@ class SyncTest {
     ) = syncAction(
         local = localSession,
         remote = remoteState,
-        nowWallMs = start.wallMs + elapsed,
-        nowRealtimeMs = start.realtimeMs + elapsed,
+        // Whether a session is running here is now decided by the effort
+        // banked, and these cases were written when it was the time since it
+        // began. The same number keeps them saying what they said.
+        localEffectiveMs = elapsed,
     )
 
     private fun running(session: RemoteSession = remote()) = RemoteState.Running(session)
+
+    @Test
+    fun `a session nobody has worked is still running here`() {
+        """
+        The consequence of deriving this from the effort rather than the
+        clock, and it is the whole point. A session begun this morning and
+        sat beside all day has banked nothing, so it is at its first phase
+        and still running: there is nothing to adopt from the PC and nothing
+        to replace. Reading the wall clock instead would have called it
+        finished and taken the PC's session in its place, which is a focus
+        block ending because time passed.
+        """
+        val local = LocalSession(start, FocusSettings())
+        // In sync rather than adopt, and that is the assertion: adopt is
+        // what comes back when nothing is running here.
+        assertEquals(SyncAction.IN_SYNC, action(local, running(), elapsed = 0L))
+        assertEquals(SyncAction.IN_SYNC, action(local, running(), elapsed = 1_000L))
+        // Against a different session on the PC it is a conflict, which is
+        // again two running sessions rather than one.
+        val elsewhere = running(remote(startWallMs = start.wallMs + 10_000L))
+        assertEquals(SyncAction.CONFLICT, action(local, elsewhere, elapsed = 0L))
+    }
+
+    @Test
+    fun `and one that has been worked through is not`() {
+        val local = LocalSession(start, FocusSettings())
+        val over = FocusSettings().buildPlan().totalMs + MINUTE_MS
+        assertEquals(SyncAction.ADOPT, action(local, running(), elapsed = over))
+    }
 
     @Test
     fun `nothing anywhere means nothing to do`() {
@@ -142,7 +173,7 @@ class SyncParsingTest {
 
     private val full = """
         {
-          "protocol": 1,
+          "protocol": $SYNC_PROTOCOL,
           "session": {
             "settings": {
               "focus_minutes": 50, "short_break_minutes": 7, "long_break_minutes": 20,
@@ -178,13 +209,13 @@ class SyncParsingTest {
 
     @Test
     fun `no session on the pc reads as nothing to parse`() {
-        assertNull(parseSessionPayload("""{"protocol": 1, "session": null, "phase": null}"""))
+        assertNull(parseSessionPayload("""{"protocol": $SYNC_PROTOCOL, "session": null, "phase": null}"""))
     }
 
     @Test
     fun `a session with no phase has finished and is not running`() {
         val payload = """
-            {"protocol": 1,
+            {"protocol": $SYNC_PROTOCOL,
              "session": {"settings": {}, "start_wall_ms": 1700000000000},
              "phase": null}
         """.trimIndent()
@@ -195,8 +226,30 @@ class SyncParsingTest {
     }
 
     @Test
+    fun `the protocol this build speaks is the one the daemon speaks`() {
+        """
+        The one place the number is written out, and it has to be written
+        out somewhere.
+
+        Every payload in these tests interpolates SYNC_PROTOCOL, which is
+        right: a literal copied into thirty fixtures is thirty copies of a
+        fact that lives in one place, and bumping it broke all of them at
+        once. But it also means the tests agree with the constant whatever
+        the constant says, so reverting the bump would pass. This is the
+        assertion that does not: two since the effort clock, and there is a
+        test on the daemon's side saying the same of PROTOCOL in core/api.py.
+        """
+        assertEquals(2, SYNC_PROTOCOL)
+    }
+
+    @Test
     fun `a protocol this build does not speak is refused`() {
-        for (protocol in listOf("0", "2", "99")) {
+        // Every number that is not this build's. The point of the list is
+        // that one of them used to be this build's: a payload from the
+        // release before the effort clock calls itself protocol 1, and
+        // reading it would mean reading effort remaining as time remaining
+        // and unblocking early.
+        for (protocol in listOf("0", "1", "99")) {
             val payload = """{"protocol": $protocol, "session": {"settings": {}, "start_wall_ms": 1}}"""
             assertNull("protocol $protocol should be refused", parseSessionPayload(payload))
         }
@@ -216,7 +269,7 @@ class SyncParsingTest {
     @Test
     fun `a start time of the wrong type is refused rather than coerced`() {
         for (start in listOf("\"1700000000000\"", "true", "null", "{}")) {
-            val payload = """{"protocol": 1, "session": {"settings": {}, "start_wall_ms": $start}}"""
+            val payload = """{"protocol": $SYNC_PROTOCOL, "session": {"settings": {}, "start_wall_ms": $start}}"""
             assertNull("start $start should be refused", parseSessionPayload(payload))
         }
     }
@@ -235,21 +288,21 @@ class SyncParsingTest {
 
     @Test
     fun `a session with no start time is refused`() {
-        assertNull(parseSessionPayload("""{"protocol": 1, "session": {"settings": {}}}"""))
+        assertNull(parseSessionPayload("""{"protocol": $SYNC_PROTOCOL, "session": {"settings": {}}}"""))
         assertNull(
-            parseSessionPayload("""{"protocol": 1, "session": {"settings": {}, "start_wall_ms": -5}}"""),
+            parseSessionPayload("""{"protocol": $SYNC_PROTOCOL, "session": {"settings": {}, "start_wall_ms": -5}}"""),
         )
     }
 
     @Test
     fun `a session with no settings is refused`() {
-        assertNull(parseSessionPayload("""{"protocol": 1, "session": {"start_wall_ms": 1}}"""))
+        assertNull(parseSessionPayload("""{"protocol": $SYNC_PROTOCOL, "session": {"start_wall_ms": 1}}"""))
     }
 
     @Test
     fun `missing settings fields fall back to the defaults`() {
         val payload = """
-            {"protocol": 1, "session": {"settings": {}, "start_wall_ms": 1}, "phase": null}
+            {"protocol": $SYNC_PROTOCOL, "session": {"settings": {}, "start_wall_ms": 1}, "phase": null}
         """.trimIndent()
         assertEquals(FocusSettings(), parseSessionPayload(payload)!!.settings)
     }
@@ -257,7 +310,7 @@ class SyncParsingTest {
     @Test
     fun `settings out of range are clamped rather than refused`() {
         val payload = """
-            {"protocol": 1,
+            {"protocol": $SYNC_PROTOCOL,
              "session": {"settings": {"focus_minutes": 9999}, "start_wall_ms": 1},
              "phase": null}
         """.trimIndent()
@@ -267,7 +320,7 @@ class SyncParsingTest {
     @Test
     fun `an absent allowlist is not a failure`() {
         val payload = """
-            {"protocol": 1, "session": {"settings": {}, "start_wall_ms": 1}, "phase": null}
+            {"protocol": $SYNC_PROTOCOL, "session": {"settings": {}, "start_wall_ms": 1}, "phase": null}
         """.trimIndent()
         val parsed = parseSessionPayload(payload)!!
         assertEquals("", parsed.task)
@@ -277,7 +330,7 @@ class SyncParsingTest {
     @Test
     fun `blank entries in the freeze list are dropped`() {
         val payload = """
-            {"protocol": 1, "session": {"settings": {}, "start_wall_ms": 1},
+            {"protocol": $SYNC_PROTOCOL, "session": {"settings": {}, "start_wall_ms": 1},
              "allowlist": {"freeze": ["discord", "", "  ", "vlc"]}, "phase": null}
         """.trimIndent()
         assertEquals(listOf("discord", "vlc"), parseSessionPayload(payload)!!.blocking)
@@ -288,7 +341,7 @@ class SyncParsingTest {
         // A newer PC inventing a phase must not be taken for focus, which
         // would hold apps for a reason this phone cannot explain.
         val payload = """
-            {"protocol": 1, "session": {"settings": {}, "start_wall_ms": 1},
+            {"protocol": $SYNC_PROTOCOL, "session": {"settings": {}, "start_wall_ms": 1},
              "phase": {"kind": "meditation", "index": 1, "total": 2, "remaining_ms": 5}}
         """.trimIndent()
         val parsed = parseSessionPayload(payload)!!
@@ -324,9 +377,9 @@ class SyncParsingTest {
  */
 class SyncResponseTest {
 
-    private val emptyBody = """{"protocol": 1, "session": null, "phase": null}"""
+    private val emptyBody = """{"protocol": $SYNC_PROTOCOL, "session": null, "phase": null}"""
     private val fullBody = """
-        {"protocol": 1,
+        {"protocol": $SYNC_PROTOCOL,
          "session": {"settings": {}, "start_wall_ms": 1700000000000},
          "allowlist": {"task": "DSA", "freeze": ["discord"]},
          "phase": {"kind": "focus", "index": 1, "total": 7, "remaining_ms": 60000}}
@@ -419,8 +472,11 @@ class SyncResponseTest {
         assertTrue(looksLikeNoSession(emptyBody))
         assertFalse(looksLikeNoSession("not json"))
         assertFalse(looksLikeNoSession("""{"session": null}"""))
-        assertFalse(looksLikeNoSession("""{"protocol": 2, "session": null}"""))
-        assertFalse(looksLikeNoSession("""{"protocol": 1}"""))
+        // A protocol that is not this build's, written as one so that
+        // bumping SYNC_PROTOCOL cannot quietly turn this case into the
+        // opposite of what it was written to check.
+        assertFalse(looksLikeNoSession("""{"protocol": ${SYNC_PROTOCOL + 1}, "session": null}"""))
+        assertFalse(looksLikeNoSession("""{"protocol": $SYNC_PROTOCOL}"""))
         assertFalse(looksLikeNoSession(fullBody))
     }
 }
@@ -781,7 +837,7 @@ class SyncDayTest {
     private fun payload(day: String?): String {
         val dayPart = if (day == null) "" else ""","day":$day"""
         return """
-            {"protocol":1,
+            {"protocol":$SYNC_PROTOCOL,
              "session":{"settings":{"focus_minutes":25},"start_wall_ms":1000},
              "allowlist":{"task":"x","sites":{"domains":[],"urls":[]},"freeze":[]},
              "phase":{"kind":"focus","index":0,"total":7,"remaining_ms":1000}
@@ -877,7 +933,7 @@ class SyncProgressTest {
     private fun payload(progress: String?): String {
         val part = if (progress == null) "" else ""","progress":$progress"""
         return """
-            {"protocol":1,
+            {"protocol":$SYNC_PROTOCOL,
              "session":{"settings":{"focus_minutes":25},"start_wall_ms":1000},
              "allowlist":{"task":"x","sites":{"domains":[],"urls":[]},"freeze":[]},
              "day":{"daily_minutes":360,"tasks":[{"name":"prep"},{"name":"guide"}]},
@@ -1132,8 +1188,7 @@ class StoppingSticksTest {
     private fun action(remote: RemoteState, shared: Long?) = syncAction(
         local = local,
         remote = remote,
-        nowWallMs = midSession,
-        nowRealtimeMs = 60_000L,
+        localEffectiveMs = 60_000L,
         lastSharedStartWallMs = shared,
     )
 
@@ -1192,7 +1247,7 @@ class StoppingSticksTest {
     fun `with no session here there is nothing to end`() {
         assertEquals(
             SyncAction.NOTHING,
-            syncAction(null, RemoteState.Idle, midSession, 60_000L, startedAt),
+            syncAction(null, RemoteState.Idle, 60_000L, startedAt),
         )
     }
 

@@ -59,14 +59,21 @@ from typing import Any
 
 from .activity import ReportedProgress
 from .allowlist import Allowlist
-from .effort import Claim
+from .effort import Claim, EffectiveClock
 from .history import HistoryReport
-from .plan import FocusSettings, Session, adopt, offered_start
+from .plan import FocusPlan, FocusSettings, Session, adopt, offered_start
 from .state import StoredState
 from .tabs import FocusedApp, TabSet, parse_focus, parse_tabs, url_to_mirror
 from .tasks import Day
 
-PROTOCOL = 1
+#: The protocol this build speaks.
+#:
+#: Two since the effort clock. remaining_ms kept its name and changed what it
+#: counts, from time remaining to effort remaining, and an older phone
+#: reading it as time would unblock its apps early: the one failure this
+#: project cannot tolerate. So the number is checked rather than the field
+#: being made optional, and the two halves have to be installed together.
+PROTOCOL = 2
 
 # Paths that work without a token. Only one, and it says as little as it can:
 # enough for a phone to confirm what it found over mDNS is this and not some
@@ -212,10 +219,36 @@ def phase_payload(session: Session, effective_ms: int) -> dict | None:
     }
 
 
+def effort_payload(clock: EffectiveClock | None, plan: FocusPlan) -> dict | None:
+    """
+    The effort clock as it travels, or None when there is nothing to say.
+
+    Only what a reader needs and nothing it could enforce with: the effort
+    banked, the wall clock those blocks cost, whether the clock is waiting on
+    you, and when it last moved. Not the credited total and not the bank,
+    which are the daemon's own accounting and would only invite a device to
+    reason about what it may spend. Spending is decided here.
+
+    None rather than zeroes when no clock has been kept for this session. A
+    phone told zero would believe the session was at its beginning; a phone
+    told nothing knows it has not been told, which is a different thing and
+    the one it can act on safely.
+    """
+    if clock is None:
+        return None
+    return {
+        "effective_ms": max(0, int(clock.effective_ms)),
+        "focus_wall_ms": max(0, int(clock.focus_wall_ms)),
+        "stalled": clock.stalled(plan),
+        "updated_wall_ms": int(clock.updated_wall_ms),
+        "moved_wall_ms": int(clock.moved_wall_ms),
+    }
+
+
 def session_payload(
     state: StoredState | None,
     now_wall_ms: int,
-    effective_ms: int,
+    clock: EffectiveClock | None = None,
     report: ReportedProgress | None = None,
     tabs: TabSet | None = None,
     focused: FocusedApp | None = None,
@@ -228,6 +261,11 @@ def session_payload(
     stays tamper resistant on its own terms. Sending boot time would be
     meaningless on the other side and inviting it to be used.
     """
+    # The clock is the only form E travels in through this module, and the
+    # phase below is derived from it here rather than being passed in beside
+    # it. Both would be one fact in two places, and the day they disagreed
+    # the payload would name a phase the clock was not in.
+    effective_ms = clock.effective_ms if clock is not None else 0
     # Outside the session branch on purpose. The tabs are a fact about the
     # browser rather than about the session, and the phone is most likely to
     # want them when nothing is running: you put the laptop down mid article
@@ -277,6 +315,10 @@ def session_payload(
         "progress": progress,
         "tabs": open_tabs,
         "phase": phase_payload(state.session, effective_ms),
+        # The clock itself, beside the phase derived from it. The phase is
+        # what a reader draws; this is what it derives the phase from when
+        # the laptop is asleep and nothing new has arrived.
+        "effort": effort_payload(clock, state.session.settings.build_plan()),
     }
 
 
@@ -395,7 +437,7 @@ def handle(
     state: StoredState | None,
     now_wall_ms: int,
     now_boot_ms: int,
-    effective_ms: int,
+    clock: EffectiveClock | None,
     token: str,
     report: ReportedProgress | None = None,
     tabs: TabSet | None = None,
@@ -417,6 +459,11 @@ def handle(
     though it were the rule.
     """
     path = request.path.split("?", 1)[0].rstrip("/") or "/"
+    # No clock means no effort banked, which means a session is at its
+    # beginning and a focus phase is held. Never wall elapsed: the readers in
+    # effortread.py may guess that, and this is the answer a paired device
+    # adopts and enforces from.
+    effective_ms = clock.effective_ms if clock is not None else 0
 
     if needs_token(request.method, path, request.from_loopback) and not token_matches(
         request.token, token
@@ -530,7 +577,7 @@ def handle(
 
     if request.method == "GET":
         return Outcome(
-            200, session_payload(state, now_wall_ms, effective_ms, report, tabs, focused)
+            200, session_payload(state, now_wall_ms, clock, report, tabs, focused)
         )
 
     if request.method == "DELETE":
@@ -549,7 +596,7 @@ def handle(
         # That is what focusctl stop does and for the same reason: the file
         # on disk is what makes the daemon hold apps, so leaving it behind is
         # not the harmless tidiness it looks like.
-        answer = dict(session_payload(None, now_wall_ms, 0))
+        answer = dict(session_payload(None, now_wall_ms))
         answer["ended"] = state is not None
         return Outcome(200, answer, stop=state is not None)
 
@@ -579,6 +626,8 @@ def handle(
 
     return Outcome(
         200,
-        session_payload(requested, now_wall_ms, 0),
+        # No clock: an offered session has banked no effort, whatever its
+        # start time says. The start time is identity, not progress.
+        session_payload(requested, now_wall_ms),
         start=requested,
     )

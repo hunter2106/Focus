@@ -321,7 +321,7 @@ class TheApiSendsTheDay(unittest.TestCase):
             allowlist=Allowlist(task="x"),
             day=Day(tasks=(Task("prep"), Task("guide"), Task("ref")), daily_minutes=360),
         )
-        return session_payload(state, 1000, 0)
+        return session_payload(state, 1000)
 
     def test_the_tasks_and_the_total_cross_the_wire(self):
         day = self._payload()["day"]
@@ -343,4 +343,4 @@ class TheApiSendsTheDay(unittest.TestCase):
     def test_no_session_sends_no_day(self):
         from focus.core.api import session_payload
 
-        self.assertNotIn("day", session_payload(None, 1, 1))
+        self.assertNotIn("day", session_payload(None, 1))

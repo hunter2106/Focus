@@ -1,0 +1,533 @@
+{
+  "advance": [
+    {
+      "active_ms": 600000,
+      "effective_ms": 0,
+      "focus_wall_added_ms": 600000,
+      "moved_ms": 600000,
+      "phase_index": 1,
+      "phase_kind": "focus",
+      "phase_remaining_ms": 900000,
+      "span_ms": 600000
+    },
+    {
+      "active_ms": 240000,
+      "effective_ms": 0,
+      "focus_wall_added_ms": 600000,
+      "moved_ms": 240000,
+      "phase_index": 1,
+      "phase_kind": "focus",
+      "phase_remaining_ms": 1260000,
+      "span_ms": 600000
+    },
+    {
+      "active_ms": 0,
+      "effective_ms": 0,
+      "focus_wall_added_ms": 600000,
+      "moved_ms": 0,
+      "phase_index": 1,
+      "phase_kind": "focus",
+      "phase_remaining_ms": 1500000,
+      "span_ms": 600000
+    },
+    {
+      "active_ms": 1,
+      "effective_ms": 0,
+      "focus_wall_added_ms": 600000,
+      "moved_ms": 1,
+      "phase_index": 1,
+      "phase_kind": "focus",
+      "phase_remaining_ms": 1499999,
+      "span_ms": 600000
+    },
+    {
+      "active_ms": 1,
+      "effective_ms": 0,
+      "focus_wall_added_ms": 1,
+      "moved_ms": 1,
+      "phase_index": 1,
+      "phase_kind": "focus",
+      "phase_remaining_ms": 1499999,
+      "span_ms": 1
+    },
+    {
+      "active_ms": 3600000,
+      "effective_ms": 0,
+      "focus_wall_added_ms": 60000,
+      "moved_ms": 60000,
+      "phase_index": 1,
+      "phase_kind": "focus",
+      "phase_remaining_ms": 1440000,
+      "span_ms": 60000
+    },
+    {
+      "active_ms": 0,
+      "effective_ms": 0,
+      "focus_wall_added_ms": 0,
+      "moved_ms": 0,
+      "phase_index": 1,
+      "phase_kind": "focus",
+      "phase_remaining_ms": 1500000,
+      "span_ms": 0
+    },
+    {
+      "active_ms": 600000,
+      "effective_ms": 0,
+      "focus_wall_added_ms": 0,
+      "moved_ms": 0,
+      "phase_index": 1,
+      "phase_kind": "focus",
+      "phase_remaining_ms": 1500000,
+      "span_ms": -1000
+    },
+    {
+      "active_ms": -1000,
+      "effective_ms": 0,
+      "focus_wall_added_ms": 600000,
+      "moved_ms": 0,
+      "phase_index": 1,
+      "phase_kind": "focus",
+      "phase_remaining_ms": 1500000,
+      "span_ms": 600000
+    },
+    {
+      "active_ms": 0,
+      "effective_ms": 1500000,
+      "focus_wall_added_ms": 0,
+      "moved_ms": 1620000,
+      "phase_index": 2,
+      "phase_kind": "short_break",
+      "phase_remaining_ms": 180000,
+      "span_ms": 120000
+    },
+    {
+      "active_ms": 120000,
+      "effective_ms": 1500000,
+      "focus_wall_added_ms": 0,
+      "moved_ms": 1620000,
+      "phase_index": 2,
+      "phase_kind": "short_break",
+      "phase_remaining_ms": 180000,
+      "span_ms": 120000
+    },
+    {
+      "active_ms": 360000,
+      "effective_ms": 1500000,
+      "focus_wall_added_ms": 60000,
+      "moved_ms": 1860000,
+      "phase_index": 3,
+      "phase_kind": "focus",
+      "phase_remaining_ms": 1440000,
+      "span_ms": 360000
+    },
+    {
+      "active_ms": 180000,
+      "effective_ms": 1440000,
+      "focus_wall_added_ms": 60000,
+      "moved_ms": 1620000,
+      "phase_index": 2,
+      "phase_kind": "short_break",
+      "phase_remaining_ms": 180000,
+      "span_ms": 180000
+    },
+    {
+      "active_ms": 30000,
+      "effective_ms": 1440000,
+      "focus_wall_added_ms": 180000,
+      "moved_ms": 1470000,
+      "phase_index": 1,
+      "phase_kind": "focus",
+      "phase_remaining_ms": 30000,
+      "span_ms": 180000
+    },
+    {
+      "active_ms": 2400000,
+      "effective_ms": 1440000,
+      "focus_wall_added_ms": 1800000,
+      "moved_ms": 3840000,
+      "phase_index": 5,
+      "phase_kind": "focus",
+      "phase_remaining_ms": 1260000,
+      "span_ms": 2400000
+    },
+    {
+      "active_ms": 31000,
+      "effective_ms": 0,
+      "focus_wall_added_ms": 31000,
+      "moved_ms": 31000,
+      "phase_index": 1,
+      "phase_kind": "focus",
+      "phase_remaining_ms": 1469000,
+      "span_ms": 31000
+    },
+    {
+      "active_ms": 600000,
+      "effective_ms": 6900000,
+      "focus_wall_added_ms": 0,
+      "moved_ms": 6900000,
+      "phase_index": 0,
+      "phase_kind": null,
+      "phase_remaining_ms": 0,
+      "span_ms": 600000
+    },
+    {
+      "active_ms": 600000,
+      "effective_ms": 6840000,
+      "focus_wall_added_ms": 60000,
+      "moved_ms": 6900000,
+      "phase_index": 0,
+      "phase_kind": null,
+      "phase_remaining_ms": 0,
+      "span_ms": 600000
+    },
+    {
+      "active_ms": 300000,
+      "effective_ms": 5400000,
+      "focus_wall_added_ms": 600000,
+      "moved_ms": 5700000,
+      "phase_index": 7,
+      "phase_kind": "focus",
+      "phase_remaining_ms": 1200000,
+      "span_ms": 600000
+    }
+  ],
+  "claim_bank_ms": 30000,
+  "claim_stale_ms": 120000,
+  "combine": [
+    {
+      "claims": [],
+      "combined_ms": 0,
+      "now_wall_ms": 1700000600000,
+      "session_start_wall_ms": 1700000000000
+    },
+    {
+      "claims": [
+        {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 300000
+        }
+      ],
+      "combined_ms": 300000,
+      "now_wall_ms": 1700000600000,
+      "session_start_wall_ms": 1700000000000
+    },
+    {
+      "claims": [
+        {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 300000
+        },
+        {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 300000
+        }
+      ],
+      "combined_ms": 300000,
+      "now_wall_ms": 1700000600000,
+      "session_start_wall_ms": 1700000000000
+    },
+    {
+      "claims": [
+        {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 180000
+        },
+        {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 540000
+        }
+      ],
+      "combined_ms": 540000,
+      "now_wall_ms": 1700000600000,
+      "session_start_wall_ms": 1700000000000
+    },
+    {
+      "claims": [
+        {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 60000
+        },
+        {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 60000
+        }
+      ],
+      "combined_ms": 60000,
+      "now_wall_ms": 1700000600000,
+      "session_start_wall_ms": 1700000000000
+    },
+    {
+      "claims": [
+        {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 60000
+        },
+        {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000001,
+          "worked_ms": 3600000
+        }
+      ],
+      "combined_ms": 60000,
+      "now_wall_ms": 1700000600000,
+      "session_start_wall_ms": 1700000000000
+    },
+    {
+      "claims": [
+        {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 60000
+        },
+        {
+          "fresh": false,
+          "received_wall_ms": 1700000479999,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 3600000
+        }
+      ],
+      "combined_ms": 60000,
+      "now_wall_ms": 1700000600000,
+      "session_start_wall_ms": 1700000000000
+    },
+    {
+      "claims": [
+        {
+          "fresh": false,
+          "received_wall_ms": 1700000479999,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 0
+        },
+        {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 540000
+        }
+      ],
+      "combined_ms": 540000,
+      "now_wall_ms": 1700000600000,
+      "session_start_wall_ms": 1700000000000
+    },
+    {
+      "claims": [
+        {
+          "fresh": true,
+          "received_wall_ms": 1700000480000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 3600000
+        }
+      ],
+      "combined_ms": 3600000,
+      "now_wall_ms": 1700000600000,
+      "session_start_wall_ms": 1700000000000
+    },
+    {
+      "claims": [
+        {
+          "fresh": false,
+          "received_wall_ms": 1700000479999,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 3600000
+        }
+      ],
+      "combined_ms": 0,
+      "now_wall_ms": 1700000600000,
+      "session_start_wall_ms": 1700000000000
+    },
+    {
+      "claims": [
+        {
+          "fresh": false,
+          "received_wall_ms": 1700000660000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 3600000
+        }
+      ],
+      "combined_ms": 0,
+      "now_wall_ms": 1700000600000,
+      "session_start_wall_ms": 1700000000000
+    },
+    {
+      "claims": [
+        {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": -3600000
+        }
+      ],
+      "combined_ms": 0,
+      "now_wall_ms": 1700000600000,
+      "session_start_wall_ms": 1700000000000
+    }
+  ],
+  "credit": [
+    {
+      "bank_ms": 30000,
+      "creditable_ms": 1000,
+      "credited_total_ms": 0,
+      "span_ms": 1000,
+      "total_claimed_ms": 3600000
+    },
+    {
+      "bank_ms": 30000,
+      "creditable_ms": 5000,
+      "credited_total_ms": 0,
+      "span_ms": 5000,
+      "total_claimed_ms": 5000
+    },
+    {
+      "bank_ms": 30000,
+      "creditable_ms": 0,
+      "credited_total_ms": 5000,
+      "span_ms": 60000,
+      "total_claimed_ms": 5000
+    },
+    {
+      "bank_ms": 30000,
+      "creditable_ms": 30000,
+      "credited_total_ms": 0,
+      "span_ms": 60000,
+      "total_claimed_ms": 600000
+    },
+    {
+      "bank_ms": 30000,
+      "creditable_ms": 30000,
+      "credited_total_ms": 0,
+      "span_ms": 3600000,
+      "total_claimed_ms": 3600000
+    },
+    {
+      "bank_ms": 30000,
+      "creditable_ms": 30000,
+      "credited_total_ms": 0,
+      "span_ms": 30000,
+      "total_claimed_ms": 30000
+    },
+    {
+      "bank_ms": 30000,
+      "creditable_ms": 30000,
+      "credited_total_ms": 0,
+      "span_ms": 30001,
+      "total_claimed_ms": 30001
+    },
+    {
+      "bank_ms": 30000,
+      "creditable_ms": 29999,
+      "credited_total_ms": 0,
+      "span_ms": 29999,
+      "total_claimed_ms": 29999
+    },
+    {
+      "bank_ms": 30000,
+      "creditable_ms": 0,
+      "credited_total_ms": 10000,
+      "span_ms": 60000,
+      "total_claimed_ms": 1000
+    },
+    {
+      "bank_ms": 30000,
+      "creditable_ms": 0,
+      "credited_total_ms": 10000,
+      "span_ms": 60000,
+      "total_claimed_ms": 0
+    },
+    {
+      "bank_ms": 30000,
+      "creditable_ms": 0,
+      "credited_total_ms": 0,
+      "span_ms": 0,
+      "total_claimed_ms": 3600000
+    },
+    {
+      "bank_ms": 30000,
+      "creditable_ms": 0,
+      "credited_total_ms": 0,
+      "span_ms": -1000,
+      "total_claimed_ms": 3600000
+    },
+    {
+      "bank_ms": 0,
+      "creditable_ms": 0,
+      "credited_total_ms": 0,
+      "span_ms": 60000,
+      "total_claimed_ms": 3600000
+    },
+    {
+      "bank_ms": 3600000,
+      "creditable_ms": 600000,
+      "credited_total_ms": 0,
+      "span_ms": 600000,
+      "total_claimed_ms": 3600000
+    }
+  ],
+  "elapsed_fallback": [
+    {
+      "effective_ms": 0,
+      "elapsed_ms": 0,
+      "focus_wall_ms": 0
+    },
+    {
+      "effective_ms": 0,
+      "elapsed_ms": -300000,
+      "focus_wall_ms": 0
+    },
+    {
+      "effective_ms": 600000,
+      "elapsed_ms": 600000,
+      "focus_wall_ms": 600000
+    },
+    {
+      "effective_ms": 1500000,
+      "elapsed_ms": 1500000,
+      "focus_wall_ms": 1500000
+    },
+    {
+      "effective_ms": 1680000,
+      "elapsed_ms": 1680000,
+      "focus_wall_ms": 1500000
+    },
+    {
+      "effective_ms": 2400000,
+      "elapsed_ms": 2400000,
+      "focus_wall_ms": 2100000
+    },
+    {
+      "effective_ms": 6900000,
+      "elapsed_ms": 6900000,
+      "focus_wall_ms": 6000000
+    },
+    {
+      "effective_ms": 10500000,
+      "elapsed_ms": 10500000,
+      "focus_wall_ms": 6000000
+    }
+  ],
+  "note": "Generated by tools/write_effort.py. Do not edit by hand.",
+  "settings": {
+    "focus_blocks_per_set": 4,
+    "focus_minutes": 25,
+    "long_break_minutes": 15,
+    "sets": 1,
+    "short_break_minutes": 5
+  }
+}

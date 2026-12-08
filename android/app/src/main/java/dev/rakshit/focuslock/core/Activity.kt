@@ -248,10 +248,23 @@ data class Studied(
     }
 }
 
-fun studiedFor(record: ActivityRecord?, plan: FocusPlan, elapsedMs: Long): Studied = Studied(
+/**
+ * The badge, from the record and the wall time the focus blocks have taken.
+ *
+ * The denominator is handed in rather than derived from the plan and the
+ * effort, and that is the whole of this function's history. Deriving it was
+ * right while a focus phase advanced because time passed: focus time spent
+ * was a function of the plan and the elapsed time, and nothing else could
+ * say it. Now a focus phase advances because you worked, so the same
+ * derivation compares the effort against itself and reads one hundred per
+ * cent for every session for ever. The number that cannot be derived is kept
+ * by the clock, which is the only thing that watches the wall and the work at
+ * once. See advance() in core/Effort.kt.
+ */
+fun studiedFor(record: ActivityRecord?, focusWallMs: Long): Studied = Studied(
     workedMs = record?.workedMs ?: 0L,
     watchedMs = record?.watchedMs ?: 0L,
-    focusElapsedMs = focusElapsedMs(plan, elapsedMs),
+    focusElapsedMs = focusWallMs.coerceAtLeast(0L),
 )
 
 /**

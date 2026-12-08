@@ -56,15 +56,14 @@ class ActivityLedger(
         nowWallMs: Long,
         nowRealtimeMs: Long,
         idleMs: Long?,
+        effort: Effort = Effort(),
         sessionTask: String = "",
         creditedTo: String = "",
     ): LiveActivity {
         val current = idleMs?.let { Sample(nowMs = nowRealtimeMs, idleMs = it) }
         val working = current != null && isWorking(current.idleMs, thresholdMs)
         val snapshot = session?.let {
-            it.settings.buildPlan().snapshotAt(
-                elapsedMs(it.start, nowWallMs, nowRealtimeMs),
-            )
+            it.settings.buildPlan().snapshotAt(effort.effectiveMs)
         }
 
         if (session == null || snapshot == null) {
@@ -100,11 +99,7 @@ class ActivityLedger(
         return live(
             current = current,
             working = working,
-            studied = studiedFor(
-                record,
-                session.settings.buildPlan(),
-                elapsedMs(session.start, nowWallMs, nowRealtimeMs),
-            ),
+            studied = studiedFor(record, effort.focusWallMs),
             nowWallMs = nowWallMs,
             creditedTo = creditedTo,
         )
@@ -213,6 +208,7 @@ fun readOnlyLive(
     nowWallMs: Long,
     nowRealtimeMs: Long,
     idleMs: Long? = null,
+    effort: Effort = Effort(),
     chosen: String = "",
     thresholdMs: Long = IDLE_THRESHOLD_MS,
 ): LiveActivity {
@@ -233,11 +229,7 @@ fun readOnlyLive(
     return LiveActivity(
         tracking = idleMs != null,
         working = working,
-        studied = studiedFor(
-            recordFor(records, session.start.wallMs),
-            session.settings.buildPlan(),
-            elapsedMs(session.start, nowWallMs, nowRealtimeMs),
-        ),
+        studied = studiedFor(recordFor(records, session.start.wallMs), effort.focusWallMs),
         workedTodayMs = workedToday,
         todayByTask = byTask,
         chosen = chosen,

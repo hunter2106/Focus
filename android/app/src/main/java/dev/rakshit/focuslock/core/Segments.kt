@@ -81,16 +81,13 @@ data class SegmentBoard(
  */
 fun segmentsFor(
     session: LocalSession?,
-    nowWallMs: Long,
-    nowRealtimeMs: Long,
+    effectiveMs: Long,
 ): SegmentBoard {
     if (session == null) return SegmentBoard()
 
     val plan = session.settings.buildPlan()
     val focusTotal = plan.phases.count { it.kind.isFocus }
-    val snapshot = plan.snapshotAt(
-        elapsedMs(session.start, nowWallMs = nowWallMs, nowRealtimeMs = nowRealtimeMs),
-    )
+    val snapshot = plan.snapshotAt(effectiveMs)
 
     if (snapshot == null) {
         return SegmentBoard(

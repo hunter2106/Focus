@@ -21,7 +21,10 @@ import dev.rakshit.focuslock.core.progressToJson
 import dev.rakshit.focuslock.core.progressFromJson
 import dev.rakshit.focuslock.core.dayToJson
 import dev.rakshit.focuslock.core.dayFromJson
+import dev.rakshit.focuslock.core.RemoteEffort
 import dev.rakshit.focuslock.core.ReportedProgress
+import dev.rakshit.focuslock.core.effortToJson
+import dev.rakshit.focuslock.core.parseEffort
 import dev.rakshit.focuslock.core.Chosen
 import dev.rakshit.focuslock.core.Day
 import dev.rakshit.focuslock.core.SessionStart
@@ -93,6 +96,17 @@ class FocusStore(context: Context) {
         // they were said so a stale one can be shown as stale.
         val dayJson = stringPreferencesKey("remote_day_json")
         val progressJson = stringPreferencesKey("remote_progress_json")
+
+        //: The effort clock as the PC last reported it, and whose session.
+        //
+        // Two keys, and the second is what makes a leftover worthless. A
+        // clock whose session is not the running one is ignored outright
+        // rather than read, which is the rule the laptop keeps in the file
+        // it writes: without it, a stale figure would give a fresh session
+        // a head start, and the whole point of this number is that nothing
+        // can hand you a block you did not work for.
+        val effortJson = stringPreferencesKey("remote_effort_json")
+        val effortStart = longPreferencesKey("remote_effort_start")
 
         // The start time of a session this phone and the PC were both in.
         // Absence of a remote session means two things, ended and never
@@ -197,6 +211,20 @@ class FocusStore(context: Context) {
     val openTabs: Flow<OpenTabs?> =
         dataStore.data.map { raw -> raw[Keys.openTabs]?.let { parseOpenTabs(it) } }
 
+    /**
+     * The effort banked in the running session, as the PC last said, or null.
+     *
+     * Null covers every way of not knowing: no session, no clock reported
+     * yet, a clock about some other session, and a payload that could not be
+     * read. They are deliberately one answer, because the phone does the
+     * same thing in all of them, which is to keep blocking and wait.
+     *
+     * What it must never do is read null as zero. Zero is a real position,
+     * the beginning of the plan, and a phone that defaulted to it would
+     * restart a session that was nearly over.
+     */
+    val effort: Flow<RemoteEffort?> = dataStore.data.map { it.readEffort() }
+
     val sessionState: Flow<SessionState> =
         dataStore.data.map { SessionState.Loaded(it.readSession()) }
 
@@ -209,6 +237,19 @@ class FocusStore(context: Context) {
     suspend fun dayNow(): Day = dayFromJson(dataStore.data.first()[Keys.dayJson])
 
     suspend fun chosenNow(): Chosen? = dataStore.data.first().readChosen()
+
+    suspend fun effortNow(): RemoteEffort? = dataStore.data.first().readEffort()
+
+    /**
+     * How far through the plan the running session is, in milliseconds.
+     *
+     * The one place the phone turns "I have not been told" into a number,
+     * and it turns it into zero: the beginning of the plan, which holds a
+     * focus phase rather than releasing it. Reading elapsed time instead
+     * would be the escape hatch this whole design closes, since walking out
+     * of wifi would then end a block.
+     */
+    suspend fun effectiveNow(): Long = effortNow()?.effectiveMs ?: 0L
 
     /**
      * Records what you are working on.
@@ -283,9 +324,25 @@ class FocusStore(context: Context) {
      * device is already running, or the two will disagree about when a break
      * starts while both insisting they are in sync.
      */
-    suspend fun adoptSession(start: SessionStart, settings: FocusSettings) {
+    suspend fun adoptSession(
+        start: SessionStart,
+        settings: FocusSettings,
+        effort: RemoteEffort? = null,
+    ) {
         val frozen = settings.sanitized()
         dataStore.edit { prefs ->
+            // Adopted with the session, and this is the biggest behavioural
+            // change in the sync path. A session is two numbers and the
+            // effort banked into it; adopting the first two and not the
+            // third would restart a plan the laptop is an hour into, so the
+            // phone would hold a focus phase the laptop had long finished.
+            if (effort == null) {
+                prefs.remove(Keys.effortJson)
+                prefs.remove(Keys.effortStart)
+            } else {
+                prefs[Keys.effortJson] = effortToJson(effort)
+                prefs[Keys.effortStart] = start.wallMs
+            }
             prefs[Keys.startWall] = start.wallMs
             prefs[Keys.startRealtime] = start.realtimeMs
             prefs[Keys.sessionFocus] = frozen.focusMinutes
@@ -307,9 +364,20 @@ class FocusStore(context: Context) {
         day: Day,
         progress: ReportedProgress?,
         freeze: Collection<String> = emptyList(),
+        effort: RemoteEffort? = null,
+        effortSessionStartWallMs: Long = 0L,
     ) {
         dataStore.edit { prefs ->
             prefs[Keys.dayJson] = dayToJson(day)
+            // Only ever written with the session it is about. A clock with
+            // no session named is one that cannot be checked, so it is not
+            // kept at all; and a report that carried none must not erase the
+            // last good figure, or a single old daemon's reply would restart
+            // the plan on this phone.
+            if (effort != null && effortSessionStartWallMs > 0L) {
+                prefs[Keys.effortJson] = effortToJson(effort)
+                prefs[Keys.effortStart] = effortSessionStartWallMs
+            }
             // Written even when empty, which is the case that matters: a PC
             // holding nothing has to clear this, or the phone keeps holding
             // whatever the last session held.
@@ -402,6 +470,11 @@ class FocusStore(context: Context) {
         dataStore.edit { prefs ->
             prefs.remove(Keys.startWall)
             prefs.remove(Keys.startRealtime)
+            // The clock goes with the session it belonged to. The identity
+            // check would make it worthless anyway, which is why it is safe
+            // to forget here rather than being the thing safety rests on.
+            prefs.remove(Keys.effortJson)
+            prefs.remove(Keys.effortStart)
         }
     }
 
@@ -435,6 +508,24 @@ class FocusStore(context: Context) {
         host = this[Keys.pairHost].orEmpty(),
         port = this[Keys.pairPort] ?: 0,
     )
+
+    /**
+     * The stored clock, if it belongs to the stored session.
+     *
+     * The identity check is the whole of it. Everything else here is
+     * decoding, and decoding that fails reads as null, which the callers
+     * treat as the beginning of the plan.
+     */
+    private fun Preferences.readEffort(): RemoteEffort? {
+        val session = readSession() ?: return null
+        if (this[Keys.effortStart] != session.start.wallMs) return null
+        val raw = this[Keys.effortJson] ?: return null
+        return try {
+            parseEffort(org.json.JSONObject(raw))
+        } catch (error: Exception) {
+            null
+        }
+    }
 
     private fun Preferences.readSession(): ActiveSession? {
         val wall = this[Keys.startWall] ?: return null

@@ -64,6 +64,22 @@ class BlockerAccessibilityService : AccessibilityService() {
     @Volatile
     private var plan: FocusPlan? = null
 
+    /**
+     * The effort banked in the running session, as last reported.
+     *
+     * Cached rather than read on each event, because this runs on every
+     * window change on the phone and a storage read there would be a read
+     * per app switch. Collected like the session beside it.
+     *
+     * This service no longer derives anything from a clock. It reads a
+     * number, which is the whole point: it needs no network, no idea what
+     * time it is and no reasoning about suspend. It can only be behind,
+     * never ahead, so at a boundary it over-blocks for a moment rather than
+     * letting an app through early.
+     */
+    @Volatile
+    private var effectiveMs: Long = 0L
+
     @Volatile
     private var blocked: Set<String> = emptySet()
 
@@ -109,6 +125,12 @@ class BlockerAccessibilityService : AccessibilityService() {
             }
         }
         scope.launch {
+            // Zero when there is nothing to read, which is the start of the
+            // plan: a focus phase, so blocked. The unsafe default would be
+            // elapsed time, and it is not available here by construction.
+            store.effort.collectLatest { effectiveMs = it?.effectiveMs ?: 0L }
+        }
+        scope.launch {
             store.mirroring.collectLatest { on ->
                 mirroring?.cancel()
                 mirroring = if (on) scope.launch { followTheLaptop(store) } else null
@@ -143,8 +165,11 @@ class BlockerAccessibilityService : AccessibilityService() {
             val here = store.activeSessionNow()
             val inFocus = inFocusBlock(
                 session = here?.let { LocalSession(it.start, it.settings) },
-                nowWallMs = System.currentTimeMillis(),
-                nowRealtimeMs = SystemClock.elapsedRealtime(),
+                // Read rather than worked out. Nothing in this process
+                // measures effort, and nothing in it is allowed to guess at
+                // it: the figure comes from the laptop through the store, and
+                // not knowing it reads as the start of the plan.
+                effectiveMs = store.effectiveNow(),
             )
             if (!inFocus) continue
 
@@ -218,12 +243,7 @@ class BlockerAccessibilityService : AccessibilityService() {
         val activeSession = session ?: return
         val activePlan = plan ?: return
 
-        val elapsed = elapsedMs(
-            start = activeSession.start,
-            nowWallMs = System.currentTimeMillis(),
-            nowRealtimeMs = SystemClock.elapsedRealtime(),
-        )
-        val phase = activePlan.snapshotAt(elapsed)?.kind
+        val phase = activePlan.snapshotAt(effectiveMs)?.kind
 
         if (!shouldBlock(packageName, phase, blocked, neverBlock)) return
 

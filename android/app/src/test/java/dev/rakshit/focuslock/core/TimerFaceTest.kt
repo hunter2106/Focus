@@ -20,17 +20,26 @@ class TimerFaceTest {
     private val zone = ZoneId.of("Asia/Kolkata")
     private val start = SessionStart(wallMs = 1_763_955_000_000L, realtimeMs = 400_000L)
 
+    /**
+     * The face at a point in the plan, with the wall clock that far on too.
+     *
+     * Two parameters where there was one, because the face now draws from
+     * two different clocks: the plan's position comes from the effort
+     * banked, and the earliest finishing time comes from the wall. These
+     * cases were written when the two were the same number, and passing it
+     * twice keeps every one of them meaning what it did.
+     */
     private fun faceAt(elapsedMs: Long, settings: FocusSettings = FocusSettings()) =
         timerFace(
             session = LocalSession(start, settings),
+            effectiveMs = elapsedMs,
             nowWallMs = start.wallMs + elapsedMs,
-            nowRealtimeMs = start.realtimeMs + elapsedMs,
             zone = zone,
         )
 
     @Test
     fun `nothing running has nothing to say`() {
-        val face = timerFace(null, nowWallMs = start.wallMs, nowRealtimeMs = 0L, zone = zone)
+        val face = timerFace(null, effectiveMs = 0L, nowWallMs = start.wallMs, zone = zone)
         assertEquals("", face.phaseOf)
         assertEquals("", face.finishAt)
         assertEquals("", face.remainder)
@@ -70,7 +79,7 @@ class TimerFaceTest {
 
     @Test
     fun `the line says both, worded as the laptop words it`() {
-        assertEquals("1 h 55 min left · ends 10:55", faceAt(0L).remainder)
+        assertEquals("1 h 55 min of work left · 10:55 earliest", faceAt(0L).remainder)
     }
 
     @Test
@@ -91,6 +100,6 @@ class TimerFaceTest {
     fun `a one block plan ends when its only block does`() {
         val face = faceAt(0L, FocusSettings(focusMinutes = 30, focusBlocksPerSet = 1))
         assertEquals(30L * MINUTE_MS, face.sessionRemainingMs)
-        assertEquals("30 min left · ends 09:30", face.remainder)
+        assertEquals("30 min of work left · 09:30 earliest", face.remainder)
     }
 }

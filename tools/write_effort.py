@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""
+Write the shared fixture for the effort clock.
+
+This is the arithmetic that decides when a focus block ends, so it is the
+worst place in the project for the two devices to disagree: a phone that
+advanced faster than the laptop would unblock your apps while the laptop
+still held them, and a phone that advanced slower would block them after the
+laptop let go. desktop/focus/core/effort.py and android/.../core/Effort.kt
+are both tested against this file, so a judgement changed in one language and
+not the other fails rather than drifting.
+
+Three kinds of case, because there are three separate calculations:
+
+    advance    where one span leaves E, and how much of that span was wall
+               clock time inside a focus phase, which is the only pair the
+               worked share can be drawn from
+    credit     how much of a cumulative claim may be spent on one span, which
+               is the clamp the whole security argument rests on
+    combine    what several reporters together have earned, which is a
+               maximum and never a sum
+
+The clock itself, its stamps and its reboot handling are not here. Those are
+EffectiveClock, which only the laptop keeps today; the fixture gains them
+when the phone starts keeping one of its own.
+
+Run from the repository root:
+
+    python3 tools/write_effort.py
+"""
+
+import json
+import pathlib
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "desktop"))
+
+from focus.core.activity import MAX_GAP_MS  # noqa: E402
+from focus.core.effort import (  # noqa: E402
+    CLAIM_BANK_MS,
+    CLAIM_STALE_MS,
+    Claim,
+    Effort,
+    advance,
+    combine,
+    creditable,
+)
+from focus.core.plan import FocusSettings  # noqa: E402
+
+FIXTURE = ROOT / "android" / "app" / "src" / "test" / "resources" / "effort.json"
+
+SECOND = 1_000
+MINUTE = 60_000
+HOUR = 60 * MINUTE
+
+#: The plan every advance case runs against: twenty-five on, five off, four
+#: times. The default, so the numbers here are the numbers a real session has.
+SETTINGS = FocusSettings(
+    focus_minutes=25,
+    short_break_minutes=5,
+    long_break_minutes=15,
+    focus_blocks_per_set=4,
+    sets=1,
+)
+PLAN = SETTINGS.build_plan()
+FOCUS_MS = 25 * MINUTE
+BREAK_MS = 5 * MINUTE
+
+#: (effective, span, active)
+#:
+#: Chosen to land on every branch of advance rather than to look realistic.
+#: The ones that matter are the stall, the boundary crossings, and the two
+#: ways a span can be refused.
+ADVANCE_CASES = [
+    # Working throughout: the clock moves by the whole span.
+    (0, 10 * MINUTE, 10 * MINUTE),
+    # Working part of it: it moves by that part, and the rest of the span is
+    # still wall clock time inside the block.
+    (0, 10 * MINUTE, 4 * MINUTE),
+    # Sitting through it: the stall, which is the whole feature.
+    (0, 10 * MINUTE, 0),
+    # One millisecond either side of nothing, since zero is a branch.
+    (0, 10 * MINUTE, 1),
+    (0, 1, 1),
+    # Claiming more than the span: clamped to the span, never believed.
+    (0, MINUTE, HOUR),
+    # Nothing to measure.
+    (0, 0, 0),
+    (0, -SECOND, 10 * MINUTE),
+    (0, 10 * MINUTE, -SECOND),
+    # A break: it advances whether or not anybody touched anything, and none
+    # of it counts as focus wall time.
+    (FOCUS_MS, 2 * MINUTE, 0),
+    (FOCUS_MS, 2 * MINUTE, 2 * MINUTE),
+    # Typing through a break must not bank credit for the block after it, or
+    # a five minute break would start the next block a third finished.
+    (FOCUS_MS, BREAK_MS + MINUTE, BREAK_MS + MINUTE),
+    # A span that crosses out of focus: the activity is spent on the earliest
+    # part, so the focus side takes what it needs and the break takes time.
+    (FOCUS_MS - MINUTE, 3 * MINUTE, 3 * MINUTE),
+    (FOCUS_MS - MINUTE, 3 * MINUTE, 30 * SECOND),
+    # Several boundaries in one span, which is why this is a loop.
+    (FOCUS_MS - MINUTE, 40 * MINUTE, 40 * MINUTE),
+    # A span longer than the tracker will ever credit, which the clock still
+    # has to answer for: nothing samples this far apart, and the answer must
+    # not be special-cased in one language only.
+    (0, MAX_GAP_MS + SECOND, MAX_GAP_MS + SECOND),
+    # Past the end of the plan: neither earned nor counted.
+    (PLAN.total_ms, 10 * MINUTE, 10 * MINUTE),
+    (PLAN.total_ms - MINUTE, 10 * MINUTE, 10 * MINUTE),
+    # Deep in the plan, in the last focus block.
+    (3 * (FOCUS_MS + BREAK_MS), 10 * MINUTE, 5 * MINUTE),
+]
+
+#: (total claimed, credited total, span, bank)
+CREDIT_CASES = [
+    # An hour claimed inside a one second tick buys one second. The floor.
+    (HOUR, 0, SECOND, CLAIM_BANK_MS),
+    # The honest case: a reporter five seconds behind, spending five seconds.
+    (5 * SECOND, 0, 5 * SECOND, CLAIM_BANK_MS),
+    # You cannot spend what has already been spent.
+    (5 * SECOND, 5 * SECOND, MINUTE, CLAIM_BANK_MS),
+    # A backlog is spendable up to the bank, and no further.
+    (10 * MINUTE, 0, MINUTE, CLAIM_BANK_MS),
+    (HOUR, 0, HOUR, CLAIM_BANK_MS),
+    # Both edges of the bank exactly.
+    (CLAIM_BANK_MS, 0, CLAIM_BANK_MS, CLAIM_BANK_MS),
+    (CLAIM_BANK_MS + 1, 0, CLAIM_BANK_MS + 1, CLAIM_BANK_MS),
+    (CLAIM_BANK_MS - 1, 0, CLAIM_BANK_MS - 1, CLAIM_BANK_MS),
+    # A claim that went backwards credits nothing rather than rewinding.
+    (SECOND, 10 * SECOND, MINUTE, CLAIM_BANK_MS),
+    (0, 10 * SECOND, MINUTE, CLAIM_BANK_MS),
+    # Negative and zero spans.
+    (HOUR, 0, 0, CLAIM_BANK_MS),
+    (HOUR, 0, -SECOND, CLAIM_BANK_MS),
+    # A zero bank buys nothing, whatever is claimed.
+    (HOUR, 0, MINUTE, 0),
+    # A bank wider than the span, which is the attendance mode the daemon
+    # falls into when nothing can report to it at all.
+    (HOUR, 0, 10 * MINUTE, HOUR),
+]
+
+#: (now, [(session start, worked, received)]) against a session begun at START
+START = 1_700_000_000_000
+NOW = START + 10 * MINUTE
+COMBINE_CASES = [
+    # Nothing at all.
+    (NOW, []),
+    # One reporter.
+    (NOW, [(START, 5 * MINUTE, NOW)]),
+    # Two that saw the same minutes: the larger wins, they are not added.
+    (NOW, [(START, 5 * MINUTE, NOW), (START, 5 * MINUTE, NOW)]),
+    (NOW, [(START, 3 * MINUTE, NOW), (START, 9 * MINUTE, NOW)]),
+    # Two that each saw half the span. Still a maximum, which is the case a
+    # sum would pass unnoticed because the clamp would hide it.
+    (NOW, [(START, MINUTE, NOW), (START, MINUTE, NOW)]),
+    # A claim about another session is ignored.
+    (NOW, [(START, MINUTE, NOW), (START + 1, HOUR, NOW)]),
+    # A stale claim is ignored, and a dead reporter cannot hold the figure
+    # down either, because it is dropped rather than counted as zero.
+    (NOW, [(START, MINUTE, NOW), (START, HOUR, NOW - CLAIM_STALE_MS - 1)]),
+    (NOW, [(START, 0, NOW - CLAIM_STALE_MS - 1), (START, 9 * MINUTE, NOW)]),
+    # Exactly at the edge of fresh, and one millisecond past it.
+    (NOW, [(START, HOUR, NOW - CLAIM_STALE_MS)]),
+    (NOW, [(START, HOUR, NOW - CLAIM_STALE_MS - 1)]),
+    # A claim from the future is a broken clock, not a very recent one.
+    (NOW, [(START, HOUR, NOW + MINUTE)]),
+    # A negative claim cannot pull the total below zero.
+    (NOW, [(START, -HOUR, NOW)]),
+]
+
+#: (elapsed) for the pair a reader falls back to with no clock to read.
+ELAPSED_CASES = [0, -5 * MINUTE, 10 * MINUTE, FOCUS_MS, 28 * MINUTE, 40 * MINUTE,
+                 PLAN.total_ms, PLAN.total_ms + HOUR]
+
+
+def advance_payload():
+    cases = []
+    for effective, span, active in ADVANCE_CASES:
+        moved, focus_wall = advance(effective, PLAN, span, active)
+        snapshot = PLAN.snapshot_at(moved)
+        cases.append({
+            "effective_ms": effective,
+            "span_ms": span,
+            "active_ms": active,
+            "moved_ms": moved,
+            "focus_wall_added_ms": focus_wall,
+            # The phase the clock lands in, because that is what every
+            # reader actually asks for and it is worth pinning that the two
+            # languages agree about it and not only about the number.
+            "phase_kind": snapshot.kind.value if snapshot is not None else None,
+            "phase_index": snapshot.human_index if snapshot is not None else 0,
+            "phase_remaining_ms": snapshot.remaining_ms if snapshot is not None else 0,
+        })
+    return cases
+
+
+def credit_payload():
+    return [
+        {
+            "total_claimed_ms": claimed,
+            "credited_total_ms": credited,
+            "span_ms": span,
+            "bank_ms": bank,
+            "creditable_ms": creditable(claimed, credited, span, bank),
+        }
+        for claimed, credited, span, bank in CREDIT_CASES
+    ]
+
+
+def combine_payload():
+    cases = []
+    for now, claims in COMBINE_CASES:
+        built = [
+            Claim(session_start_wall_ms=start, worked_ms=worked, received_wall_ms=received)
+            for start, worked, received in claims
+        ]
+        cases.append({
+            "session_start_wall_ms": START,
+            "now_wall_ms": now,
+            "claims": [
+                {
+                    "session_start_wall_ms": start,
+                    "worked_ms": worked,
+                    "received_wall_ms": received,
+                    "fresh": Claim(start, worked, received).fresh(now),
+                }
+                for start, worked, received in claims
+            ],
+            "combined_ms": combine(built, START, now),
+        })
+    return cases
+
+
+def elapsed_payload():
+    return [
+        {
+            "elapsed_ms": elapsed,
+            "effective_ms": Effort.from_elapsed(PLAN, elapsed).effective_ms,
+            "focus_wall_ms": Effort.from_elapsed(PLAN, elapsed).focus_wall_ms,
+        }
+        for elapsed in ELAPSED_CASES
+    ]
+
+
+def main() -> int:
+    payload = {
+        "note": "Generated by tools/write_effort.py. Do not edit by hand.",
+        "claim_bank_ms": CLAIM_BANK_MS,
+        "claim_stale_ms": CLAIM_STALE_MS,
+        "settings": SETTINGS.to_dict(),
+        "advance": advance_payload(),
+        "credit": credit_payload(),
+        "combine": combine_payload(),
+        "elapsed_fallback": elapsed_payload(),
+    }
+    FIXTURE.parent.mkdir(parents=True, exist_ok=True)
+    FIXTURE.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+    print(f"wrote {FIXTURE.relative_to(ROOT)}")
+    for name in ("advance", "credit", "combine", "elapsed_fallback"):
+        print(f"  {len(payload[name])} {name} cases")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

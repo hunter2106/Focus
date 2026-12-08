@@ -21,6 +21,7 @@ from focus.core.api import (
     session_payload,
     token_matches,
 )
+from focus.core.effort import EffectiveClock
 from focus.core.plan import MINUTE_MS, FocusSettings, PhaseKind, Session, SessionStart
 from focus.core.state import StoredState
 from focus.core.tabs import parse_tabs
@@ -30,10 +31,33 @@ HERE = "127.0.0.1"
 NOW = 1_700_000_000_000
 BOOT = 900_000
 
-#: Effort banked, which is what the daemon now hands to handle(). The cases
+#: Effort banked, as the clock the daemon now hands to handle(). The cases
 #: here were written when it was time since the start, so the default
 #: matches running()'s default elapsed and they go on meaning what they did.
-EFFORT = 60_000
+#:
+#: A clock rather than a number, because the clock is the only form E
+#: travels in: the payload needs the wall time the blocks cost and whether
+#: the clock is waiting on you, and passing the number beside it would be
+#: one fact in two places.
+EFFORT_MS = 60_000
+
+
+def banked(effective_ms=EFFORT_MS, start_wall_ms=None, **fields):
+    """A clock holding this much effort, for a session begun when running() says."""
+    return EffectiveClock(
+        session_start_wall_ms=(
+            NOW - EFFORT_MS if start_wall_ms is None else start_wall_ms
+        ),
+        effective_ms=effective_ms,
+        credited_total_ms=effective_ms,
+        updated_wall_ms=NOW,
+        updated_boot_ms=BOOT,
+        moved_wall_ms=NOW,
+        **fields,
+    )
+
+
+EFFORT = banked()
 
 
 def running(elapsed_ms=60_000, settings=None, task="DSA", freeze=("discord",)):
@@ -46,10 +70,8 @@ def running(elapsed_ms=60_000, settings=None, task="DSA", freeze=("discord",)):
     )
 
 
-def ask(method, path, token=TOKEN, body=b"", state=None, effective_ms=EFFORT):
-    return handle(
-        Request(method, path, token, body), state, NOW, BOOT, effective_ms, TOKEN
-    )
+def ask(method, path, token=TOKEN, body=b"", state=None, clock=EFFORT):
+    return handle(Request(method, path, token, body), state, NOW, BOOT, clock, TOKEN)
 
 
 class ComparingTokens(unittest.TestCase):
@@ -253,7 +275,7 @@ class ReadingTheSession(unittest.TestCase):
         # beginning, which is the whole change.
         total = FocusSettings().build_plan().total_ms
         outcome = ask(
-            "GET", "/session", state=running(), effective_ms=total + 1000
+            "GET", "/session", state=running(), clock=banked(total + 1000)
         )
         self.assertEqual(outcome.status, 200)
         self.assertIsNone(outcome.payload["phase"])
@@ -264,7 +286,7 @@ class ReadingTheSession(unittest.TestCase):
         self.assertIsNone(ask("GET", "/session").start)
 
     def test_the_payload_declares_its_protocol(self):
-        self.assertEqual(session_payload(None, NOW, BOOT)["protocol"], PROTOCOL)
+        self.assertEqual(session_payload(None, NOW)["protocol"], PROTOCOL)
 
 
 class StartingASession(unittest.TestCase):
@@ -368,7 +390,7 @@ class StartingASession(unittest.TestCase):
     def test_a_finished_session_does_not_block_a_new_one(self):
         total = FocusSettings().build_plan().total_ms
         outcome = ask(
-            "POST", "/session", body=b"{}", state=running(), effective_ms=total + 1
+            "POST", "/session", body=b"{}", state=running(), clock=banked(total + 1)
         )
         self.assertEqual(outcome.status, 200)
         self.assertIsNotNone(outcome.start)
@@ -494,14 +516,14 @@ class PublishingTheOpenTabs(unittest.TestCase):
 class TheTabsOnTheWayOut(unittest.TestCase):
     def test_they_travel_with_the_session(self):
         tabs = parse_tabs({"tabs": [{"title": "Claude", "url": "https://claude.ai"}]}, NOW)
-        payload = session_payload(running(), NOW, BOOT, None, tabs)
+        payload = session_payload(running(), NOW, EFFORT, tabs=tabs)
         self.assertEqual("https://claude.ai", payload["tabs"]["tabs"][0]["url"])
 
     def test_they_travel_without_one_too(self):
         # The case the phone most wants: you put the laptop down mid article
         # with no session running, and picked the phone up.
         tabs = parse_tabs({"tabs": [{"title": "Claude", "url": "https://claude.ai"}]}, NOW)
-        payload = session_payload(None, NOW, BOOT, None, tabs)
+        payload = session_payload(None, NOW, tabs=tabs)
         self.assertIsNone(payload["session"])
         self.assertEqual(1, len(payload["tabs"]["tabs"]))
 
@@ -509,12 +531,12 @@ class TheTabsOnTheWayOut(unittest.TestCase):
         # A browser that was closed an hour ago must not have its tabs
         # offered on the phone as though they were open.
         old = parse_tabs({"tabs": [{"title": "x", "url": "https://x.test"}]}, NOW)
-        payload = session_payload(running(), NOW + 10 * 60_000, BOOT, None, old)
+        payload = session_payload(running(), NOW + 10 * 60_000, EFFORT, tabs=old)
         self.assertIsNone(payload["tabs"])
 
     def test_no_browser_at_all_reads_as_nothing_known(self):
-        self.assertIsNone(session_payload(running(), NOW, BOOT)["tabs"])
-        self.assertIsNone(session_payload(None, NOW, BOOT)["tabs"])
+        self.assertIsNone(session_payload(running(), NOW, EFFORT)["tabs"])
+        self.assertIsNone(session_payload(None, NOW)["tabs"])
 
 
 class ReadingFromThisMachine(unittest.TestCase):
@@ -759,7 +781,7 @@ class ReportingAndServingTheChart(unittest.TestCase):
         # sent two hundred times an hour for a screen opened twice a day,
         # which is why /history is a path of its own. This is the test that
         # notices if someone folds it back in.
-        payload = session_payload(running(), NOW, BOOT)
+        payload = session_payload(running(), NOW, EFFORT)
         self.assertNotIn("history", payload)
         outcome = handle(
             Request("GET", "/session", TOKEN, b"", client="192.168.1.26"),

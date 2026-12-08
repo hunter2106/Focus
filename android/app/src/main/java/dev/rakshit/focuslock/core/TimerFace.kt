@@ -32,7 +32,7 @@ data class TimerFace(
      */
     val remainder: String
         get() = if (finishAt.isEmpty()) ""
-        else "${formatSpan(sessionRemainingMs)} left · ends $finishAt"
+        else "${formatSpan(sessionRemainingMs)} of work left · $finishAt earliest"
 }
 
 /**
@@ -44,15 +44,17 @@ data class TimerFace(
  */
 fun timerFace(
     session: LocalSession?,
+    effectiveMs: Long,
     nowWallMs: Long,
-    nowRealtimeMs: Long,
     zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
 ): TimerFace {
     if (session == null) return TimerFace()
     val plan = session.settings.buildPlan()
-    val snapshot = plan.snapshotAt(
-        elapsedMs(session.start, nowWallMs = nowWallMs, nowRealtimeMs = nowRealtimeMs),
-    ) ?: return TimerFace()
+    // The effort banked, not the time since it started. The one is handed
+    // in because only the laptop measures it; the other is a clock reading
+    // this file could have taken for itself, which is exactly why the
+    // parameter changed shape rather than gaining a default.
+    val snapshot = plan.snapshotAt(effectiveMs) ?: return TimerFace()
 
     val doneMs = plan.startOfPhaseMs(snapshot.index) + snapshot.elapsedInPhaseMs
     val remaining = (plan.totalMs - doneMs).coerceAtLeast(0L)

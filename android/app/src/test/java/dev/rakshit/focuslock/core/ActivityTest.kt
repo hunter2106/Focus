@@ -362,12 +362,11 @@ class ActivityTest {
         // Ten minutes into a focus block with nothing credited is a real
         // zero, and the screen says so. Before any focus time there is no
         // question to answer yet, and it says that instead.
-        val plan = FocusSettings().buildPlan()
-        val studied = studiedFor(null, plan, 10 * MINUTE_MS)
+        val studied = studiedFor(null, 10 * MINUTE_MS)
         assertEquals(0L, studied.workedMs)
         assertEquals(10 * MINUTE_MS, studied.focusElapsedMs)
         assertEquals(0, studied.percent)
-        assertEquals("Not in a focus block yet", studiedFor(null, plan, 0L).describe())
+        assertEquals("Not in a focus block yet", studiedFor(null, 0L).describe())
     }
 
     @Test
@@ -388,8 +387,10 @@ class ActivityTest {
         assertEquals(25 * MINUTE_MS, focusElapsedMs(plan, throughFirstBreak))
         val studied = studiedFor(
             ActivityRecord(startWallMs = 1L, workedMs = 25 * MINUTE_MS, watchedMs = 25 * MINUTE_MS),
-            plan,
-            throughFirstBreak,
+            // The wall clock time the blocks took, which is what the clock
+            // keeps. focusElapsedMs is still the right answer to it while
+            // nothing has stalled, and is still the fallback with no clock.
+            focusElapsedMs(plan, throughFirstBreak),
         )
         assertEquals(100, studied.percent)
     }

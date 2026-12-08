@@ -12,7 +12,7 @@ from focus.core.activity import Record, ReportedProgress
 from focus.core.allowlist import Allowlist
 from focus.core.api import Request, handle
 from focus.core.history import HistoryReport, MONTH_DAYS, window
-from focus.core.plan import FocusSettings, Session, SessionStart
+from focus.core.plan import MINUTE_MS, FocusSettings, Session, SessionStart
 from focus.core.state import StoredState
 from focus.core.tasks import Day, Task
 from focus.reporting import (
@@ -226,7 +226,7 @@ class TheDaemonsSideOfIt(unittest.TestCase):
             Request("POST", "/progress", token=token,
                     body=json.dumps(body).encode() if body is not None else b"junk",
                     client=client),
-            self.state, now, 0, 0, "secret",
+            self.state, now, 0, None, "secret",
         )
 
     def test_this_machine_may_report(self):
@@ -272,7 +272,7 @@ class TheDaemonsSideOfIt(unittest.TestCase):
 
     def test_reading_is_not_reporting(self):
         out = handle(Request("GET", "/progress", client="127.0.0.1"),
-                     self.state, 10_000, 0, 0, "secret")
+                     self.state, 10_000, 0, None, "secret")
         self.assertEqual(out.status, 405)
 
 
@@ -300,7 +300,7 @@ class TheClaimThatRidesAlong(unittest.TestCase):
         return handle(
             Request("POST", "/progress", token=token,
                     body=json.dumps(body).encode(), client=client),
-            self.state, now, 0, 0, "secret",
+            self.state, now, 0, None, "secret",
         )
 
     def _figures(self, **extra):
@@ -393,7 +393,7 @@ class WhatThePhoneIsTold(unittest.TestCase):
 
     def _payload(self, now):
         return handle(Request("GET", "/session", client="127.0.0.1"),
-                      self.state, now, 0, 0, "secret", report=self.report).payload
+                      self.state, now, 0, None, "secret", report=self.report).payload
 
     def test_a_fresh_report_is_passed_on(self):
         progress = self._payload(10_000)["progress"]
@@ -409,7 +409,7 @@ class WhatThePhoneIsTold(unittest.TestCase):
 
     def test_none_at_all_is_not_an_error(self):
         payload = handle(Request("GET", "/session", client="127.0.0.1"),
-                         self.state, 10_000, 0, 0, "secret").payload
+                         self.state, 10_000, 0, None, "secret").payload
         self.assertIsNone(payload["progress"])
 
     def test_the_day_boundary_travels_so_the_phone_can_check_it(self):
@@ -623,3 +623,91 @@ class SendingTheChart(unittest.TestCase):
         # No timestamp was sent, so the daemon stamped it with now.
         self.assertEqual(self.NOW, report.reported_wall_ms)
         self.assertTrue(report.fresh(self.NOW))
+
+
+class TheEffortBlockOnTheWire(unittest.TestCase):
+    """
+    What the daemon says about the clock, and what it deliberately does not.
+
+    This is the number a paired phone now derives every phase from, so the
+    cases worth having are the ones where saying the wrong thing would make
+    the phone unblock early. There is exactly one: telling it zero when the
+    truth is "I have not kept a clock for this session". Zero is a real
+    position, the beginning of the plan, and a phone that read it that way
+    would restart a session the laptop was nearly through.
+    """
+
+    NOW = 1_700_000_000_000
+
+    def setUp(self):
+        self.state = StoredState(
+            session=Session(FocusSettings(), SessionStart(wall_ms=self.NOW - 600_000, boot_ms=0)),
+            allowlist=Allowlist(task="x"),
+            day=Day(tasks=(Task("prep"),), daily_minutes=360),
+        )
+
+    def clock(self, **fields):
+        from focus.core.effort import EffectiveClock
+
+        fields.setdefault("effective_ms", 120_000)
+        fields.setdefault("focus_wall_ms", 600_000)
+        fields.setdefault("updated_wall_ms", self.NOW)
+        fields.setdefault("moved_wall_ms", self.NOW)
+        return EffectiveClock(
+            session_start_wall_ms=self.state.session.start.wall_ms, **fields
+        )
+
+    def payload(self, clock=None):
+        return handle(
+            Request("GET", "/session", client="127.0.0.1"),
+            self.state, self.NOW, 0, clock, "secret",
+        ).payload
+
+    def test_the_clock_travels(self):
+        effort = self.payload(self.clock())["effort"]
+        self.assertEqual(120_000, effort["effective_ms"])
+        self.assertEqual(600_000, effort["focus_wall_ms"])
+        self.assertEqual(self.NOW, effort["updated_wall_ms"])
+        self.assertEqual(self.NOW, effort["moved_wall_ms"])
+
+    def test_and_says_whether_it_is_waiting_on_you(self):
+        self.assertTrue(self.payload(self.clock())["effort"]["stalled"])
+        resting = self.clock(effective_ms=25 * MINUTE_MS + 1_000)
+        self.assertFalse(self.payload(resting)["effort"]["stalled"])
+
+    def test_no_clock_sends_null_rather_than_zeroes(self):
+        # The distinction the phone acts on. Null is "nothing has been said";
+        # a block of zeroes would be "you are at the beginning", and for a
+        # session that is nearly over those are opposite instructions.
+        self.assertIsNone(self.payload(None)["effort"])
+
+    def test_the_phase_is_derived_from_the_same_clock_it_sends(self):
+        # One fact, one place. A payload naming a phase the clock was not in
+        # would be the two halves of this answer disagreeing on the wire.
+        clock = self.clock(effective_ms=26 * MINUTE_MS)
+        payload = self.payload(clock)
+        self.assertEqual(payload["effort"]["effective_ms"], 26 * MINUTE_MS)
+        self.assertEqual("short_break", payload["phase"]["kind"])
+
+    def test_what_the_daemon_keeps_to_itself(self):
+        # The credited total and the bank are its own accounting. A device
+        # that could see them could reason about what it may spend, and
+        # spending is not its decision.
+        effort = self.payload(self.clock(credited_total_ms=999))["effort"]
+        self.assertNotIn("credited_total_ms", effort)
+        self.assertNotIn("bank_ms", effort)
+
+    def test_no_session_sends_no_effort_block_at_all(self):
+        answer = handle(
+            Request("GET", "/session", client="127.0.0.1"),
+            None, self.NOW, 0, None, "secret",
+        ).payload
+        self.assertNotIn("effort", answer)
+
+    def test_the_protocol_moved_with_it(self):
+        # remaining_ms kept its name and changed what it counts, so an older
+        # phone reading it as time would unblock early. Both halves have to
+        # be installed together, and the number is how that is enforced.
+        from focus.core.api import PROTOCOL
+
+        self.assertEqual(2, PROTOCOL)

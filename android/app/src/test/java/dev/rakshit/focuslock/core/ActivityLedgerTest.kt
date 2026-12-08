@@ -34,6 +34,18 @@ class ActivityLedgerTest {
      * session" to "how long since the last input", so a test reads as a
      * description of what you did rather than as a list of numbers.
      */
+    /**
+     * The effort pair for a session this far along, with you at the desk for
+     * all of it.
+     *
+     * Effort.fromElapsed is what a reader with no clock to read falls back
+     * to, so these walks are about what the ledger credits rather than about
+     * the clock feeding it: the person is present throughout, and whether a
+     * given sample counts is what idleAt decides.
+     */
+    private fun so_far(atMs: Long, of: LocalSession? = this.session): Effort =
+        if (of == null) Effort() else Effort.fromElapsed(of.settings.buildPlan(), atMs)
+
     private fun walk(
         ledger: ActivityLedger,
         fromMs: Long,
@@ -43,7 +55,15 @@ class ActivityLedgerTest {
         session: LocalSession? = this.session,
         idleAt: (Long) -> Long? = { 0L },
     ): LiveActivity {
-        var live = ledger.sample(session, startWall + fromMs, startRealtime + fromMs, idleAt(fromMs), task, task)
+        var live = ledger.sample(
+            session = session,
+            nowWallMs = startWall + fromMs,
+            nowRealtimeMs = startRealtime + fromMs,
+            idleMs = idleAt(fromMs),
+            effort = so_far(fromMs, session),
+            sessionTask = task,
+            creditedTo = task,
+        )
         var at = fromMs + stepMs
         while (at <= toMs) {
             live = ledger.sample(
@@ -51,6 +71,7 @@ class ActivityLedgerTest {
                 nowWallMs = startWall + at,
                 nowRealtimeMs = startRealtime + at,
                 idleMs = idleAt(at),
+                effort = so_far(at, session),
                 sessionTask = task,
                 creditedTo = task,
             )
@@ -203,8 +224,24 @@ class ActivityLedgerTest {
             SessionStart(wallMs = startWall + 3 * 60 * MINUTE_MS, realtimeMs = startRealtime + 3 * 60 * MINUTE_MS),
             settings,
         )
-        var live = ledger.sample(later, later.start.wallMs, later.start.realtimeMs, 0L, "DSA", "DSA")
-        live = ledger.sample(later, later.start.wallMs + 60_000L, later.start.realtimeMs + 60_000L, 0L, "DSA", "DSA")
+        var live = ledger.sample(
+            session = later,
+            nowWallMs = later.start.wallMs,
+            nowRealtimeMs = later.start.realtimeMs,
+            idleMs = 0L,
+            effort = so_far(0L, later),
+            sessionTask = "DSA",
+            creditedTo = "DSA",
+        )
+        live = ledger.sample(
+            session = later,
+            nowWallMs = later.start.wallMs + 60_000L,
+            nowRealtimeMs = later.start.realtimeMs + 60_000L,
+            idleMs = 0L,
+            effort = so_far(60_000L, later),
+            sessionTask = "DSA",
+            creditedTo = "DSA",
+        )
 
         assertEquals(2, ledger.records.size)
         assertEquals(

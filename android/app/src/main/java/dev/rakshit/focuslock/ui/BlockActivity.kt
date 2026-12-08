@@ -74,7 +74,12 @@ class BlockActivity : ComponentActivity() {
                 val state by store.sessionState
                     .collectAsStateWithLifecycle(SessionState.Loading)
                 val session = (state as? SessionState.Loaded)?.session
-                val snapshot by rememberPhaseSnapshot(session)
+                // Null effort reads as zero, the beginning of the plan,
+                // which is a focus phase and stays blocked. That is the
+                // direction this screen has to fail in: it is the thing
+                // standing between you and the app.
+                val effort by store.effort.collectAsStateWithLifecycle(null)
+                val snapshot by rememberPhaseSnapshot(session, effort?.effectiveMs ?: 0L)
 
                 val decision = blockDecision(
                     known = state is SessionState.Loaded,

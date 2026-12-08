@@ -180,10 +180,9 @@ fun tabsToOffer(tabs: OpenTabs?, nowWallMs: Long): List<OpenTab> =
  *                      every poll would relaunch the browser on top of
  *                      whatever you were doing, four times a minute.
  */
-fun inFocusBlock(session: LocalSession?, nowWallMs: Long, nowRealtimeMs: Long): Boolean {
+fun inFocusBlock(session: LocalSession?, effectiveMs: Long): Boolean {
     if (session == null) return false
-    val elapsed = elapsedMs(session.start, nowWallMs, nowRealtimeMs)
-    return session.settings.buildPlan().snapshotAt(elapsed)?.kind == PhaseKind.FOCUS
+    return session.settings.buildPlan().snapshotAt(effectiveMs)?.kind == PhaseKind.FOCUS
 }
 
 fun urlToOpen(

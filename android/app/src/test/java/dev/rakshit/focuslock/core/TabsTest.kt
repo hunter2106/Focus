@@ -24,7 +24,7 @@ class TabsTest {
         val tabs = rows.joinToString(",") { (title, url) ->
             """{"title": ${JSONObject.quote(title)}, "url": ${JSONObject.quote(url)}}"""
         }
-        return """{"protocol": 1, "session": null, "tabs": {"tabs": [$tabs], "seen_wall_ms": $seen}}"""
+        return """{"protocol": $SYNC_PROTOCOL, "session": null, "tabs": {"tabs": [$tabs], "seen_wall_ms": $seen}}"""
     }
 
     // -- what this phone will open -------------------------------------
@@ -109,7 +109,7 @@ class TabsTest {
     @Test
     fun `tabs are read with a session running too`() {
         val body = """
-            {"protocol": 1,
+            {"protocol": $SYNC_PROTOCOL,
              "session": {"settings": {"focus_minutes": 25}, "start_wall_ms": $now},
              "tabs": {"tabs": [{"title": "Claude", "url": "https://claude.ai"}],
                       "seen_wall_ms": $now}}
@@ -120,8 +120,8 @@ class TabsTest {
 
     @Test
     fun `a laptop that said nothing about tabs is nothing to offer`() {
-        assertNull(parseOpenTabs("""{"protocol": 1, "session": null, "tabs": null}"""))
-        assertNull(parseOpenTabs("""{"protocol": 1, "session": null}"""))
+        assertNull(parseOpenTabs("""{"protocol": $SYNC_PROTOCOL, "session": null, "tabs": null}"""))
+        assertNull(parseOpenTabs("""{"protocol": $SYNC_PROTOCOL, "session": null}"""))
         assertNull(parseOpenTabs("not json"))
         assertNull(parseOpenTabs(""))
     }
@@ -139,7 +139,7 @@ class TabsTest {
     fun `a list with no time on it is not trusted`() {
         // Without a stamp there is no way to tell a browser that is open
         // from one that was shut last week.
-        assertNull(parseOpenTabs("""{"protocol": 1, "tabs": {"tabs": []}}"""))
+        assertNull(parseOpenTabs("""{"protocol": $SYNC_PROTOCOL, "tabs": {"tabs": []}}"""))
     }
 
     // -- how long it is offered for ------------------------------------
@@ -180,7 +180,7 @@ class TabsTest {
         // title is there on purpose: it arrives as an escape and has to come
         // out as the character.
         val real = """
-            {"protocol": 1, "session": null, "phase": null,
+            {"protocol": $SYNC_PROTOCOL, "session": null, "phase": null,
              "tabs": {"tabs": [
                {"title": "Claude", "url": "https://claude.ai/new"},
                {"title": "Interview questions \u00b7 Glassdoor", "url": "https://glassdoor.com/q"}],
@@ -207,13 +207,13 @@ class TabsTest {
     @Test
     fun `the active tab is carried and gated like the rest`() {
         val body = """
-            {"protocol": 1, "session": null,
+            {"protocol": $SYNC_PROTOCOL, "session": null,
              "tabs": {"tabs": [], "seen_wall_ms": $now, "active": "https://claude.ai/x"}}
         """.trimIndent()
         assertEquals("https://claude.ai/x", parseOpenTabs(body)!!.active)
 
         val bad = """
-            {"protocol": 1, "session": null,
+            {"protocol": $SYNC_PROTOCOL, "session": null,
              "tabs": {"tabs": [], "seen_wall_ms": $now, "active": "file:///etc/passwd"}}
         """.trimIndent()
         assertEquals("", parseOpenTabs(bad)!!.active)
@@ -280,14 +280,14 @@ class TabsTest {
         val start = SessionStart(wallMs = now, realtimeMs = 0L)
         val session = LocalSession(start, FocusSettings())
         // Five minutes in: the first focus block.
-        assertTrue(inFocusBlock(session, now + 5 * MINUTE_MS, 5 * MINUTE_MS))
+        assertTrue(inFocusBlock(session, 5 * MINUTE_MS))
         // Twenty seven minutes in: the first short break.
-        assertFalse(inFocusBlock(session, now + 27 * MINUTE_MS, 27 * MINUTE_MS))
+        assertFalse(inFocusBlock(session, 27 * MINUTE_MS))
         // Past the end of the plan.
         val over = FocusSettings().buildPlan().totalMs + MINUTE_MS
-        assertFalse(inFocusBlock(session, now + over, over))
+        assertFalse(inFocusBlock(session, over))
         // No session at all.
-        assertFalse(inFocusBlock(null, now, 0L))
+        assertFalse(inFocusBlock(null, 0L))
     }
 
     @Test
@@ -363,7 +363,7 @@ class TabsTest {
     fun `a reply with no tabs in it is not a failure`() {
         // An older daemon, which knows nothing about tabs. Everything else
         // it says still works.
-        val body = """{"protocol": 1, "session": null}"""
+        val body = """{"protocol": $SYNC_PROTOCOL, "session": null}"""
         val result = readSessionResponse(200, body)
         assertTrue(result is ApiResult.Ok)
         assertNull((result as ApiResult.Ok).tabs)

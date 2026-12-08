@@ -15,8 +15,10 @@ class SegmentsTest {
         settings: FocusSettings = FocusSettings(),
     ): SegmentBoard = segmentsFor(
         session = LocalSession(start, settings),
-        nowWallMs = start.wallMs + elapsedMs,
-        nowRealtimeMs = start.realtimeMs + elapsedMs,
+        // The strip is drawn from the effort banked, and these cases were
+        // written when that was the time since the session began. Handing
+        // the same number in keeps every one of them meaning what it did.
+        effectiveMs = elapsedMs,
     )
 
     // -- the fixture both devices draw from ----------------------------
@@ -110,7 +112,7 @@ class SegmentsTest {
         // Rather than a row of empty boxes. Before a session starts the plan
         // is still being chosen, so drawing one would show a shape that is
         // about to change.
-        val board = segmentsFor(null, nowWallMs = 1L, nowRealtimeMs = 1L)
+        val board = segmentsFor(null, effectiveMs = 1L)
         assertTrue(board.segments.isEmpty())
         assertTrue(!board.any)
         assertEquals("", board.caption)

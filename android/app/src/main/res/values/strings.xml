@@ -67,6 +67,11 @@
     <string name="channel_events_description">A single notice when a plan completes, or when ending one could not reach your PC.</string>
     <string name="notification_starting">Starting the session</string>
     <string name="notification_phase_of">Phase %1$d of %2$d</string>
+    <!-- The notification says how much work is left rather than counting
+         down, because there is no longer a time at which a focus block is
+         over: it ends when the work is done. See notes in FocusService. -->
+    <string name="notification_work_left">Phase %1$d of %2$d · %3$s of work left</string>
+    <string name="notification_break_left">Phase %1$d of %2$d · %3$s of break left</string>
     <string name="notification_complete_title">Session complete</string>
     <string name="notification_complete_text">The whole plan is done. Blocked apps are open again.</string>
     <string name="warning_turn_it_on">Turn on the blocker</string>
