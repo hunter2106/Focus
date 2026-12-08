@@ -77,11 +77,28 @@ than killing is the first thing to try if anything looks stuck.
 
 ### The daemon
 
-Read the clock, ask what should be true, make it so, sleep. It keeps no state
-between iterations, so there is no cached phase to go stale and no "am I
-holding" flag that can disagree with the kernel, and a daemon that crashes mid
-session and comes back computes the same answer as one that never stopped. The
-session on disk is the only state, and it is one immutable fact.
+Read the clock, ask what should be true, make it so, sleep. It caches nothing
+between iterations, so there is no stale phase and no "am I holding" flag that
+can disagree with the kernel, and a daemon that crashes mid session and comes
+back computes the same answer as one that never stopped.
+
+It now keeps one thing, and only one: the **effort clock**, in
+`/var/lib/focus/effective.json`. Root owned and world readable for the same
+reasons the session file is, written atomically, and the daemon is its only
+writer. A focus phase is going to advance by the work you did rather than by
+the time that passed, and that figure is the integral of a signal nobody kept,
+so unlike everything else here it cannot be derived and has to be written
+down. A clock whose session does not match the running one is treated as no
+clock at all, which is what stops a leftover file handing a fresh session a
+head start.
+
+Nothing reads it yet. It is credited with every span in full, so it tracks
+wall elapsed exactly and not one phase boundary has moved. The arithmetic
+lives in `core/effort.py`, which is pure and measures nothing: the daemon is
+handed spans and claims and believes neither beyond what it can bound itself.
+A clock it cannot write is logged once and carried past, because a daemon that
+exits over a file it only uses for convenience is a daemon that has stopped
+holding your apps.
 
 `core/supervisor.py` is that decision as a pure function, so a whole session is
 walked in the tests in microseconds with the clock, the sleep and the cgroups
@@ -1713,7 +1730,7 @@ transcribed wrongly.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 1328 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 1339 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked

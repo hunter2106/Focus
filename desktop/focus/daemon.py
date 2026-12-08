@@ -23,12 +23,36 @@ from typing import Callable, Protocol
 
 from . import cgroups
 from .core.holding import DEFAULT_HOLDER
+from .core.effort import CLAIM_BANK_MS, EffectiveClock, started
 from .core.supervisor import POLL_MS, Tick, tick
-from .store import SessionStore, TokenStore
+from .store import EffectiveStore, SessionStore, TokenStore
 
 
 def now_wall_ms() -> int:
     return int(time.time() * 1000)
+
+
+#: Where the kernel says which boot this is. A new value means the machine
+#: restarted, which is a different thing from a long suspend and has to be
+#: told apart from one: the boot clock restarts across the first and keeps
+#: counting across the second.
+BOOT_ID_PATH = "/proc/sys/kernel/random/boot_id"
+
+
+def boot_id() -> str:
+    """
+    This boot's identifier, or an empty string if it cannot be read.
+
+    Empty is handled rather than fatal. A clock that cannot tell whether the
+    machine rebooted falls back to the boot clock, which after a reboot is
+    smaller than it was and therefore measures no span, so the failure costs
+    a stalled clock rather than a wrong one.
+    """
+    try:
+        with open(BOOT_ID_PATH, "r") as handle:
+            return handle.read().strip()
+    except OSError:
+        return ""
 
 
 def now_boot_ms() -> int:
@@ -97,6 +121,8 @@ class Loop:
         sleep: Callable[[float], None] = time.sleep,
         log: Callable[[str], None] | None = None,
         poll_ms: int = POLL_MS,
+        clocks: EffectiveStore | None = None,
+        boot_id_of: Callable[[], str] = boot_id,
     ):
         self.store = store
         self.enforcer = enforcer
@@ -105,15 +131,86 @@ class Loop:
         self.sleep = sleep
         self.log = log or (lambda message: print(message, flush=True))
         self.poll_ms = poll_ms
+        self.clocks = clocks if clocks is not None else EffectiveStore()
+        self.boot_id_of = boot_id_of
         self.stopping = False
         self._last_reason: str | None = None
+        self._clock_problem: str | None = None
 
     def request_stop(self, *_: object) -> None:
         self.stopping = True
 
+    def keep_the_clock(self, state) -> EffectiveClock | None:
+        """
+        Move the effort clock on by the span since it last moved, and write
+        it down. Returns it, or None when no session is running.
+
+        Nothing reads this yet, and that is deliberate for now. The file, the
+        identity check and the reboot path are the parts that can only really
+        be proven by running, so they go into production first, alone, where
+        a mistake in them costs a wrong number in a file nobody consults.
+
+        Until a reporter exists, every span is credited in full, so the clock
+        tracks wall elapsed exactly and not one phase boundary moves. The
+        line that assumes you were present is the line that goes when the
+        claims arrive.
+        """
+        if state is None:
+            # Not cleared here. The clock is keyed by its session, so a
+            # leftover file is already worthless, and clearing on every idle
+            # tick would be a write per second for nothing.
+            return None
+
+        now_wall = self.wall()
+        now_boot = self.boot()
+        this_boot = self.boot_id_of()
+        start = state.session.start.wall_ms
+
+        clock = self.clocks.for_session(start)
+        if clock is None:
+            clock = started(start, now_wall, now_boot, this_boot)
+            self.log(f"effort clock started for the session begun at {start}")
+            self._write_clock(clock)
+            return clock
+
+        span = clock.span_since(now_wall, now_boot, this_boot)
+        moved = clock.advanced(
+            state.session.settings.build_plan(),
+            now_wall,
+            now_boot,
+            this_boot,
+            # Present for the whole span, for now. See the docstring.
+            total_claimed_ms=clock.credited_total_ms + span,
+            bank_ms=max(span, CLAIM_BANK_MS),
+        )
+        self._write_clock(moved)
+        return moved
+
+    def _write_clock(self, clock: EffectiveClock) -> None:
+        """
+        Write it down, and carry on if that fails.
+
+        Not fatal, for the same reason an unreadable session file is not:
+        a daemon that exits because it could not write a file is a daemon
+        that has stopped enforcing, and the apps it was holding are the
+        thing that matters. A clock that cannot be written stays where it
+        was, which makes the phase last longer rather than shorter.
+
+        Said once rather than every second, because the cause is nearly
+        always permanent and a wedged disk should not also fill the journal.
+        """
+        try:
+            self.clocks.save(clock)
+            self._clock_problem = None
+        except OSError as problem:
+            if self._clock_problem != str(problem):
+                self.log(f"could not write the effort clock: {problem}")
+                self._clock_problem = str(problem)
+
     def run_once(self) -> Tick:
         """One iteration: decide, act, report anything worth reporting."""
         state = self.store.load()
+        self.keep_the_clock(state)
         decision = tick(
             session=state.session if state else None,
             now_wall_ms=self.wall(),
@@ -147,6 +244,14 @@ class Loop:
         if decision.session_over:
             self.log("session finished, clearing it")
             self.store.clear()
+            # The clock goes with the session it belonged to. Leaving it
+            # would leave a file claiming a finished session is part way
+            # through, which is exactly what the identity check is there to
+            # survive, but there is no reason to rely on that here.
+            try:
+                self.clocks.clear()
+            except OSError:
+                pass
             self._last_reason = None
 
         return decision

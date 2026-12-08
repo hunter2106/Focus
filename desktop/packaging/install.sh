@@ -25,6 +25,7 @@ LINK_DIR=$DESTDIR/usr/local/bin
 APPS_DIR=$DESTDIR/usr/share/applications
 ICON_DIR=$DESTDIR/usr/share/icons/hicolor/scalable/apps
 AUTOSTART_DIR=$DESTDIR/etc/xdg/autostart
+STATE_DIR=$DESTDIR/var/lib/focus
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 
 # The path baked into the wrappers is where the files will actually be at run
@@ -72,6 +73,7 @@ if [ "${1:-}" = "--uninstall" ]; then
     gtk-update-icon-cache -f -t "$DESTDIR/usr/share/icons/hicolor" 2>/dev/null || true
 fi
     echo "removed. $CONFIG is left alone, in case there is an allowlist in it."
+    echo "$STATE_DIR is left alone too; it is only meaningful beside a session."
     exit 0
 fi
 
@@ -122,7 +124,7 @@ write_wrapper focus-overlay overlay
 
 # shellcheck disable=SC2086
 install -d $OWN -m 0755 "$CONFIG" "$UNIT_DIR" "$LINK_DIR" \
-    "$APPS_DIR" "$ICON_DIR" "$AUTOSTART_DIR"
+    "$APPS_DIR" "$ICON_DIR" "$AUTOSTART_DIR" "$STATE_DIR"
 
 echo "registering the app with the desktop"
 # shellcheck disable=SC2086
@@ -155,6 +157,7 @@ echo "  window    focus     (symlink in $LINK_DIR)"
 echo "  same, alias focus-overlay  (symlink in $LINK_DIR)"
 echo "  unit      $UNIT_DIR/focus-daemon.service  (installed, not enabled)"
 echo "  config    $CONFIG"
+echo "  state     $STATE_DIR  (the effort clock, written by the daemon)"
 echo "  drawer    $APPS_DIR/focus.desktop"
 echo "  icon      $ICON_DIR/focus.svg"
 echo "  autostart $AUTOSTART_DIR/focus-overlay.desktop"

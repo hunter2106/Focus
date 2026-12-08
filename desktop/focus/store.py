@@ -1,5 +1,5 @@
 """
-Where the running session lives on disk.
+Where the running session, and the effort clock beside it, live on disk.
 
 Root owned, and that is the point rather than a detail. The user chose a
 session that needs sudo to stop, so the file that says a session is running
@@ -20,11 +20,21 @@ import pathlib
 import secrets
 import tempfile
 
+from .core.effort import EffectiveClock
+from .core.effort import decode as decode_clock
+from .core.effort import encode as encode_clock
 from .core.state import StoredState, decode, encode
 
 CONFIG_DIR = pathlib.Path("/etc/focus")
 SESSION_PATH = CONFIG_DIR / "session.json"
 TOKEN_PATH = CONFIG_DIR / "token"
+
+#: Where the effort clock lives. Service state rather than configuration, so
+#: /var/lib and not /etc: nobody edits this by hand and it is meaningless
+#: without the session beside it. Not /run either, because it has to survive
+#: a reboot the way the session does.
+STATE_DIR = pathlib.Path("/var/lib/focus")
+CLOCK_PATH = STATE_DIR / "effective.json"
 
 # Long enough that guessing it over a LAN is not a thing anyone does.
 TOKEN_BYTES = 32
@@ -93,6 +103,70 @@ def write_atomically(path: pathlib.Path, text: str, mode: int) -> None:
     except BaseException:
         pathlib.Path(temporary).unlink(missing_ok=True)
         raise
+
+
+class EffectiveStore:
+    """
+    Where the effort clock lives, and who may move it.
+
+    Root owned and world readable, for exactly the reasons the session file
+    is. The overlay, focusctl and the phone's answers all need to read how
+    much of the block has been earned, and reading changes nothing. Writing
+    needs root, and that is the whole guarantee: the figure that decides when
+    a focus phase ends is not one the user can edit.
+
+    It is a second file rather than a field on the session, because the
+    session is the immutable fact and rewriting it every few seconds would
+    destroy the one property it has.
+
+    One writer, like the session and like the activity file. That writer is
+    the daemon, and nothing else in the project may call save().
+    """
+
+    def __init__(self, path: pathlib.Path | str = CLOCK_PATH):
+        self.path = pathlib.Path(path)
+
+    def load(self) -> EffectiveClock | None:
+        """
+        The clock, or None for every way of not having a usable one.
+
+        None is the safe answer in all of them: no clock means no effort
+        banked, which means the session is at its beginning and a focus
+        phase is held. A half read clock that defaulted its fields would be
+        a focus phase skipped.
+        """
+        try:
+            raw = json.loads(self.path.read_text())
+        except (FileNotFoundError, json.JSONDecodeError, OSError, UnicodeDecodeError):
+            return None
+        return decode_clock(raw)
+
+    def for_session(self, session_start_wall_ms: int) -> EffectiveClock | None:
+        """
+        The clock, but only if it belongs to the session that is running.
+
+        A clock left behind by a previous session is not a usable clock, it
+        is a head start. Checked here rather than at each caller, because one
+        caller would forget.
+        """
+        clock = self.load()
+        if clock is None or not clock.belongs_to(session_start_wall_ms):
+            return None
+        return clock
+
+    def save(self, clock: EffectiveClock) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        write_atomically(
+            self.path,
+            json.dumps(encode_clock(clock), indent=2, sort_keys=True) + "\n",
+            0o644,
+        )
+
+    def clear(self) -> None:
+        self.path.unlink(missing_ok=True)
+
+    def writable(self) -> bool:
+        return os.access(self.path.parent, os.W_OK) if self.path.parent.exists() else False
 
 
 class TokenStore:
