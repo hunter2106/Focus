@@ -122,6 +122,69 @@ class WhatIsSent(unittest.TestCase):
     def test_negative_time_is_refused(self):
         self.assertEqual(self._payload(worked_ms=-5)["worked_ms"], 0)
 
+    def test_the_claim_travels_with_the_figures(self):
+        # One request rather than two, so the hours on the bar and the effort
+        # on the clock cannot be two different moments.
+        payload = self._payload(
+            session_start_wall_ms=1_700_000_000_000, session_worked_ms=42_000
+        )
+        self.assertEqual(
+            payload["effort"],
+            {"session_start_wall_ms": 1_700_000_000_000, "worked_ms": 42_000},
+        )
+
+    def test_no_session_means_no_claim(self):
+        # A claim naming no session is one the daemon could only drop, since
+        # every claim is checked against the session it is about.
+        self.assertNotIn("effort", self._payload())
+
+    def test_the_claim_is_the_session_total_and_not_the_day(self):
+        # The day spans several sittings; the clock is about this one.
+        payload = self._payload(
+            worked_ms=4 * 60 * 60_000,
+            session_start_wall_ms=1_700_000_000_000,
+            session_worked_ms=12 * 60_000,
+        )
+        self.assertEqual(payload["effort"]["worked_ms"], 12 * 60_000)
+        self.assertEqual(payload["worked_ms"], 4 * 60 * 60_000)
+
+    def test_a_negative_claim_is_refused_like_the_figures(self):
+        payload = self._payload(
+            session_start_wall_ms=1_700_000_000_000, session_worked_ms=-5
+        )
+        self.assertEqual(payload["effort"]["worked_ms"], 0)
+
+
+class HowOftenTheClaimGoes(unittest.TestCase):
+    def test_every_five_seconds_rather_than_every_fifteen(self):
+        """
+        The interval stopped being only about the phone's bars.
+
+        The daemon cannot advance a focus phase further than the effort
+        claimed here, so this interval is also the worst case lateness of a
+        phase boundary: a block ends within about this long of the moment it
+        was earned. Fifteen seconds would have been fifteen seconds of a
+        break already bought.
+        """
+        self.assertEqual(5_000, REPORT_EVERY_MS)
+
+    def test_well_inside_what_the_daemon_treats_as_fresh(self):
+        from focus.core.effort import CLAIM_STALE_MS
+
+        self.assertGreater(CLAIM_STALE_MS, 10 * REPORT_EVERY_MS)
+
+    def test_and_inside_the_bank_so_nothing_is_lost_to_the_cap(self):
+        # A sender on this interval never arrives with a backlog larger than
+        # the bank, so the cap costs it nothing and only bites a reporter
+        # that went quiet.
+        from focus.core.effort import CLAIM_BANK_MS
+
+        self.assertGreaterEqual(CLAIM_BANK_MS, REPORT_EVERY_MS)
+
+    def test_the_chart_is_not_dragged_along_with_it(self):
+        # Thirty days of totals twelve times a minute would be pure waste.
+        self.assertGreater(HISTORY_EVERY_MS, REPORT_EVERY_MS)
+
 
 class WhenTheDaemonWillNotListen(unittest.TestCase):
     def test_a_refused_connection_is_dropped_without_a_word(self):
@@ -211,6 +274,109 @@ class TheDaemonsSideOfIt(unittest.TestCase):
         out = handle(Request("GET", "/progress", client="127.0.0.1"),
                      self.state, 10_000, 0, 0, "secret")
         self.assertEqual(out.status, 405)
+
+
+class TheClaimThatRidesAlong(unittest.TestCase):
+    """
+    The effort block on the same request as the figures.
+
+    One sender saying both in one request is the only arrangement where the
+    hours on the bar and the effort on the clock cannot be two different
+    moments. What this checks is that handle() hands the claim back as an
+    intent and never acts on it: the daemon's loop decides what a claim buys,
+    because only the loop knows the span it timed itself.
+    """
+
+    def setUp(self):
+        self.state = StoredState(
+            session=Session(FocusSettings(), SessionStart(wall_ms=1000, boot_ms=0)),
+            allowlist=Allowlist(task="x"),
+            day=Day(tasks=(Task("prep"),), daily_minutes=360),
+        )
+
+    def _post(self, body, client="127.0.0.1", token=None, now=10_000):
+        import json
+
+        return handle(
+            Request("POST", "/progress", token=token,
+                    body=json.dumps(body).encode(), client=client),
+            self.state, now, 0, 0, "secret",
+        )
+
+    def _figures(self, **extra):
+        return dict({"day_start_wall_ms": 500, "worked_ms": 60_000}, **extra)
+
+    def test_a_claim_arrives_as_a_claim(self):
+        out = self._post(self._figures(
+            effort={"session_start_wall_ms": 1000, "worked_ms": 42_000}
+        ))
+        self.assertEqual(out.status, 200)
+        self.assertIsNotNone(out.claim)
+        self.assertEqual(out.claim.worked_ms, 42_000)
+        self.assertEqual(out.claim.session_start_wall_ms, 1000)
+        self.assertTrue(out.payload["effort"])
+
+    def test_the_daemon_stamps_when_it_arrived(self):
+        # Not the sender's idea of now, for the same reason the figures are
+        # stamped here: a wrong clock must not be able to look fresh for ever.
+        out = self._post(
+            self._figures(effort={
+                "session_start_wall_ms": 1000,
+                "worked_ms": 1,
+                "received_wall_ms": 999_999_999,
+            }),
+            now=777_000,
+        )
+        self.assertEqual(out.claim.received_wall_ms, 777_000)
+
+    def test_a_report_with_no_claim_is_still_a_report(self):
+        out = self._post(self._figures())
+        self.assertEqual(out.status, 200)
+        self.assertIsNone(out.claim)
+        self.assertIsNotNone(out.report)
+        self.assertFalse(out.payload["effort"])
+
+    def test_an_unreadable_claim_is_dropped_and_the_figures_still_land(self):
+        """
+        Dropped rather than answered with a 400, which would throw away the
+        figures that arrived in the same request. Safe in the only direction
+        that matters: no claim means nothing is credited, which means a focus
+        phase lasts longer. There is no malformed body that ends a block
+        sooner.
+        """
+        for broken in ({}, {"worked_ms": 5}, {"session_start_wall_ms": "soon"},
+                       "not a block", 7, None):
+            with self.subTest(effort=broken):
+                out = self._post(self._figures(effort=broken))
+                self.assertEqual(out.status, 200)
+                self.assertIsNone(out.claim)
+                self.assertEqual(out.report.worked_ms, 60_000)
+
+    def test_a_negative_claim_is_clamped_rather_than_believed(self):
+        out = self._post(self._figures(
+            effort={"session_start_wall_ms": 1000, "worked_ms": -90_000}
+        ))
+        self.assertEqual(out.claim.worked_ms, 0)
+
+    def test_handle_does_not_touch_the_clock_itself(self):
+        # The whole point of returning an intent. Only the daemon's loop
+        # knows the span it timed, and only it may decide what the claim
+        # buys.
+        out = self._post(self._figures(
+            effort={"session_start_wall_ms": 1000, "worked_ms": 10 * 60_000}
+        ))
+        self.assertIsNone(out.start)
+        self.assertFalse(out.stop)
+
+    def test_a_paired_phone_cannot_claim_yet_either(self):
+        # The route is loopback only, so the claim on it is too. Opening
+        # this to a paired device is its own change, with its own bucket.
+        out = self._post(
+            self._figures(effort={"session_start_wall_ms": 1000, "worked_ms": 1}),
+            client="192.168.1.28", token="secret",
+        )
+        self.assertEqual(out.status, 403)
+        self.assertIsNone(out.claim)
 
 
 class WhatThePhoneIsTold(unittest.TestCase):

@@ -1,10 +1,19 @@
 """
-Telling the daemon today's figures, so the phone can see them.
+Telling the daemon today's figures and that you are here, so the session can
+go on.
 
 The hours live in a file in the user's home. The daemon runs as root from
 boot and has no business reading there, and the phone cannot reach the file
 at all. So the process that owns the figures says them out loud, once every
-fifteen seconds, and the daemon repeats them to anyone who asks.
+few seconds, and the daemon repeats them to anyone who asks.
+
+Since the effort clock, one of those figures is no longer a convenience. The
+daemon advances a focus phase by the work claimed here and clamps it to a
+span it timed itself, so a report that never arrives is a focus phase that
+never ends. That is the intended behaviour when you have left the desk and a
+nuisance when it is this module at fault, which is why the interval is five
+seconds rather than fifteen: it bounds how late a phase boundary can be, and
+the claim is cumulative so a dropped send costs latency rather than credit.
 
 One process may send them, the same one that may write them, for the same
 reason: two senders would race and the loser's numbers would win at random.
@@ -17,12 +26,14 @@ a missed send costs at most a slightly stale bar on the phone and a run of
 them costs the bar, which is the honest outcome when the timer is not
 running.
 
-Two things are sent, on two throttles. Today's figures go every fifteen
-seconds because they change every second. The day by day chart goes every
-minute because it changes once a day, and sending thirty days of totals four
-times a minute would be pure waste. They share one sender because the thread
-discipline is the interesting part and having it written twice is how the two
-copies come to differ.
+Two things are sent, on two throttles. Today's figures and the claim go every
+five seconds, in one request: one sender saying both is the only arrangement
+where the hours on the bar and the effort on the clock cannot be two
+different moments. The day by day chart goes every minute because it changes
+once a day, and sending thirty days of totals twelve times a minute would be
+pure waste. They share one sender because the thread discipline is the
+interesting part and having it written twice is how the two copies come to
+differ.
 """
 
 from __future__ import annotations
@@ -45,13 +56,22 @@ REPORT_URL = "http://127.0.0.1:46337/progress"
 HISTORY_URL = "http://127.0.0.1:46337/history"
 
 #: How often to send. The daemon treats a report as stale after two minutes,
-#: so this is eight sends of headroom: enough that a slow tick or a busy
-#: moment never makes the phone's bars flicker out.
-REPORT_EVERY_MS = 15_000
+#: so this is twenty four sends of headroom: enough that a slow tick or a
+#: busy moment never makes the phone's bars flicker out.
+#:
+#: Five rather than fifteen because of what else rides along now. The daemon
+#: cannot advance a focus phase further than the effort claimed here, so this
+#: interval is also the worst case lateness of a phase boundary: a block ends
+#: within about this long of the moment it was earned, plus the daemon's own
+#: second. Fifteen would have been fifteen seconds of a break you had already
+#: bought. It is a few hundred bytes over loopback, so the cost of the change
+#: is nothing measurable.
+REPORT_EVERY_MS = 5_000
 
 #: How often to send the chart. It changes once a day. The daemon holds one
 #: for ten minutes, so this is ten sends of headroom for something that would
-#: still be correct if it arrived an hour late.
+#: still be correct if it arrived an hour late. Deliberately not tied to the
+#: interval above, which has a job now.
 HISTORY_EVERY_MS = 60_000
 
 #: How long to wait for the daemon. Loopback, so this is not a network
@@ -173,6 +193,8 @@ class ProgressReporter(ThrottledSender):
         worked_ms: int,
         by_task: Iterable[tuple[str, int]] = (),
         chosen: str = "",
+        session_start_wall_ms: int = 0,
+        session_worked_ms: int = 0,
     ) -> bool:
         """
         Send if due. Returns whether a send was started, for tests.
@@ -181,6 +203,16 @@ class ProgressReporter(ThrottledSender):
         timer with a wrong clock cannot make its figures look permanently
         fresh, which is the one thing the freshness rule has to be able to
         notice.
+
+        The claim is cumulative: how much of this session this machine has
+        watched you work, in total, not since the last send. That is what
+        makes a dropped send, a duplicated send and an out of order send all
+        harmless, and it is the figure the tracker already keeps, so there is
+        no second count that could disagree with the bar.
+
+        No session, no claim. An effort block naming no session would be a
+        claim the daemon could only drop, since every claim is checked
+        against the session it is about.
         """
         if not self.due(now_wall_ms):
             return False
@@ -195,6 +227,11 @@ class ProgressReporter(ThrottledSender):
             # show.
             "chosen": str(chosen or "").strip(),
         }
+        if session_start_wall_ms > 0:
+            payload["effort"] = {
+                "session_start_wall_ms": int(session_start_wall_ms),
+                "worked_ms": max(0, int(session_worked_ms)),
+            }
         return self.dispatch(payload, now_wall_ms)
 
 

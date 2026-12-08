@@ -42,8 +42,16 @@ def claim(name: str) -> bool:
     """
     True if this process now owns the name, False if something else does.
 
-    The socket is never listened on or connected to. Binding is the whole
-    mechanism: the kernel refuses a second bind to the same abstract name.
+    Binding is the whole of the exclusion: the kernel refuses a second bind
+    to the same abstract name. It also listens, which is not part of the
+    exclusion and is what makes the name useful for one more thing. A second
+    launch can knock, and the copy that holds the name can answer by showing
+    itself, so launching the timer again from the drawer brings back a window
+    that is hidden rather than reporting that it is already running and
+    leaving you looking at nothing.
+
+    Non blocking, because the owner watches this socket from a GLib main loop
+    and an accept() that blocked there would freeze the countdown.
     """
     global _held
     if _held is not None:
@@ -54,7 +62,63 @@ def claim(name: str) -> bool:
     except OSError:
         sock.close()
         return False
+    sock.listen(1)
+    sock.setblocking(False)
     _held = sock
+    return True
+
+
+def held_socket() -> socket.socket | None:
+    """
+    The socket this process holds, for whoever wants to watch it.
+
+    Handed out rather than watched here, because watching means a main loop
+    and this module deliberately imports no toolkit: focusctl imports it, and
+    focusctl has no business opening a display connection.
+    """
+    return _held
+
+
+def answer_knocks(limit: int = 8) -> int:
+    """
+    Accept and drop whatever is waiting, and say how many there were.
+
+    The connection carries nothing. Arriving is the message, and the meaning
+    is fixed: another launch happened, so the window should be on screen. A
+    payload would be a small protocol with a version to get wrong, for the
+    one thing it could ever say.
+
+    Bounded, so a loop of launches cannot keep the main loop in here.
+    """
+    if _held is None:
+        return 0
+    answered = 0
+    while answered < limit:
+        try:
+            connection, _ = _held.accept()
+        except (BlockingIOError, OSError):
+            break
+        connection.close()
+        answered += 1
+    return answered
+
+
+def knock(name: str) -> bool:
+    """
+    Tell the copy that holds the name that it is wanted. True if one heard.
+
+    False means nothing was listening, which covers both "nothing is running"
+    and "what is running is an older build that only bound the name". Neither
+    is worth telling apart: in both cases there is nothing to show.
+    """
+    probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        probe.settimeout(1.0)
+        probe.connect("\0" + instance_name(name))
+    except OSError:
+        return False
+    finally:
+        probe.close()
     return True
 
 

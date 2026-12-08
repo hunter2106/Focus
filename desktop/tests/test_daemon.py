@@ -15,7 +15,9 @@ import unittest
 from pathlib import Path
 
 from focus.cgroups import HoldReport
+from focus.claims import LOCAL, REMOTE, ClaimBox
 from focus.core.allowlist import Allowlist
+from focus.core.effort import CLAIM_BANK_MS, CLAIM_STALE_MS, Claim
 from focus.core.plan import MINUTE_MS, FocusSettings, Session, SessionStart
 from focus.core.state import StoredState
 from focus.core.supervisor import Enforcement
@@ -28,6 +30,9 @@ BLOCKED = ("discord", "vlc")
 # Large enough that every sleep lands exactly on the next phase boundary,
 # which walks a plan in one iteration per phase.
 TO_THE_BOUNDARY = 10**9
+
+SECOND = 1_000
+HOUR_MS = 60 * MINUTE_MS
 
 
 class FakeEnforcer:
@@ -67,7 +72,7 @@ class Harness(unittest.TestCase):
         self.elapsed = 0
         self.slept: list[float] = []
 
-    def _loop(self, poll_ms=TO_THE_BOUNDARY):
+    def _loop(self, poll_ms=TO_THE_BOUNDARY, claims=None):
         return Loop(
             store=self.store,
             enforcer=self.enforcer,
@@ -78,6 +83,10 @@ class Harness(unittest.TestCase):
             poll_ms=poll_ms,
             clocks=self.clocks,
             boot_id_of=lambda: self.boot_id,
+            # None by default, which is the daemon with no API: no reporter
+            # can reach it, so the clock runs on attendance. The tests about
+            # effort pass a box.
+            claims=claims,
         )
 
     def _sleep(self, seconds):
@@ -145,10 +154,12 @@ class TheDaemonKeepsTheEffortClock(Harness):
         loop.run_once()
         self.assertEqual(5 * MINUTE_MS, self.clock().effective_ms)
 
-    def test_which_is_wall_elapsed_while_nothing_reports(self):
-        # The point of this change: the clock exists and tracks exactly what
-        # the session already tracked, so not one boundary moves. Claims
-        # arrive next, and this is the line that will stop being true.
+    def test_which_is_wall_elapsed_when_nothing_can_report(self):
+        # This Loop has no claim box, which is the --no-api daemon and the
+        # daemon whose port was taken: there is no channel a claim could
+        # arrive on, so the clock tracks exactly what the session tracked
+        # before any of this existed and not one boundary moves. A daemon
+        # with a box behaves quite differently; see below.
         self._save()
         loop = self._loop()
         loop.run_once()
@@ -224,6 +235,229 @@ class TheDaemonKeepsTheEffortClock(Harness):
         self.assertEqual(
             1, len([m for m in self.logged if "could not write" in m])
         )
+
+
+class TheClockRunsOnWorkRatherThanTime(Harness):
+    """
+    The behaviour change, and the one worth being suspicious of.
+
+    A focus phase now advances by the work a reporter claims, clamped to a
+    span this daemon timed on its own clock. Sitting at the desk doing
+    nothing does not end a block, and no claim, however large or however
+    forged, ends one sooner than wall time would have.
+
+    Every test here steps the clock by hand and says what was claimed at each
+    step, which is what a reporter speaking every five seconds looks like
+    from in here.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.box = ClaimBox()
+        self.claimed = 0
+
+    def clock(self):
+        return self.clocks.load()
+
+    def claim(self, worked_ms, source=LOCAL, session=START.wall_ms, age_ms=0):
+        self.box.note(
+            source,
+            Claim(
+                session_start_wall_ms=session,
+                worked_ms=worked_ms,
+                received_wall_ms=START.wall_ms + self.elapsed - age_ms,
+            ),
+        )
+
+    def work(self, loop, step_ms, ticks, active_ms=None):
+        """
+        Run the loop for a while, claiming active_ms of work per step.
+
+        active_ms defaults to the whole step, which is you typing throughout.
+        Zero is you sitting still. The claim is cumulative, as it is on the
+        wire, so this adds to a running total rather than restating a window.
+        """
+        earned = step_ms if active_ms is None else active_ms
+        for _ in range(ticks):
+            self.elapsed += step_ms
+            self.claimed += earned
+            self.claim(self.claimed)
+            loop.run_once()
+
+    def test_a_focus_phase_does_not_advance_while_nothing_is_claimed(self):
+        # The headline. Ten minutes at the desk with the keyboard untouched
+        # buy nothing at all.
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        self.work(loop, 10 * SECOND, 60, active_ms=0)
+        self.assertEqual(0, self.clock().effective_ms)
+        self.assertIs(loop.run_once().enforcement, Enforcement.HOLD)
+
+    def test_but_the_wall_clock_time_it_cost_is_still_counted(self):
+        # The denominator for "25 minutes of effort took 48 of clock", and
+        # the number the worked share would read 100% for ever without.
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        self.work(loop, 10 * SECOND, 60, active_ms=0)
+        self.assertEqual(10 * MINUTE_MS, self.clock().focus_wall_ms)
+
+    def test_working_throughout_moves_it_exactly_as_time_used_to(self):
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        self.work(loop, 10 * SECOND, 30)
+        self.assertEqual(5 * MINUTE_MS, self.clock().effective_ms)
+
+    def test_working_half_the_time_takes_twice_as_long(self):
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        self.work(loop, 10 * SECOND, 60, active_ms=5 * SECOND)
+        self.assertEqual(5 * MINUTE_MS, self.clock().effective_ms)
+        self.assertEqual(10 * MINUTE_MS, self.clock().focus_wall_ms)
+
+    def test_a_block_lasts_until_the_work_is_done_and_not_until_the_time_is_up(self):
+        # Twenty-five minutes of plan, worked at half rate. At minute forty
+        # the block is still running, which before this change was
+        # impossible.
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        self.work(loop, 10 * SECOND, 240, active_ms=5 * SECOND)
+        snapshot = self.store.load().session.snapshot(self.clock().effective_ms)
+        self.assertEqual(40 * MINUTE_MS, self.elapsed)
+        self.assertTrue(snapshot.kind.is_focus)
+        self.assertIs(loop.run_once().enforcement, Enforcement.HOLD)
+
+    def test_a_claim_larger_than_the_span_buys_only_the_span(self):
+        # The floor the whole design rests on: an hour claimed inside a ten
+        # second tick buys ten seconds.
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        self.elapsed += 10 * SECOND
+        self.claim(60 * MINUTE_MS)
+        loop.run_once()
+        self.assertEqual(10 * SECOND, self.clock().effective_ms)
+
+    def test_a_forged_total_buys_at_most_the_bank_before_it_has_to_speak_again(self):
+        # A reporter that was quiet for an hour, or lied about one, cannot
+        # spend the whole backlog on the tick it arrives on.
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        self.elapsed += HOUR_MS
+        self.claim(HOUR_MS)
+        loop.run_once()
+        self.assertEqual(CLAIM_BANK_MS, self.clock().effective_ms)
+
+    def test_a_claim_about_another_session_moves_nothing(self):
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        self.elapsed += MINUTE_MS
+        self.claim(MINUTE_MS, session=START.wall_ms + 10**6)
+        loop.run_once()
+        self.assertEqual(0, self.clock().effective_ms)
+
+    def test_a_reporter_that_stopped_talking_stops_moving_the_clock(self):
+        # Not the same as one claiming zero: a dead reporter is no evidence
+        # either way, and the answer to no evidence is to stall.
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        self.elapsed += MINUTE_MS
+        self.claim(MINUTE_MS, age_ms=CLAIM_STALE_MS + SECOND)
+        loop.run_once()
+        self.assertEqual(0, self.clock().effective_ms)
+
+    def test_two_devices_watching_one_person_are_not_added_together(self):
+        # Both saw the same minute. Crediting two would let a laptop and a
+        # phone on one desk earn a block twice as fast as either alone.
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        self.elapsed += 20 * SECOND
+        self.claim(20 * SECOND, source=LOCAL)
+        self.claim(20 * SECOND, source=REMOTE)
+        loop.run_once()
+        self.assertEqual(20 * SECOND, self.clock().effective_ms)
+
+    def test_whichever_device_saw_more_of_you_is_the_one_believed(self):
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        self.elapsed += 20 * SECOND
+        self.claim(5 * SECOND, source=LOCAL)
+        self.claim(20 * SECOND, source=REMOTE)
+        loop.run_once()
+        self.assertEqual(20 * SECOND, self.clock().effective_ms)
+
+    def test_a_break_runs_on_the_ordinary_clock_with_nobody_claiming(self):
+        # You earned the break by working for the block. Sitting in the
+        # kitchen through it is the entire point of a break.
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        self.work(loop, 10 * SECOND, 150)
+        self.assertEqual(25 * MINUTE_MS, self.clock().effective_ms)
+
+        self.work(loop, 10 * SECOND, 18, active_ms=0)
+        snapshot = self.store.load().session.snapshot(self.clock().effective_ms)
+        self.assertFalse(snapshot.kind.is_focus)
+        self.assertIs(loop.run_once().enforcement, Enforcement.RELEASE)
+
+    def test_the_clock_never_goes_backwards_whatever_arrives(self):
+        # A phone reinstalled mid session arrives claiming less than it has
+        # already spent. The answer is to stall, not to rewind.
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        self.work(loop, 10 * SECOND, 6)
+        banked = self.clock().effective_ms
+        self.assertEqual(MINUTE_MS, banked)
+
+        for worked in (0, 10, -5_000, 1):
+            self.elapsed += 10 * SECOND
+            self.claim(worked)
+            loop.run_once()
+            self.assertGreaterEqual(self.clock().effective_ms, banked)
+            banked = self.clock().effective_ms
+        self.assertEqual(MINUTE_MS, banked)
+
+    def test_a_session_nobody_works_does_not_finish_by_itself_any_more(self):
+        """
+        Gone by request, and the one consequence worth stating out loud.
+
+        There used to be a wall clock moment at which a session was
+        guaranteed to be over. There is not one now: a plan is a quantity of
+        work, and work nobody does is never done. A session left running on
+        an empty desk stays running, and ending it costs the password that
+        ending it early always cost.
+        """
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        self.elapsed += 24 * HOUR_MS
+        loop.run_once()
+        self.assertIsNotNone(self.clock())
+        self.assertIs(loop.run_once().enforcement, Enforcement.HOLD)
+
+    def test_a_claim_is_forgotten_with_the_session_it_was_about(self):
+        # A five minute plan of one phase, worked through, which is now the
+        # only way a session reaches its end.
+        self._save(settings=FocusSettings(focus_minutes=1, focus_blocks_per_set=1, sets=1))
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        # Exactly the plan, so the tick that notices is the tick that was
+        # just claimed to. A reporter that speaks again afterwards puts a
+        # claim back in the box, and combine() drops it on identity: this is
+        # the tidying, not the check that makes a stale claim worthless.
+        self.work(loop, 10 * SECOND, 30)
+        self.assertIsNone(self.clock())
+        self.assertEqual((), self.box.all())
 
 
 class WithNoSession(Harness):

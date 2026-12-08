@@ -22,6 +22,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable
 
+from .claims import LOCAL, REMOTE, ClaimBox
 from .core.access import AccessLog
 from .core.api import Request, handle
 from .daemon import now_boot_ms, now_wall_ms
@@ -95,10 +96,15 @@ class SessionServer:
         port: int = DEFAULT_PORT,
         log: Callable[[str], None] | None = None,
         clocks: EffectiveStore | None = None,
+        claims: ClaimBox | None = None,
     ):
         self.session_store = session_store
         self.token_store = token_store
         self.clocks = clocks if clocks is not None else EffectiveStore()
+        # The daemon's box when it has one. A box of its own otherwise, so
+        # that a server built alone in a test accepts claims and drops them
+        # rather than refusing to take one.
+        self.claims = claims if claims is not None else ClaimBox()
         self.host = host
         self.port = port
         self.log = log or (lambda message: print(message, flush=True))
@@ -179,6 +185,14 @@ class SessionServer:
             # already knows: this is a cache of that, for the phone.
             with self._lock:
                 self._tabs = outcome.tabs
+        if outcome.claim is not None:
+            # Bucketed by the socket, never by anything in the body. A sender
+            # that could name its own bucket could pose as several witnesses
+            # and raise the maximum combine() takes, which is the one number
+            # the whole clamp is protecting.
+            self.claims.note(
+                LOCAL if request.from_loopback else REMOTE, outcome.claim
+            )
         if outcome.report is not None:
             # In memory and nowhere else, on purpose. These are a cache of a
             # file that already exists in the user's home: writing a second

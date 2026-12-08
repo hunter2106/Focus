@@ -439,14 +439,14 @@ class TheReadOnlyViewSeesTheSameFigures(AttributionCase):
         from focus.tracking import read_only_live
 
         now = self._written_day()
-        live = read_only_live(self.store, self.session(), now + 60_000, now + 60_000)
+        live = read_only_live(self.store, self.session(), now + 60_000)
         self.assertEqual(live.task_times, {"prep": 60 * 60_000, "guide": 30 * 60_000})
 
     def test_it_reports_them_with_no_session_running_too(self):
         from focus.tracking import read_only_live
 
         now = self._written_day()
-        live = read_only_live(self.store, None, now + 60_000, now + 60_000)
+        live = read_only_live(self.store, None, now + 60_000)
         self.assertEqual(live.task_times, {"prep": 60 * 60_000, "guide": 30 * 60_000})
 
     def test_the_bars_fill_from_the_read_only_view(self):
@@ -458,7 +458,7 @@ class TheReadOnlyViewSeesTheSameFigures(AttributionCase):
         from focus.tracking import read_only_live
 
         now = self._written_day()
-        live = read_only_live(self.store, self.session(), now + 60_000, now + 60_000)
+        live = read_only_live(self.store, self.session(), now + 60_000)
         board = bars_for(self.day, live)
         self.assertNotIn(BAR_UNKNOWN, [r.state for r in board.tasks])
         self.assertEqual(board.tasks[0].detail, "1 h / 3 h")
@@ -475,7 +475,7 @@ class TheReadOnlyViewSeesTheSameFigures(AttributionCase):
 
         now = self._written_day()
         live = read_only_live(
-            self.store, self.session(), now + 60_000, now + 60_000,
+            self.store, self.session(), now + 60_000,
             day=self.day, chosen=Chosen(name="guide", set_wall_ms=now),
         )
         self.assertEqual(live.chosen, "guide")
@@ -487,7 +487,7 @@ class TheReadOnlyViewSeesTheSameFigures(AttributionCase):
 
         now = self._written_day()
         live = read_only_live(
-            self.store, self.session(), now + 60_000, now + 60_000,
+            self.store, self.session(), now + 60_000,
             day=self.day, chosen=Chosen(name="guide", set_wall_ms=now),
         )
         board = bars_for(self.day, live)
@@ -500,8 +500,7 @@ class TheReadOnlyViewSeesTheSameFigures(AttributionCase):
 
         now = self._written_day()
         live = read_only_live(
-            self.store, self.session(), now + 60_000, now + 60_000,
-            day=self.day,
+            self.store, self.session(), now + 60_000, day=self.day,
             chosen=Chosen(name="guide", set_wall_ms=now - 48 * 3_600_000),
         )
         self.assertEqual(live.chosen, "")
@@ -512,7 +511,7 @@ class TheReadOnlyViewSeesTheSameFigures(AttributionCase):
         tracker = self.tracker()
         session = self.session()
         live = self.walk(tracker, session, 30, lambda s: PREP)
-        quiet = read_only_live(self.store, session, START + 31 * SECOND, START + 31 * SECOND)
+        quiet = read_only_live(self.store, session, START + 31 * SECOND)
         self.assertEqual(quiet.task_times, live.task_times)
         self.assertEqual(quiet.worked_today_ms, live.worked_today_ms)
 

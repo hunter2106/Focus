@@ -241,7 +241,9 @@ class WhatItSays(unittest.TestCase):
         studied = Studied(worked_ms=20 * MINUTE_MS, watched_ms=25 * MINUTE_MS,
                           focus_elapsed_ms=25 * MINUTE_MS)
         self.assertEqual(studied.percent, 80)
-        self.assertEqual(studied.describe(), "Worked 20 min of 25 min focus so far, 80%")
+        self.assertEqual(
+            studied.describe(), "Worked 20 min of 25 min in focus blocks, 80%"
+        )
 
     def test_the_first_minute_says_seconds_rather_than_zero(self):
         # Both figures are being watched and both start at zero: neither is a
@@ -251,17 +253,17 @@ class WhatItSays(unittest.TestCase):
         # broken number rather than a true one. The phone shows this same
         # sentence, so it is worth getting right once.
         studied = Studied(worked_ms=12_000, watched_ms=20_000, focus_elapsed_ms=20_000)
-        self.assertEqual(studied.describe(), "Worked 12s of 20s focus so far, 60%")
+        self.assertEqual(studied.describe(), "Worked 12s of 20s in focus blocks, 60%")
 
         half = Studied(worked_ms=30_000, watched_ms=60_000, focus_elapsed_ms=60_000)
-        self.assertEqual(half.describe(), "Worked 30s of 1 min focus so far, 50%")
+        self.assertEqual(half.describe(), "Worked 30s of 1 min in focus blocks, 50%")
 
     def test_past_a_minute_both_figures_read_the_same_way(self):
         # The negative control for the one above: format_worked and
         # format_span agree from a minute up, so this must not start saying
         # "60s" or "90s" for figures that have whole minutes in them.
         studied = Studied(worked_ms=90_000, watched_ms=120_000, focus_elapsed_ms=120_000)
-        self.assertEqual(studied.describe(), "Worked 1 min of 2 min focus so far, 75%")
+        self.assertEqual(studied.describe(), "Worked 1 min of 2 min in focus blocks, 75%")
 
     def test_a_share_over_one_is_clamped(self):
         # Cannot happen from credit_ms, which never credits more than it
@@ -283,16 +285,35 @@ class WhatItSays(unittest.TestCase):
         studied = Studied(worked_ms=0, watched_ms=5_000, focus_elapsed_ms=1_000)
         self.assertEqual(studied.unwatched_ms, 0)
 
-    def test_building_it_from_a_record_and_a_plan(self):
-        plan = FocusSettings(focus_blocks_per_set=2).build_plan()
+    def test_building_it_from_a_record_and_the_wall_time_in_blocks(self):
         record = Record(start_wall_ms=1, worked_ms=20 * MINUTE_MS, watched_ms=25 * MINUTE_MS)
-        studied = studied_for(record, plan, 28 * MINUTE_MS)
+        studied = studied_for(record, 25 * MINUTE_MS)
         self.assertEqual(studied.focus_elapsed_ms, 25 * MINUTE_MS)
         self.assertEqual(studied.percent, 80)
 
+    def test_the_denominator_is_the_clock_and_not_the_effort(self):
+        """
+        The one that would have gone unnoticed. The effort clock advances by
+        exactly the work credited, so a badge that derived its denominator
+        from the plan and the effort would read one hundred per cent for
+        every session for ever: twenty minutes of work out of twenty minutes
+        of effort. The wall time those twenty minutes took is the only
+        comparison worth drawing, and it is a number nothing but the clock
+        can supply.
+        """
+        record = Record(start_wall_ms=1, worked_ms=20 * MINUTE_MS, watched_ms=20 * MINUTE_MS)
+        plan = FocusSettings(focus_blocks_per_set=2).build_plan()
+        effort = 20 * MINUTE_MS
+
+        derived = studied_for(record, focus_elapsed_ms(plan, effort))
+        self.assertEqual(derived.percent, 100)
+
+        # Forty eight minutes of clock bought those twenty minutes of work.
+        measured = studied_for(record, 48 * MINUTE_MS)
+        self.assertEqual(measured.percent, 42)
+
     def test_no_record_yet_is_zero_rather_than_an_error(self):
-        plan = FocusSettings().build_plan()
-        self.assertEqual(studied_for(None, plan, 60_000).worked_ms, 0)
+        self.assertEqual(studied_for(None, 60_000).worked_ms, 0)
 
 
 if __name__ == "__main__":

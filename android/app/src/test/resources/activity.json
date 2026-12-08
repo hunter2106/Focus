@@ -778,7 +778,7 @@
       "worked_ms": 0
     },
     {
-      "describe": "Worked 0s of 10 min focus so far, 0% (10 min not watched)",
+      "describe": "Worked 0s of 10 min in focus blocks, 0% (10 min not watched)",
       "focus_elapsed_ms": 600000,
       "percent": 0,
       "unwatched_ms": 600000,
@@ -786,7 +786,7 @@
       "worked_ms": 0
     },
     {
-      "describe": "Worked 5 min of 10 min focus so far, 50%",
+      "describe": "Worked 5 min of 10 min in focus blocks, 50%",
       "focus_elapsed_ms": 600000,
       "percent": 50,
       "unwatched_ms": 0,
@@ -794,7 +794,7 @@
       "worked_ms": 300000
     },
     {
-      "describe": "Worked 10 min of 10 min focus so far, 100%",
+      "describe": "Worked 10 min of 10 min in focus blocks, 100%",
       "focus_elapsed_ms": 600000,
       "percent": 100,
       "unwatched_ms": 0,
@@ -802,7 +802,7 @@
       "worked_ms": 600000
     },
     {
-      "describe": "Worked 11 min of 10 min focus so far, 100%",
+      "describe": "Worked 11 min of 10 min in focus blocks, 100%",
       "focus_elapsed_ms": 600000,
       "percent": 100,
       "unwatched_ms": 0,
@@ -810,7 +810,7 @@
       "worked_ms": 660000
     },
     {
-      "describe": "Worked 5 min of 25 min focus so far, 20% (19 min not watched)",
+      "describe": "Worked 5 min of 25 min in focus blocks, 20% (19 min not watched)",
       "focus_elapsed_ms": 1500000,
       "percent": 20,
       "unwatched_ms": 1140000,
@@ -818,7 +818,7 @@
       "worked_ms": 300000
     },
     {
-      "describe": "Worked 5 min of 25 min focus so far, 20%",
+      "describe": "Worked 5 min of 25 min in focus blocks, 20%",
       "focus_elapsed_ms": 1500000,
       "percent": 20,
       "unwatched_ms": 30000,
@@ -826,7 +826,7 @@
       "worked_ms": 300000
     },
     {
-      "describe": "Worked 30s of 1 min focus so far, 50%",
+      "describe": "Worked 30s of 1 min in focus blocks, 50%",
       "focus_elapsed_ms": 60000,
       "percent": 50,
       "unwatched_ms": 0,
@@ -834,7 +834,7 @@
       "worked_ms": 30000
     },
     {
-      "describe": "Worked 12s of 20s focus so far, 60%",
+      "describe": "Worked 12s of 20s in focus blocks, 60%",
       "focus_elapsed_ms": 20000,
       "percent": 60,
       "unwatched_ms": 0,
@@ -842,7 +842,7 @@
       "worked_ms": 12000
     },
     {
-      "describe": "Worked 0s of 5s focus so far, 0%",
+      "describe": "Worked 0s of 5s in focus blocks, 0%",
       "focus_elapsed_ms": 5000,
       "percent": 0,
       "unwatched_ms": 0,

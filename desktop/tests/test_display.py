@@ -300,7 +300,7 @@ class TheHoverControls(unittest.TestCase):
         self.assertEqual(
             names,
             {"shown", "can_start", "can_stop", "start_tooltip", "stop_tooltip",
-             "blocked_reason"},
+             "blocked_reason", "closes", "close_tooltip"},
         )
 
     def test_there_is_no_pause(self):

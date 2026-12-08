@@ -411,6 +411,15 @@ class Studied:
 
     worked_ms: int
     watched_ms: int
+
+    #: Wall clock time spent inside focus blocks, idle included.
+    #:
+    #: It kept its name through the change that altered what it means. It was
+    #: the focus part of the elapsed time, which while a block advanced with
+    #: the clock was the same quantity; now a block advances with the work,
+    #: the two have come apart, and this is the wall clock one, because that
+    #: is the only one worth comparing the work against. The clock in
+    #: core/effort.py is what measures it.
     focus_elapsed_ms: int
 
     @property
@@ -443,7 +452,8 @@ class Studied:
         # number one place to the right.
         text = (
             f"Worked {format_worked(self.worked_ms)} of "
-            f"{format_worked(self.focus_elapsed_ms)} focus so far, {self.percent}%"
+            f"{format_worked(self.focus_elapsed_ms)} in focus blocks, "
+            f"{self.percent}%"
         )
         # A minute of slop is sampling noise rather than a gap worth naming.
         if self.unwatched_ms >= 60_000:
@@ -497,13 +507,22 @@ class Live:
         return {name: ms for name, ms in self.today_by_task}
 
 
-def studied_for(
-    record: Record | None,
-    plan: FocusPlan,
-    elapsed_ms: int,
-) -> Studied:
+def studied_for(record: Record | None, focus_wall_ms: int) -> Studied:
+    """
+    The badge, from the record and the wall time the focus blocks have taken.
+
+    The denominator is handed in rather than derived from the plan and the
+    effort, and that is the whole of this function's history. Deriving it was
+    right while a focus phase advanced because time passed: focus time spent
+    was a function of the plan and the elapsed time, and nothing else could
+    say it. Now a focus phase advances because you worked, so the same
+    derivation compares the effort against itself and reads one hundred per
+    cent for every session for ever. The number that cannot be derived is
+    kept by the clock, which is the only thing that watches the wall and the
+    work at once. See core/effort.advance.
+    """
     return Studied(
         worked_ms=record.worked_ms if record else 0,
         watched_ms=record.watched_ms if record else 0,
-        focus_elapsed_ms=focus_elapsed_ms(plan, elapsed_ms),
+        focus_elapsed_ms=max(0, int(focus_wall_ms)),
     )

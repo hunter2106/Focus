@@ -43,6 +43,7 @@ from .core.activity import (
     worked_by_task_since,
     worked_since,
 )
+from .core.effort import Effort
 from .core.plan import Session
 from .core.tasks import Chosen, Day, chosen_task, day_from_config
 from .idle import IdleUnavailable
@@ -309,7 +310,7 @@ class Tracker:
         session: Session | None,
         now_wall_ms: int,
         now_boot_ms: int,
-        effective_ms: int = 0,
+        effort: Effort = Effort(),
         task: str = "",
         day: Day | None = None,
         active: ActiveTab | None = None,
@@ -336,7 +337,7 @@ class Tracker:
         # the handler above, which was the same thing said twice: no test
         # could tell the two apart, because one of them did nothing.
         current = Sample(now_wall_ms, idle_ms) if idle_ms is not None else None
-        snapshot = session.snapshot(effective_ms) if session else None
+        snapshot = session.snapshot(effort.effective_ms) if session else None
 
         if session is None or snapshot is None:
             # Nothing running. Write out whatever the last session earned
@@ -382,11 +383,7 @@ class Tracker:
         return Live(
             tracking=current is not None,
             working=current is not None and is_working(current.idle_ms, self.threshold_ms),
-            studied=studied_for(
-                record,
-                session.settings.build_plan(),
-                effective_ms,
-            ),
+            studied=studied_for(record, effort.focus_wall_ms),
             worked_today_ms=today[0],
             note=self._note,
             today_by_task=today[1],
@@ -467,7 +464,7 @@ def read_only_live(
     store: ActivityStore,
     session: Session | None,
     now_wall_ms: int,
-    effective_ms: int = 0,
+    effort: Effort = Effort(),
     day: Day | None = None,
     chosen: Chosen | None = None,
 ) -> Live:
@@ -490,11 +487,7 @@ def read_only_live(
     return Live(
         tracking=record is not None,
         working=False,
-        studied=studied_for(
-            record,
-            session.settings.build_plan(),
-            effective_ms,
-        ),
+        studied=studied_for(record, effort.focus_wall_ms),
         worked_today_ms=worked_today,
         today_by_task=by_task,
         chosen=current,

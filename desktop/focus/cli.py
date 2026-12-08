@@ -18,6 +18,7 @@ import sys
 
 from . import cgroups, selftest
 from .core.allowlist import Allowlist
+from .core.effort import describe_clock
 from .core.format import format_clock, format_span
 from .core.holding import DEFAULT_HOLDER, is_system_holder
 from .core.plan import FocusSettings, Session, SessionStart
@@ -36,7 +37,7 @@ from .core.tasks import (
     why_not_start,
 )
 from .daemon import now_boot_ms, now_wall_ms
-from .effortread import effective_now
+from .effortread import clock_now, effective_now, effort_now
 from .store import SessionStore, TokenStore
 from .tracking import ChoiceStore, day_start_wall_ms
 
@@ -390,6 +391,15 @@ def cmd_status(args) -> int:
             # take at least this long and usually longer.
             print(f"  work left     {format_clock(snapshot.remaining_ms)}")
             print(f"  effort done   {format_clock(effort_ms)}")
+            # Which of the two silences this is. A countdown that has stopped
+            # looks the same whether you are away from the desk or nothing is
+            # measuring whether you are, and the second one is a bug report.
+            doing = describe_clock(
+                clock_now(state.session),
+                state.session.settings.build_plan(),
+                now_wall_ms(),
+            )
+            print(f"  clock         {doing}")
             print(f"  blocking      {', '.join(state.allowlist.freeze) or 'nothing'}")
     holder = args.holder
     exists = cgroups._abs(holder).is_dir()
@@ -428,7 +438,7 @@ def cmd_studied(args) -> int:
         activity,
         session,
         now_wall_ms(),
-        effective_now(session, now_wall_ms(), now_boot_ms()),
+        effort_now(session, now_wall_ms(), now_boot_ms()),
     )
 
     print(f"counted when    your last key or mouse move was under "
@@ -443,8 +453,8 @@ def cmd_studied(args) -> int:
     else:
         print(f"session         {state.allowlist.task or 'no task named'}")
         print(f"  worked        {format_worked(live.studied.worked_ms)}")
-        print(f"  of focus time {format_worked(live.studied.focus_elapsed_ms)}, "
-              f"{live.studied.percent}%")
+        print(f"  in blocks     {format_worked(live.studied.focus_elapsed_ms)} "
+              f"of clock, {live.studied.percent}% of it worked")
         if live.studied.unwatched_ms >= 60_000:
             print(f"  not watched   {format_worked(live.studied.unwatched_ms)}")
 

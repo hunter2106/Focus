@@ -59,6 +59,7 @@ from typing import Any
 
 from .activity import ReportedProgress
 from .allowlist import Allowlist
+from .effort import Claim
 from .history import HistoryReport
 from .plan import FocusSettings, Session, adopt, offered_start
 from .state import StoredState
@@ -113,6 +114,11 @@ class Outcome:
 
     #: Which application is in front of you, when the request said so.
     focused: FocusedApp | None = None
+
+    #: What the sender says it has watched you work in this session, when the
+    #: request carried a claim. An intent like the rest: the daemon's loop
+    #: owns the effort clock and this function does not get to move it.
+    claim: Claim | None = None
 
     #: The day by day chart, when the request was one publishing it. Same
     #: shape and same reason as report: an intent rather than a write, and
@@ -301,6 +307,38 @@ def parse_report(body: bytes, now_wall_ms: int) -> ReportedProgress | None:
     return reported
 
 
+def parse_claim(body: bytes, now_wall_ms: int) -> Claim | None:
+    """
+    The effort claim from a request body, or None if there is not one.
+
+    None covers both "no effort block" and "an effort block that could not be
+    read", and that is safe in the only direction that matters: no claim
+    means nothing is credited, which means a focus phase lasts longer. There
+    is no malformed body that makes a block end sooner, so there is nothing
+    to be gained by answering 400 and throwing away the figures that arrived
+    in the same request.
+
+    The time is stamped here, not read from the body, exactly as it is for a
+    progress report: a sender with a wrong clock must not be able to make its
+    claim look permanently fresh, because the freshness rule is what notices
+    a reporter that has stopped.
+    """
+    raw = _body_json(body)
+    if not isinstance(raw, dict):
+        return None
+    block = raw.get("effort")
+    if not isinstance(block, dict):
+        return None
+    try:
+        return Claim(
+            session_start_wall_ms=int(block["session_start_wall_ms"]),
+            worked_ms=max(0, int(block["worked_ms"])),
+            received_wall_ms=now_wall_ms,
+        )
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def parse_start(body: bytes, now_wall_ms: int, now_boot_ms: int) -> StoredState | None:
     """
     A session to start from a request body, or None if it cannot be read.
@@ -399,7 +437,17 @@ def handle(
         reported = parse_report(request.body, now_wall_ms)
         if reported is None:
             return Outcome(400, {"error": "could not read the reported progress"})
-        return Outcome(200, {"accepted": True}, report=reported)
+        # The claim rides along on the report rather than having a route of
+        # its own, because one sender saying both in one request is the only
+        # arrangement where the hours on the bar and the effort on the clock
+        # cannot be two different moments.
+        claimed = parse_claim(request.body, now_wall_ms)
+        return Outcome(
+            200,
+            {"accepted": True, "effort": claimed is not None},
+            report=reported,
+            claim=claimed,
+        )
 
     if path == "/history":
         # The day by day chart. Loopback only to write, exactly as /progress

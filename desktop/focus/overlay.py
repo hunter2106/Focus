@@ -82,9 +82,15 @@ from .bridge import CableBridge  # noqa: E402
 from .core.mirror import read_mirror_map
 from .reporting import HistoryReporter, ProgressReporter
 from .watching import FocusUnavailable, FocusWatcher  # noqa: E402
-from .single import OVERLAY_INSTANCE, claim  # noqa: E402
+from .single import (  # noqa: E402
+    OVERLAY_INSTANCE,
+    answer_knocks,
+    claim,
+    held_socket,
+    knock,
+)
 from .daemon import now_boot_ms, now_wall_ms  # noqa: E402
-from .effortread import effective_now  # noqa: E402
+from .effortread import effective_now, effort_now  # noqa: E402
 from .store import EffectiveStore, SessionStore  # noqa: E402
 from .tracking import (  # noqa: E402
     ActiveStore,
@@ -647,6 +653,11 @@ class Overlay(Gtk.Window):
         self.cable = CableBridge()
         self._badge_state = ""
         self._shown = False
+        # Whether the close button quits or only hides, and whether it has
+        # hidden. Both start where a timer with no session running is: the
+        # button closes, and nothing has hidden anything.
+        self._closes = True
+        self._hidden = False
         self._accent_class = ""
         self._interval = 0
         self._drag: Drag | None = None
@@ -1419,8 +1430,43 @@ class Overlay(Gtk.Window):
         return False
 
     def _on_close(self, *_args):
+        """
+        Close, or hide if closing would strand the session.
+
+        This window is the only thing on this machine that watches whether
+        you are working, and since the effort clock a focus phase advances by
+        nothing else. A timer that quit mid session would leave a block that
+        no amount of typing could ever finish, and the only way out of it
+        would be the password. So mid session the window goes away and the
+        process does not: the countdown, the tracking and the claim carry on
+        with nothing on screen.
+
+        Launching the timer again brings it back, which is what the knock on
+        the instance socket is for. Quitting outright is still available and
+        still costs a password, by ending the session with focusctl stop.
+        """
         _save_layout(*self.get_position(), self._collapsed)
-        Gtk.main_quit()
+        if self._closes:
+            Gtk.main_quit()
+            return True
+        self._hidden = True
+        self.hide()
+        return True
+
+    def reveal(self) -> bool:
+        """
+        Come back on screen. Returns True, so it can be a GLib callback.
+
+        Called when another copy of the timer is launched and finds this one
+        already holding the name. Showing the window that exists is the
+        honest answer to "I want the timer": it is already running, and the
+        thing the user wanted was to see it.
+        """
+        answer_knocks()
+        self._hidden = False
+        if self._shown:
+            self.show()
+            self.present()
         return True
 
     def apply(self, state: OverlayState) -> None:
@@ -1476,6 +1522,13 @@ class Overlay(Gtk.Window):
                     context.remove_class(f"{prefix}-{self._accent_class}")
                 context.add_class(f"{prefix}-{suffix}")
             self._accent_class = suffix
+
+        if self._hidden:
+            # Hidden on purpose, mid session. Everything above still ran, so
+            # the labels are current for the moment it comes back, and the
+            # tick that calls this is still reporting the effort that keeps
+            # the session moving.
+            return
 
         if not self._shown:
             self.show_all()
@@ -1571,7 +1624,8 @@ class Overlay(Gtk.Window):
         self.stop_button.set_sensitive(controls.can_stop)
         self.start_button.set_tooltip_text(controls.start_tooltip)
         self.stop_button.set_tooltip_text(controls.stop_tooltip)
-        self.close_button.set_tooltip_text("Close the timer")
+        self._closes = controls.closes
+        self.close_button.set_tooltip_text(controls.close_tooltip)
         self.details_button.set_tooltip_text("Show the last few weeks")
         self.blocked.set_text(controls.blocked_reason)
         self.blocked.set_visible(bool(controls.blocked_reason))
@@ -1593,7 +1647,8 @@ class Overlay(Gtk.Window):
         # Read once here and passed down, like the clock beside it, so the
         # countdown, the strip and the tracker cannot disagree about how far
         # through the session they are within one tick.
-        effort_ms = effective_now(session, wall_ms, boot_ms, self.clocks)
+        effort = effort_now(session, wall_ms, boot_ms, self.clocks)
+        effort_ms = effort.effective_ms
         state = overlay_state(
             session=session,
             effective_ms=effort_ms,
@@ -1617,7 +1672,7 @@ class Overlay(Gtk.Window):
                 self.choices.save(adopted)
 
         live = self.tracker.sample(
-            session, wall_ms, boot_ms, effort_ms,
+            session, wall_ms, boot_ms, effort,
             task=stored.allowlist.task if stored else "",
             day=self.days.get(),
             active=self.active.load(),
@@ -1637,6 +1692,11 @@ class Overlay(Gtk.Window):
             worked_ms=live.worked_today_ms,
             by_task=live.today_by_task,
             chosen=live.chosen,
+            # The claim, which is what moves the focus phase along. The
+            # session's own worked total rather than the day's: the day spans
+            # several sittings and the clock is about this one.
+            session_start_wall_ms=session.start.wall_ms if session else 0,
+            session_worked_ms=live.studied.worked_ms if live.studied else 0,
         )
         self.history.report(
             now_wall_ms=wall_ms,
@@ -1663,7 +1723,7 @@ class Overlay(Gtk.Window):
         Only when the natural height has moved, because resizing four times
         a second is a window that shimmers.
         """
-        if not self._shown:
+        if not self._shown or self._hidden:
             return
         natural = self.get_preferred_height()[1]
         if natural != self._natural_height:
@@ -1716,8 +1776,8 @@ def main(argv: list[str] | None = None) -> int:
         # read_only_live rather than a Tracker, so asking what it would show
         # cannot add to your recorded hours.
         live = read_only_live(
-            ActivityStore(args.activity), stored.session if stored else None,
-            now_wall_ms(), now_boot_ms(),
+            ActivityStore(args.activity), session, wall_ms,
+            effort_now(session, wall_ms, boot_ms),
         )
         print(f"studied: {studied_badge(live).text or '(nothing)'}")
         print(f"today: {live.worked_today_ms} ms")
@@ -1730,7 +1790,16 @@ def main(argv: list[str] | None = None) -> int:
     # alongside the last, which is a way to make a desktop unusable by
     # clicking one button repeatedly.
     if not claim(OVERLAY_INSTANCE):
-        print("The floating timer is already running.", file=sys.stderr)
+        # Knocked rather than only reported, because the copy that holds the
+        # name may be hidden: closing the timer mid session hides it instead
+        # of quitting, and without this, launching it again would say it is
+        # running and leave the screen as empty as it found it.
+        shown = knock(OVERLAY_INSTANCE)
+        print(
+            "The floating timer is already running"
+            + (", and has been asked to show itself." if shown else "."),
+            file=sys.stderr,
+        )
         # Not a failure: what was asked for, a timer on screen, is already
         # true. Exiting non zero would make the desktop file report an error.
         return 0
@@ -1739,6 +1808,13 @@ def main(argv: list[str] | None = None) -> int:
         store,
         Tracker(ActivityStore(args.activity)) if args.activity else None,
     )
+    instance = held_socket()
+    if instance is not None:
+        # The other end of the knock above. One watch for the life of the
+        # process, on the socket that is already the single instance lock.
+        GLib.io_add_watch(
+            instance.fileno(), GLib.IO_IN, lambda *_: overlay.reveal()
+        )
     overlay.tick()
     Gtk.main()
     return 0

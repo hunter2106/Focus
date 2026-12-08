@@ -597,6 +597,17 @@ class Controls:
     #: the app refusing to say what it wants.
     blocked_reason: str = ""
 
+    #: Whether the close button closes the timer or only hides it, and the
+    #: words for whichever it is.
+    #:
+    #: Mid session it hides, because this window is the only thing on this
+    #: machine that watches whether you are working and a focus phase now
+    #: advances by nothing else. A timer that quit would leave a block that
+    #: no amount of typing could finish, which is the one failure worth
+    #: designing a button around.
+    closes: bool = True
+    close_tooltip: str = "Close the timer"
+
 
 def controls_for(session: Session | None, effective_ms: int,
                  hovered: bool, day: Day | None = None,
@@ -634,4 +645,11 @@ def controls_for(session: Session | None, effective_ms: int,
             "End this session early (asks for your password)" if running else "Nothing to stop"
         ),
         blocked_reason="" if running or allowed else reason,
+        closes=not running,
+        close_tooltip=(
+            "Hide the timer · it keeps counting, because the session "
+            "cannot go on without it"
+            if running
+            else "Close the timer"
+        ),
     )

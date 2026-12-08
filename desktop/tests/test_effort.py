@@ -18,12 +18,15 @@ import unittest
 from focus.core.effort import (
     CLAIM_BANK_MS,
     CLAIM_STALE_MS,
+    QUIET_MS,
     Claim,
     EffectiveClock,
+    Effort,
     advance,
     combine,
     creditable,
     decode,
+    describe_clock,
     encode,
     started,
 )
@@ -421,3 +424,152 @@ class WrittenDownAndReadBack(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ThePairAReaderGets(unittest.TestCase):
+    """
+    The effort and the wall time it cost, which travel together because they
+    are a fraction and a caller handed one of them would guess the other.
+    """
+
+    def test_the_clock_hands_over_both_halves(self):
+        clock = EffectiveClock(1_000, effective_ms=20 * MINUTE, focus_wall_ms=48 * MINUTE)
+        self.assertEqual(Effort(20 * MINUTE, 48 * MINUTE), clock.effort)
+
+    def test_with_no_clock_the_fallback_is_the_old_behaviour(self):
+        # Elapsed time as the effort, and the focus part of it as the cost.
+        # Twenty-eight minutes in is three minutes past the first block, so
+        # twenty-five of those minutes were focus.
+        self.assertEqual(
+            Effort(28 * MINUTE, 25 * MINUTE), Effort.from_elapsed(PLAN, 28 * MINUTE)
+        )
+
+    def test_the_fallback_refuses_to_go_backwards(self):
+        self.assertEqual(Effort(0, 0), Effort.from_elapsed(PLAN, -5 * MINUTE))
+
+    def test_the_two_halves_are_not_the_same_number(self):
+        # The point of the pair. If they were, the worked share would be a
+        # hundred per cent for ever.
+        pair = Effort.from_elapsed(PLAN, 40 * MINUTE)
+        self.assertNotEqual(pair.effective_ms, pair.focus_wall_ms)
+
+
+class WhenTheClockLastMoved(unittest.TestCase):
+    """
+    The stamp that tells "you are away" from "nothing is measuring". Both
+    look like a stopped countdown and one of them is a bug report.
+    """
+
+    def moved(self, claimed, from_clock):
+        return from_clock.advanced(
+            PLAN,
+            from_clock.updated_wall_ms + SECOND,
+            from_clock.updated_boot_ms + SECOND,
+            "boot",
+            total_claimed_ms=claimed,
+        )
+
+    def test_a_fresh_clock_is_stamped_as_having_just_moved(self):
+        # Or every session would open by announcing that it is waiting for
+        # you, one tick after you started it.
+        clock = started(1_000, 50_000, 10_000, "boot")
+        self.assertEqual(50_000, clock.moved_wall_ms)
+        self.assertEqual(0, clock.quiet_for_ms(50_000))
+
+    def test_working_moves_the_stamp(self):
+        first = started(1_000, 50_000, 10_000, "boot")
+        moved = self.moved(SECOND, first)
+        self.assertEqual(SECOND, moved.effective_ms)
+        self.assertEqual(51_000, moved.moved_wall_ms)
+
+    def test_sitting_still_leaves_it_where_it_was(self):
+        first = started(1_000, 50_000, 10_000, "boot")
+        still = self.moved(0, first)
+        self.assertEqual(0, still.effective_ms)
+        self.assertEqual(50_000, still.moved_wall_ms)
+        self.assertEqual(SECOND, still.quiet_for_ms(51_000))
+
+    def test_a_break_moves_it_without_anybody_working(self):
+        # A break runs on the ordinary clock, so it is not a stall and must
+        # not be reported as one.
+        resting = EffectiveClock(
+            1_000,
+            effective_ms=FOCUS_MS,
+            updated_wall_ms=50_000,
+            updated_boot_ms=10_000,
+            boot_id="boot",
+            moved_wall_ms=50_000,
+        )
+        moved = self.moved(0, resting)
+        self.assertEqual(FOCUS_MS + SECOND, moved.effective_ms)
+        self.assertEqual(51_000, moved.moved_wall_ms)
+
+    def test_a_stamp_that_was_never_set_is_no_information_rather_than_fifty_years(self):
+        self.assertEqual(0, EffectiveClock(1_000).quiet_for_ms(1_700_000_000_000))
+
+
+class SayingWhichSilenceThisIs(unittest.TestCase):
+    NOW = 1_700_000_000_000
+
+    def running(self, **fields):
+        fields.setdefault("updated_wall_ms", self.NOW)
+        fields.setdefault("moved_wall_ms", self.NOW)
+        return EffectiveClock(1_000, **fields)
+
+    def said(self, clock):
+        return describe_clock(clock, PLAN, self.NOW)
+
+    def test_no_clock_at_all_says_so(self):
+        self.assertIn("Nothing is keeping", self.said(None))
+
+    def test_a_clock_nobody_has_touched_for_minutes_says_nothing_is_measuring(self):
+        stopped = self.running(updated_wall_ms=self.NOW - 10 * MINUTE)
+        self.assertIn("nothing is measuring", self.said(stopped))
+
+    def test_a_clock_that_is_moving_says_it_is_counting(self):
+        self.assertEqual("Counting while you work", self.said(self.running()))
+
+    def test_a_clock_that_has_stood_still_says_it_is_waiting_on_you(self):
+        quiet = self.running(moved_wall_ms=self.NOW - 4 * MINUTE)
+        self.assertIn("Waiting on you", self.said(quiet))
+        self.assertIn("4 min", self.said(quiet))
+
+    def test_a_pause_for_thought_is_not_called_waiting(self):
+        # The threshold exists so the line does not blink on every pause.
+        thinking = self.running(moved_wall_ms=self.NOW - QUIET_MS)
+        self.assertEqual("Counting while you work", self.said(thinking))
+
+    def test_a_break_is_not_a_stall_however_long_you_sit(self):
+        resting = self.running(
+            effective_ms=FOCUS_MS + MINUTE, moved_wall_ms=self.NOW - HOUR
+        )
+        self.assertEqual("Resting, on the ordinary clock", self.said(resting))
+
+    def test_a_finished_plan_is_finished_rather_than_waiting(self):
+        done = self.running(effective_ms=PLAN.total_ms + 1)
+        self.assertEqual("The plan is finished", self.said(done))
+
+    def test_a_clock_stamped_in_the_future_reads_as_stopped(self):
+        # A machine whose time moved, not a very fresh clock.
+        ahead = self.running(updated_wall_ms=self.NOW + HOUR)
+        self.assertIn("nothing is measuring", self.said(ahead))
+
+
+class TheStampSurvivesTheRoundTrip(unittest.TestCase):
+    def test_it_is_written_and_read_back(self):
+        clock = EffectiveClock(
+            1_000,
+            updated_wall_ms=50_000,
+            updated_boot_ms=10_000,
+            moved_wall_ms=49_000,
+        )
+        self.assertEqual(49_000, decode(encode(clock)).moved_wall_ms)
+
+    def test_a_file_written_before_the_stamp_existed_is_still_read(self):
+        # Refusing it would restart a running session's plan from zero, for
+        # the sake of one line of text. The tick stamp is the honest guess.
+        raw = encode(EffectiveClock(1_000, updated_wall_ms=50_000, updated_boot_ms=10_000))
+        del raw["moved_wall_ms"]
+        restored = decode(raw)
+        self.assertIsNotNone(restored)
+        self.assertEqual(50_000, restored.moved_wall_ms)

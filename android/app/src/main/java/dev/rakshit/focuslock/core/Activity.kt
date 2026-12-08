@@ -208,9 +208,18 @@ fun recordFor(records: Collection<ActivityRecord>, startWallMs: Long): ActivityR
 data class Studied(
     val workedMs: Long,
     val watchedMs: Long,
+    /**
+     * Wall clock time spent inside focus blocks, idle included.
+     *
+     * It kept its name through the change that altered what it means. It was
+     * the focus part of the elapsed time, which while a block advanced with
+     * the clock was the same quantity; now a block advances with the work,
+     * the two have come apart, and this is the wall clock one, because that
+     * is the only one worth comparing the work against.
+     */
     val focusElapsedMs: Long,
 ) {
-    /** Worked over focus time so far, as a fraction, zero before any. */
+    /** Worked over the clock those blocks took, as a fraction, zero before any. */
     val share: Double
         get() = if (focusElapsedMs <= 0L) 0.0
         else (workedMs.toDouble() / focusElapsedMs.toDouble()).coerceIn(0.0, 1.0)
@@ -228,9 +237,11 @@ data class Studied(
         if (focusElapsedMs <= 0L) return "Not in a focus block yet"
         // formatWorked for both figures, because both are being watched and
         // both start at zero. Neither is a plan length: the second is the
-        // focus time spent so far, which grows with the first.
+        // wall clock time the focus blocks have taken, which grows with the
+        // first and, since a block is earned rather than waited out, grows
+        // faster than it.
         var text = "Worked ${formatWorked(workedMs)} of " +
-            "${formatWorked(focusElapsedMs)} focus so far, $percent%"
+            "${formatWorked(focusElapsedMs)} in focus blocks, $percent%"
         // A minute of slop is sampling noise rather than a gap worth naming.
         if (unwatchedMs >= MINUTE_MS) text += " (${formatSpan(unwatchedMs)} not watched)"
         return text

@@ -52,7 +52,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
-from .activity import REPORT_STALE_MS
+from .activity import REPORT_STALE_MS, focus_elapsed_ms, format_worked
 from .plan import FocusPlan
 
 VERSION = 1
@@ -70,6 +70,48 @@ CLAIM_BANK_MS = 30_000
 #: report gets, and for the same reason: longer than any sane reporting
 #: interval, short enough that a dead reporter stops moving the clock.
 CLAIM_STALE_MS = REPORT_STALE_MS
+
+#: How long the clock may stand still before it is worth saying out loud.
+#:
+#: A reporter speaks every five seconds and calls you present if your last
+#: input was under ten seconds ago, so fifteen seconds of nothing credited is
+#: the first moment that cannot be sampling slack. Below it, saying "waiting
+#: on you" would blink on every pause for thought.
+QUIET_MS = 15_000
+
+
+@dataclass(frozen=True)
+class Effort:
+    """
+    What a reader needs to know about the clock: the effort, and its cost.
+
+    The two travel together because they are a fraction. effective_ms is the
+    numerator of "how far through the plan", focus_wall_ms is the denominator
+    of "and how long that took", and a caller handed only the first would
+    have to guess the second. The old guess was focus_elapsed_ms(plan, E),
+    which after this change reads one hundred per cent for every session for
+    ever: E advances by exactly the effort credited, so comparing effort
+    against itself can only ever be total.
+    """
+
+    effective_ms: int = 0
+    focus_wall_ms: int = 0
+
+    @staticmethod
+    def from_elapsed(plan: FocusPlan, elapsed_ms: int) -> "Effort":
+        """
+        The pair as it reads when nothing is keeping a clock: elapsed time as
+        the effort, and the focus part of that elapsed time as its cost.
+
+        This is the behaviour the whole project had before the clock, and it
+        is here rather than written out at each caller because it is the
+        fallback in effortread.py and the starting point of most of the
+        tests, and those two agreeing is what makes the tests about anything.
+        """
+        elapsed = max(0, int(elapsed_ms))
+        return Effort(
+            effective_ms=elapsed, focus_wall_ms=focus_elapsed_ms(plan, elapsed)
+        )
 
 
 @dataclass(frozen=True)
@@ -253,8 +295,35 @@ class EffectiveClock:
     updated_boot_ms: int = 0
     boot_id: str = ""
 
+    #: When the clock last actually moved, as opposed to when it was last
+    #: looked at. updated_wall_ms is refreshed on every tick whether anything
+    #: was credited or not, so the two together are the only way to tell
+    #: "the daemon is running and you are not working" from "nothing is
+    #: running at all". Those need different words and one of them is a bug
+    #: report, so they must not share a number.
+    moved_wall_ms: int = 0
+
     def belongs_to(self, session_start_wall_ms: int) -> bool:
         return self.session_start_wall_ms == session_start_wall_ms
+
+    @property
+    def effort(self) -> Effort:
+        """The pair a reader wants, so neither half can be read alone."""
+        return Effort(
+            effective_ms=self.effective_ms, focus_wall_ms=self.focus_wall_ms
+        )
+
+    def quiet_for_ms(self, now_wall_ms: int) -> int:
+        """
+        How long since the clock last moved. Zero if it never has.
+
+        Never has is zero rather than "since 1970", for the same reason
+        span_since guards its stamp: an unset field is not a long silence, it
+        is no information, and a figure of fifty years would be shown.
+        """
+        if self.moved_wall_ms <= 0:
+            return 0
+        return max(0, now_wall_ms - self.moved_wall_ms)
 
     def span_since(self, now_wall_ms: int, now_boot_ms: int, boot_id: str) -> int:
         """
@@ -306,6 +375,14 @@ class EffectiveClock:
             updated_wall_ms=now_wall_ms,
             updated_boot_ms=now_boot_ms,
             boot_id=boot_id or self.boot_id,
+            # Moved when the clock moved, which during a break is every tick
+            # and during a focus phase is only while you are there. Compared
+            # against effective rather than against the credit, so a break
+            # does not read as a stall and a credit spent past the end of the
+            # plan does not read as progress.
+            moved_wall_ms=(
+                now_wall_ms if effective != self.effective_ms else self.moved_wall_ms
+            ),
         )
 
     def stalled(self, plan: FocusPlan) -> bool:
@@ -325,6 +402,11 @@ def started(session_start_wall_ms: int, now_wall_ms: int, now_boot_ms: int, boot
         updated_wall_ms=int(now_wall_ms),
         updated_boot_ms=int(now_boot_ms),
         boot_id=boot_id,
+        # Stamped now, though nothing has moved yet. A session one second old
+        # has not been sat through, and starting the quiet count at zero
+        # would have every session open by announcing that it is waiting for
+        # you.
+        moved_wall_ms=int(now_wall_ms),
     )
 
 
@@ -338,6 +420,7 @@ def encode(clock: EffectiveClock) -> dict:
         "updated_wall_ms": int(clock.updated_wall_ms),
         "updated_boot_ms": int(clock.updated_boot_ms),
         "boot_id": str(clock.boot_id),
+        "moved_wall_ms": int(clock.moved_wall_ms),
     }
 
 
@@ -364,6 +447,48 @@ def decode(raw: Any) -> EffectiveClock | None:
             updated_wall_ms=int(raw["updated_wall_ms"]),
             updated_boot_ms=int(raw["updated_boot_ms"]),
             boot_id=str(raw.get("boot_id", "")),
+            # Optional, unlike the fields above, and defaulted to the tick
+            # stamp rather than refused. A clock written by the build before
+            # this field existed is a running session, and refusing it would
+            # restart that session's plan from zero. Reading it as "it moved
+            # when it was last written" is wrong by at most one quiet spell
+            # and only affects a line of text.
+            moved_wall_ms=int(raw.get("moved_wall_ms", raw["updated_wall_ms"])),
         )
     except (KeyError, TypeError, ValueError):
         return None
+
+
+def describe_clock(
+    clock: EffectiveClock | None,
+    plan: FocusPlan,
+    now_wall_ms: int,
+    stale_ms: int = CLAIM_STALE_MS,
+    quiet_ms: int = QUIET_MS,
+) -> str:
+    """
+    One line on what the clock is doing, in the five cases that differ.
+
+    The distinction this exists for is the middle one. "You are not working"
+    and "nothing is measuring whether you are working" look identical from a
+    stopped countdown, they are the two things to check when a block will not
+    end, and one of them is a bug report. Telling them apart needs both
+    stamps: when the clock was last looked at, and when it last moved.
+    """
+    if clock is None:
+        return "Nothing is keeping the effort clock, so this is wall time"
+    age = now_wall_ms - clock.updated_wall_ms
+    if clock.updated_wall_ms <= 0 or age > stale_ms or age < 0:
+        return (
+            "The effort clock stopped "
+            f"{format_worked(max(0, age))} ago, so nothing is measuring"
+        )
+    snapshot = plan.snapshot_at(clock.effective_ms)
+    if snapshot is None:
+        return "The plan is finished"
+    if not snapshot.kind.is_focus:
+        return "Resting, on the ordinary clock"
+    quiet = clock.quiet_for_ms(now_wall_ms)
+    if quiet > quiet_ms:
+        return f"Waiting on you · nothing counted for {format_worked(quiet)}"
+    return "Counting while you work"

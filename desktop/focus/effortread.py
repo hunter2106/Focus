@@ -21,8 +21,47 @@ thing for a moment, which is visible and harmless.
 
 from __future__ import annotations
 
+from .core.effort import EffectiveClock, Effort
 from .core.plan import Session, elapsed_ms
 from .store import EffectiveStore
+
+
+def clock_now(
+    session: Session | None,
+    clocks: EffectiveStore | None = None,
+) -> EffectiveClock | None:
+    """The clock for this session, or None. No fallback and no guessing: this
+    is for the callers that need to say whether there is one at all."""
+    if session is None:
+        return None
+    store = clocks if clocks is not None else EffectiveStore()
+    return store.for_session(session.start.wall_ms)
+
+
+def effort_now(
+    session: Session | None,
+    now_wall_ms: int,
+    now_boot_ms: int,
+    clocks: EffectiveStore | None = None,
+) -> Effort:
+    """
+    The effort banked for this session and the wall time it took, or the
+    wall clock answer to both if nobody has said.
+
+    The fallback is the old behaviour exactly: elapsed time as the effort,
+    and the focus part of that elapsed time as its cost, which is what the
+    badge compared against before a clock existed. So a checkout with no
+    daemon shows the same figures it always did.
+    """
+    if session is None:
+        return Effort()
+    clock = clock_now(session, clocks)
+    if clock is None:
+        return Effort.from_elapsed(
+            session.settings.build_plan(),
+            elapsed_ms(session.start, now_wall_ms, now_boot_ms),
+        )
+    return clock.effort
 
 
 def effective_now(
@@ -31,11 +70,5 @@ def effective_now(
     now_boot_ms: int,
     clocks: EffectiveStore | None = None,
 ) -> int:
-    """Effort banked for this session, or wall elapsed if nobody has said."""
-    if session is None:
-        return 0
-    store = clocks if clocks is not None else EffectiveStore()
-    clock = store.for_session(session.start.wall_ms)
-    if clock is None:
-        return elapsed_ms(session.start, now_wall_ms, now_boot_ms)
-    return clock.effective_ms
+    """Just the effort, for the callers that derive a phase and nothing else."""
+    return effort_now(session, now_wall_ms, now_boot_ms, clocks).effective_ms

@@ -13,6 +13,7 @@ import tempfile
 import unittest
 
 from focus.core.activity import IDLE_THRESHOLD_MS, Record
+from focus.core.effort import Effort
 from focus.core.plan import MINUTE_MS, FocusSettings, Session, SessionStart
 from focus.idle import IdleUnavailable
 from focus.tracking import (
@@ -39,6 +40,21 @@ class Keyboard:
         if not self.available:
             raise IdleUnavailable("no idle monitor in this test")
         return self.idle_ms
+
+
+def so_far(session: Session | None, elapsed_ms: int) -> Effort:
+    """
+    The effort pair for a session this far along, with you at the desk for
+    all of it.
+
+    Effort.from_elapsed is the same thing a reader with no clock to read
+    falls back to, so these walks are about what the tracker credits rather
+    than about the clock feeding it: the person is present for the whole
+    walk, and whether a given second counts is what the idle readings decide.
+    """
+    if session is None:
+        return Effort()
+    return Effort.from_elapsed(session.settings.build_plan(), elapsed_ms)
 
 
 def a_session(minutes=25, blocks=1, start_wall_ms=1_700_000_000_000) -> Session:
@@ -74,11 +90,7 @@ class TrackerCase(unittest.TestCase):
                 self.keyboard.idle_ms = 0
             else:
                 self.keyboard.idle_ms = (second - still_since) * step
-            # Effort equal to the span, because these walks are about what
-            # the tracker credits rather than about the clock feeding it:
-            # the person is at the desk for the whole walk, and whether a
-            # given second counts is exactly what busy_until decides.
-            effort = now - session.start.wall_ms if session else 0
+            effort = so_far(session, now - session.start.wall_ms if session else 0)
             live = tracker.sample(session, now, now, effort, task="algebra")
         return live
 
@@ -117,12 +129,12 @@ class WalkingAWholeSession(TrackerCase):
         start = session.start.wall_ms
         # Sit out the first focus block, then type all the way through the break.
         self.keyboard.idle_ms = 600_000
-        tracker.sample(session, start, start, start - session.start.wall_ms, task="algebra")
+        tracker.sample(session, start, start, so_far(session, start - session.start.wall_ms), task="algebra")
         before = None
         for second in range(300, 600):
             now = start + second * SECOND
             self.keyboard.idle_ms = 0
-            before = tracker.sample(session, now, now, now - session.start.wall_ms, task="algebra")
+            before = tracker.sample(session, now, now, so_far(session, now - session.start.wall_ms), task="algebra")
         self.assertEqual(before.studied.worked_ms, 0)
         self.assertEqual(before.studied.focus_elapsed_ms, 5 * MINUTE_MS)
         # Still reports you as at the keyboard, just not credited for it.
@@ -135,7 +147,7 @@ class WalkingAWholeSession(TrackerCase):
         for second in range(600, 661):
             now = start + second * SECOND
             self.keyboard.idle_ms = 0
-            live = tracker.sample(session, now, now, now - session.start.wall_ms, task="algebra")
+            live = tracker.sample(session, now, now, so_far(session, now - session.start.wall_ms), task="algebra")
         self.assertEqual(live.studied.worked_ms, 60 * SECOND)
         self.assertEqual(live.studied.focus_elapsed_ms, 5 * MINUTE_MS + 60 * SECOND)
 
@@ -146,7 +158,7 @@ class WalkingAWholeSession(TrackerCase):
         for second in range(301, 360):
             now = session.start.wall_ms + second * SECOND
             self.keyboard.idle_ms = 0
-            live = tracker.sample(session, now, now, now - session.start.wall_ms, task="algebra")
+            live = tracker.sample(session, now, now, so_far(session, now - session.start.wall_ms), task="algebra")
         self.assertIsNone(live.studied)
         self.assertEqual(self.store.load()[0].worked_ms, 299 * SECOND)
 
@@ -162,7 +174,7 @@ class WhenTheReadingIsNotAvailable(TrackerCase):
         session = a_session()
         tracker = self.tracker()
         self.keyboard.available = False
-        live = tracker.sample(session, session.start.wall_ms, session.start.wall_ms, 0)
+        live = tracker.sample(session, session.start.wall_ms, session.start.wall_ms, Effort())
         self.assertFalse(live.tracking)
         self.assertFalse(live.working)
         self.assertEqual(live.studied.worked_ms, 0)
@@ -179,15 +191,15 @@ class WhenTheReadingIsNotAvailable(TrackerCase):
         tracker = self.tracker()
         start = session.start.wall_ms
         self.keyboard.idle_ms = 0
-        tracker.sample(session, start, start, start - session.start.wall_ms, task="algebra")
+        tracker.sample(session, start, start, so_far(session, start - session.start.wall_ms), task="algebra")
         self.keyboard.available = False
         for second in range(1, 60):
             now = start + second * SECOND
-            tracker.sample(session, now, now, now - session.start.wall_ms, task="algebra")
+            tracker.sample(session, now, now, so_far(session, now - session.start.wall_ms), task="algebra")
         self.keyboard.available = True
         self.keyboard.idle_ms = 0
         live = tracker.sample(session, start + 60 * SECOND, start + 60 * SECOND,
-                              60 * SECOND, task="algebra")
+                              so_far(session, 60 * SECOND), task="algebra")
         self.assertEqual(live.studied.worked_ms, 0)
         self.assertEqual(live.studied.watched_ms, 0)
         self.assertEqual(live.studied.unwatched_ms, 60 * SECOND)
@@ -204,15 +216,15 @@ class WhenTheReadingIsNotAvailable(TrackerCase):
         tracker = self.tracker()
         start = session.start.wall_ms
         self.keyboard.idle_ms = 0
-        tracker.sample(session, start, start, start - session.start.wall_ms, task="algebra")
+        tracker.sample(session, start, start, so_far(session, start - session.start.wall_ms), task="algebra")
         self.keyboard.available = False
         for second in (1, 2, 3, 4):
             now = start + second * SECOND
-            tracker.sample(session, now, now, now - session.start.wall_ms, task="algebra")
+            tracker.sample(session, now, now, so_far(session, now - session.start.wall_ms), task="algebra")
         self.keyboard.available = True
         self.keyboard.idle_ms = 0
         now = start + 5 * SECOND
-        live = tracker.sample(session, now, now, now - session.start.wall_ms, task="algebra")
+        live = tracker.sample(session, now, now, so_far(session, now - session.start.wall_ms), task="algebra")
         self.assertEqual(live.studied.worked_ms, 0)
         self.assertEqual(live.studied.watched_ms, 0)
         self.assertEqual(live.studied.unwatched_ms, 5 * SECOND)
@@ -222,7 +234,7 @@ class WhenTheReadingIsNotAvailable(TrackerCase):
         tracker = self.tracker()
         start = session.start.wall_ms
         self.keyboard.available = False
-        tracker.sample(session, start, start, start - session.start.wall_ms, task="algebra")
+        tracker.sample(session, start, start, so_far(session, start - session.start.wall_ms), task="algebra")
         self.keyboard.available = True
         self.keyboard.idle_ms = 0
         tracker.sample(session, start + SECOND, start + SECOND, task="algebra")
@@ -249,7 +261,7 @@ class WritingItDown(TrackerCase):
         tracker = self.tracker()
         start = session.start.wall_ms
         self.keyboard.idle_ms = 0
-        tracker.sample(session, start, start, start - session.start.wall_ms, task="algebra")
+        tracker.sample(session, start, start, so_far(session, start - session.start.wall_ms), task="algebra")
         tracker.sample(session, start + SECOND, start + SECOND, task="algebra")
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
 
@@ -260,7 +272,7 @@ class WritingItDown(TrackerCase):
         for second in range(31):
             now = start + second * SECOND
             self.keyboard.idle_ms = 0
-            tracker.sample(session, now, now, now - session.start.wall_ms, task="algebra")
+            tracker.sample(session, now, now, so_far(session, now - session.start.wall_ms), task="algebra")
         written = json.loads(self.path.read_text())["records"][0]["worked_ms"]
         # Thirty seconds at one write every five: the file is behind, by less
         # than the throttle.
@@ -282,7 +294,7 @@ class WritingItDown(TrackerCase):
         self.assertEqual(self.store.load()[0].worked_ms, SECOND)
         # The plan has run out, so this tick is the one that notices.
         end = session.start.wall_ms + 301 * SECOND
-        tracker.sample(session, end, end, end - session.start.wall_ms)
+        tracker.sample(session, end, end, so_far(session, end - session.start.wall_ms))
         self.assertEqual(self.store.load()[0].worked_ms, 299 * SECOND)
 
     def test_a_new_tracker_picks_up_where_the_last_one_stopped(self):
@@ -349,7 +361,7 @@ class ReadingWithoutWriting(TrackerCase):
         tracker = self.tracker()
         self.walk(tracker, session, 120, session.start.wall_ms, busy_until=60)
         now = session.start.wall_ms + 120 * SECOND
-        live = read_only_live(self.store, session, now, now - session.start.wall_ms)
+        live = read_only_live(self.store, session, now, so_far(session, now - session.start.wall_ms))
         self.assertEqual(live.studied.worked_ms, 60 * SECOND + IDLE_THRESHOLD_MS)
         self.assertEqual(live.studied.focus_elapsed_ms, 120 * SECOND)
 
@@ -360,7 +372,7 @@ class ReadingWithoutWriting(TrackerCase):
         before = self.path.read_bytes()
         now = session.start.wall_ms + 120 * SECOND
         for _ in range(5):
-            read_only_live(self.store, session, now, now - session.start.wall_ms)
+            read_only_live(self.store, session, now, so_far(session, now - session.start.wall_ms))
         self.assertEqual(self.path.read_bytes(), before)
 
     def test_it_never_claims_to_be_tracking_when_nothing_is(self):
@@ -371,7 +383,7 @@ class ReadingWithoutWriting(TrackerCase):
         """
         session = a_session()
         now = session.start.wall_ms + 60 * SECOND
-        live = read_only_live(self.store, session, now, now - session.start.wall_ms)
+        live = read_only_live(self.store, session, now, so_far(session, now - session.start.wall_ms))
         self.assertFalse(live.tracking)
         self.assertEqual(live.studied.worked_ms, 0)
         self.assertEqual(live.studied.unwatched_ms, 60 * SECOND)
@@ -379,7 +391,7 @@ class ReadingWithoutWriting(TrackerCase):
     def test_with_no_session_it_still_knows_about_today(self):
         today = day_start_wall_ms(1_700_000_000_000)
         self.store.save([Record(start_wall_ms=today + 60_000, worked_ms=5 * MINUTE_MS)])
-        live = read_only_live(self.store, None, today + 120_000, today + 120_000)
+        live = read_only_live(self.store, None, today + 120_000)
         self.assertIsNone(live.studied)
         self.assertEqual(live.worked_today_ms, 5 * MINUTE_MS)
 

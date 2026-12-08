@@ -22,8 +22,9 @@ from dataclasses import dataclass
 from typing import Callable, Protocol
 
 from . import cgroups
+from .claims import ClaimBox
 from .core.holding import DEFAULT_HOLDER
-from .core.effort import CLAIM_BANK_MS, EffectiveClock, started
+from .core.effort import CLAIM_BANK_MS, EffectiveClock, combine, started
 from .core.supervisor import POLL_MS, Tick, tick
 from .store import EffectiveStore, SessionStore, TokenStore
 
@@ -123,6 +124,7 @@ class Loop:
         poll_ms: int = POLL_MS,
         clocks: EffectiveStore | None = None,
         boot_id_of: Callable[[], str] = boot_id,
+        claims: ClaimBox | None = None,
     ):
         self.store = store
         self.enforcer = enforcer
@@ -133,6 +135,9 @@ class Loop:
         self.poll_ms = poll_ms
         self.clocks = clocks if clocks is not None else EffectiveStore()
         self.boot_id_of = boot_id_of
+        # None means no reporter can reach this daemon, which is a different
+        # thing from a reporter that has nothing to say. See keep_the_clock.
+        self.claims = claims
         self.stopping = False
         self._last_reason: str | None = None
         self._clock_problem: str | None = None
@@ -145,15 +150,21 @@ class Loop:
         Move the effort clock on by the span since it last moved, and write
         it down. Returns it, or None when no session is running.
 
-        Nothing reads this yet, and that is deliberate for now. The file, the
-        identity check and the reboot path are the parts that can only really
-        be proven by running, so they go into production first, alone, where
-        a mistake in them costs a wrong number in a file nobody consults.
+        What the clock believes depends on whether anything can speak to it
+        at all, and the two cases are deliberately not the same:
 
-        Until a reporter exists, every span is credited in full, so the clock
-        tracks wall elapsed exactly and not one phase boundary moves. The
-        line that assumes you were present is the line that goes when the
-        claims arrive.
+        With a claim box, the clock advances by what the reporters claim,
+        clamped to the span this daemon timed itself. Nobody claiming means
+        nobody is at the desk, so a focus phase stands still. That is the
+        whole feature.
+
+        With no claim box, the clock advances by the whole span, which is
+        exactly the wall clock behaviour that came before. This is the
+        --no-api daemon and the daemon whose port was taken: there is no
+        channel a claim could arrive on, so treating silence as absence would
+        hold your apps until a password, with no action available that could
+        ever release them. Enforcement with no network is a supported way to
+        run this, and it has to mean something.
         """
         if state is None:
             # Not cleared here. The clock is keyed by its session, so a
@@ -174,14 +185,26 @@ class Loop:
             return clock
 
         span = clock.span_since(now_wall, now_boot, this_boot)
+        if self.claims is None:
+            # Attendance, because nothing can report effort here. The bank is
+            # widened to the span so a daemon that was stopped for an hour
+            # credits the hour rather than thirty seconds of it: the clamp
+            # that bank exists to apply is about unwitnessed claims, and in
+            # this mode there are no claims.
+            claimed = clock.credited_total_ms + span
+            bank = max(span, CLAIM_BANK_MS)
+        else:
+            claimed = combine(
+                self.claims.all(), start, now_wall
+            )
+            bank = CLAIM_BANK_MS
         moved = clock.advanced(
             state.session.settings.build_plan(),
             now_wall,
             now_boot,
             this_boot,
-            # Present for the whole span, for now. See the docstring.
-            total_claimed_ms=clock.credited_total_ms + span,
-            bank_ms=max(span, CLAIM_BANK_MS),
+            total_claimed_ms=claimed,
+            bank_ms=bank,
         )
         self._write_clock(moved)
         return moved
@@ -253,6 +276,8 @@ class Loop:
                 self.clocks.clear()
             except OSError:
                 pass
+            if self.claims is not None:
+                self.claims.clear()
             self._last_reason = None
 
         return decision
@@ -320,6 +345,10 @@ def main(argv: list[str] | None = None) -> int:
         store=session_store,
         enforcer=CgroupEnforcer(args.holder),
         poll_ms=args.poll_ms,
+        # A box only when there is an API to fill it. --no-api is enforcement
+        # with nothing able to speak to it, and in that mode the clock runs
+        # on attendance: see Loop.keep_the_clock.
+        claims=None if args.no_api else ClaimBox(),
     )
     for received in (signal.SIGTERM, signal.SIGINT):
         signal.signal(received, loop.request_stop)
@@ -349,6 +378,9 @@ def main(argv: list[str] | None = None) -> int:
                 # the clock this daemon is keeping rather than opening a
                 # second one at the default path.
                 clocks=loop.clocks,
+                # And the same box the loop reads, which is the whole of how
+                # a claim gets from a socket to the clock.
+                claims=loop.claims,
             )
             port = server.start()
             advertiser = Advertiser(port=port, log=loop.log)
@@ -356,6 +388,14 @@ def main(argv: list[str] | None = None) -> int:
         except OSError as error:
             loop.log(f"api: not serving ({error}). Enforcement carries on regardless.")
             server = None
+            # And the clock goes back to attendance, because the channel a
+            # claim would have arrived on does not exist. Without this, a
+            # port already in use would mean a focus phase that nothing
+            # could ever end: no reporter could be heard, so nothing would
+            # be credited, so your apps would stay held until a password.
+            loop.claims = None
+            loop.log("effort: no reporter can reach this daemon, so the clock "
+                     "will run on time rather than on work")
 
     try:
         return loop.run()
