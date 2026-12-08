@@ -451,6 +451,59 @@ class TheClockRunsOnWorkRatherThanTime(Harness):
             banked = self.clock().effective_ms
         self.assertEqual(MINUTE_MS, banked)
 
+    def test_an_honest_reporter_that_dies_stalls_the_clock_at_once(self):
+        # Its last claim has nothing outstanding on it, so there is nothing
+        # left to spend. Closing the floating timer looks like this.
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        self.work(loop, 10 * SECOND, 6)
+        banked = self.clock().effective_ms
+
+        for _ in range(6):
+            self.elapsed += 10 * SECOND
+            loop.run_once()
+        self.assertEqual(banked, self.clock().effective_ms)
+
+    def test_but_an_inflated_one_goes_on_paying_out_until_it_goes_stale(self):
+        """
+        The bound worth stating, because it is not the one the bank
+        suggests. The bank caps what one tick may spend, not what one claim
+        may spend in total: a claim with an hour outstanding credits a tick's
+        worth every tick, at wall rate, for as long as it stays fresh. Two
+        minutes, and then it is ignored and the clock stalls.
+
+        Which is the floor holding rather than failing. Wall rate is exactly
+        the behaviour that came before any of this, so the worst a forged
+        total buys is two minutes of the old app. It is still worth a test,
+        because "a dead reporter stops moving the clock" is true only after
+        that window and reads as though it were immediate.
+        """
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        self.elapsed += SECOND
+        self.claim(HOUR_MS, age_ms=0)
+        loop.run_once()
+        self.assertEqual(SECOND, self.clock().effective_ms)
+
+        # The reporter is gone. Its claim is still in the box and still
+        # fresh, and the clock keeps wall time while that is true. Past the
+        # window it is ignored, and the stall arrives.
+        while self.elapsed <= 2 * CLAIM_STALE_MS:
+            self.elapsed += SECOND
+            loop.run_once()
+        paid_out = self.clock().effective_ms
+        # Everything from the moment it was claimed to the moment it went
+        # stale, and nothing after. Within a tick either way, since
+        # freshness is checked once per tick.
+        self.assertAlmostEqual(CLAIM_STALE_MS + SECOND, paid_out, delta=SECOND)
+
+        for _ in range(120):
+            self.elapsed += SECOND
+            loop.run_once()
+        self.assertEqual(paid_out, self.clock().effective_ms)
+
     def test_a_session_nobody_works_does_not_finish_by_itself_any_more(self):
         """
         Gone by request, and the one consequence worth stating out loud.
