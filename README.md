@@ -2023,6 +2023,15 @@ assumption about cgroup v2 would otherwise stay invisible until a real session.
 It needs no root and skips where there is no systemd user session, which is the
 case on a CI runner.
 
+The window tests skip there too, for the same reason and with the same honesty
+about what it costs. The runner has no PyGObject and no display, so anything
+that opens a Gtk window cannot run. They used to error there instead, twenty
+two of them, which is a build reporting failures for tests it never had the
+means to attempt. Installing the toolkit and a virtual display in CI would run
+them, and would also bring the toolkit abort that still takes about one suite
+run in twelve into the build that gates a release. Running the display tests
+in a process of their own is the answer to both, and it is not done.
+
 Every guard in the freezing and holding code has been checked by putting its
 bug back and watching the suite go red. That found three guards with no test
 behind them and one that was decorative: `re.match` already anchors, so a `^`

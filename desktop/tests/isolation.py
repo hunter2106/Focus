@@ -27,6 +27,34 @@ import tempfile
 from unittest import mock
 
 
+def have_display() -> bool:
+    """Whether a window can be opened at all."""
+    return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+
+def have_gtk() -> bool:
+    """
+    Whether the toolkit is installed, which on a CI runner it is not.
+
+    Here beside have_display because the two are asked together and were
+    written out separately in three files already. A test that cannot run is
+    not a failing test: unittest counts a skip and prints it, so a suite that
+    skipped something is visibly different from one that passed everything,
+    which is the property that makes skipping honest.
+
+    What this does not fix: the window tests therefore do not run in CI at
+    all. Installing PyGObject and a virtual display there would run them, and
+    would also bring the toolkit abort that still takes about one suite run in
+    twelve into a build that is supposed to gate a release. Running them in a
+    process of their own is the answer to both, and it is not done.
+    """
+    try:
+        import gi  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
 def isolate_home(test_case) -> pathlib.Path:
     """
     Point HOME and the XDG directories at an empty temporary one.

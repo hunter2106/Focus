@@ -24,21 +24,29 @@ from focus.core.tasks import Day, Task
 from focus.daemon import now_wall_ms
 from focus.tracking import ActivityStore, day_start_wall_ms
 
-from tests.isolation import isolate_home
+from tests.isolation import have_display, have_gtk, isolate_home
 
 MINUTE = 60_000
 HOUR = 60 * MINUTE
 DAY_MS = 86_400_000
 
 
+@unittest.skipUnless(have_gtk() and have_display(), "needs Gtk and a display")
 class DetailsWindowTests(unittest.TestCase):
-    """Shared setup: an isolated home and a store we control."""
+    """
+    Shared setup: an isolated home and a store we control.
+
+    Skipped where the toolkit or a display is missing, which is a CI runner.
+    These used to error there instead, twenty two of them, on the first build
+    after the history window was written: the module imports Gtk, the runner
+    has no PyGObject, and a test that cannot run was being counted as a test
+    that failed.
+    """
 
     def setUp(self):
         self.home = isolate_home(self)
-        # Imported here rather than at module scope, so that a machine with
-        # no display fails these tests alone instead of failing to collect
-        # the whole suite.
+        # Imported here rather than at module scope, so a machine without the
+        # toolkit skips these tests rather than failing to collect the suite.
         from focus import details
 
         self.details = details
@@ -203,6 +211,7 @@ class TheFiguresItShows(DetailsWindowTests):
         self.assertIn("up", month)
 
 
+@unittest.skipUnless(have_gtk() and have_display(), "needs Gtk and a display")
 class OpeningItFromTheTimer(unittest.TestCase):
     """
     The button on the floating timer.
