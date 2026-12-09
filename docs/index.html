@@ -3,421 +3,364 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Focus · a pomodoro timer that blocks apps on a phone and a PC</title>
-<meta name="description" content="A pomodoro timer that freezes the apps you choose while a focus phase runs, on Android and on Linux, where the break is earned by measured work rather than by time passing.">
-<meta name="color-scheme" content="dark light">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230f1115'/><circle cx='16' cy='16' r='9' fill='none' stroke='%23f59f3d' stroke-width='3' stroke-dasharray='42 14' stroke-linecap='round'/></svg>">
+<title>Focus · one session, enforced on your phone and your PC</title>
+<meta name="description" content="A pomodoro timer that freezes the apps you choose, on Android and Linux at once. The break is earned by measured work, not by time passing.">
+<meta name="color-scheme" content="dark">
+<meta property="og:title" content="Focus · one session, enforced on your phone and your PC">
+<meta property="og:description" content="The blocked apps are frozen by the kernel. The break is earned by work, not by waiting.">
+<meta property="og:image" content="https://hunter2106.github.io/Focus/img/phone-timer.png">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230a0b0f'/><circle cx='16' cy='16' r='9' fill='none' stroke='%23ffa033' stroke-width='3.5' stroke-dasharray='42 14' stroke-linecap='round'/></svg>">
 <style>
   :root {
-    --bg: #0c0e12;
-    --panel: #14171d;
-    --panel-2: #191d24;
-    --line: #262c36;
-    --ink: #e6e9ef;
-    --ink-dim: #9aa4b2;
-    --ink-faint: #6b7686;
-    --focus: #f59f3d;
-    --break: #58b368;
-    --link: #78b7ff;
-    --mono: ui-monospace, "JetBrains Mono", "IBM Plex Mono", "SFMono-Regular",
-            Menlo, Consolas, "DejaVu Sans Mono", monospace;
+    --bg: #07080b;
+    --bg-2: #0d0f14;
+    --panel: #12151c;
+    --panel-2: #171b23;
+    --line: #232834;
+    --line-2: #2e3542;
+    --ink: #eef1f6;
+    --dim: #a3adbd;
+    --faint: #6c7686;
+    --amber: #ffa033;
+    --amber-2: #ff7a18;
+    --green: #4ade80;
+    --violet: #a78bfa;
+    --mono: ui-monospace, "JetBrains Mono", "IBM Plex Mono", SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace;
   }
   * { box-sizing: border-box; }
   html { scroll-behavior: smooth; }
   body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--ink);
-    font-family: var(--mono);
-    font-size: 15px;
-    line-height: 1.65;
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: var(--mono); font-size: 15px; line-height: 1.6;
     -webkit-font-smoothing: antialiased;
+    background-image:
+      radial-gradient(900px 420px at 12% -8%, rgba(255,122,24,.16), transparent 62%),
+      radial-gradient(760px 380px at 92% 2%, rgba(167,139,250,.12), transparent 60%),
+      linear-gradient(transparent 0 97%, rgba(255,255,255,.02) 97%),
+      linear-gradient(90deg, transparent 0 97%, rgba(255,255,255,.02) 97%);
+    background-size: auto, auto, 34px 34px, 34px 34px;
   }
-  a { color: var(--link); text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  .wrap { max-width: 880px; margin: 0 auto; padding: 0 20px; }
+  a { color: inherit; text-decoration: none; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
 
-  /* top bar */
-  header {
-    border-bottom: 1px solid var(--line);
-    background: rgba(12, 14, 18, 0.85);
-    backdrop-filter: blur(8px);
-    position: sticky; top: 0; z-index: 10;
-  }
-  .bar { display: flex; align-items: center; gap: 14px; height: 56px; }
-  .mark { display: flex; align-items: center; gap: 9px; font-weight: 700; letter-spacing: 0.02em; }
-  .mark svg { display: block; }
-  .bar nav { margin-left: auto; display: flex; gap: 18px; font-size: 13px; }
-  .bar nav a { color: var(--ink-dim); }
+  header { position: sticky; top: 0; z-index: 20; background: rgba(7,8,11,.78); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  .bar { display: flex; align-items: center; gap: 12px; height: 60px; }
+  .logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; letter-spacing: .01em; }
+  .bar nav { margin-left: auto; display: flex; gap: 22px; font-size: 13px; color: var(--dim); }
+  .bar nav a:hover { color: var(--ink); }
+  .ghost { border: 1px solid var(--line-2); border-radius: 8px; padding: 6px 12px; font-size: 13px; color: var(--dim); }
+  .ghost:hover { color: var(--ink); border-color: var(--amber); }
+  @media (max-width: 760px) { .bar nav a:not(.ghost) { display: none; } }
 
   /* hero */
-  .hero { padding: 64px 0 40px; }
-  .eyebrow {
-    color: var(--focus); font-size: 12px; letter-spacing: 0.14em;
-    text-transform: uppercase; margin-bottom: 18px;
-  }
-  h1 { font-size: 30px; line-height: 1.3; margin: 0 0 18px; font-weight: 700; }
-  h1 .thin { color: var(--ink-dim); font-weight: 400; }
-  .lede { color: var(--ink-dim); max-width: 64ch; margin: 0 0 32px; }
-  .lede strong { color: var(--ink); font-weight: 600; }
+  .hero { display: grid; grid-template-columns: 1.05fr .95fr; gap: 48px; align-items: center; padding: 64px 0 56px; }
+  @media (max-width: 900px) { .hero { grid-template-columns: 1fr; gap: 40px; padding: 44px 0 36px; } }
+  .tag { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--amber);
+         border: 1px solid rgba(255,160,51,.3); background: rgba(255,160,51,.07);
+         padding: 5px 11px; border-radius: 999px; margin-bottom: 20px; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 10px var(--amber); }
+  h1 { font-size: clamp(30px, 4.4vw, 46px); line-height: 1.12; margin: 0 0 18px; letter-spacing: -.02em; font-weight: 800; }
+  h1 em { font-style: normal; background: linear-gradient(92deg, var(--amber), var(--amber-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .sub { color: var(--dim); font-size: 16px; margin: 0 0 30px; max-width: 48ch; }
 
-  /* downloads */
-  .downloads { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 0 0 14px; }
-  @media (max-width: 680px) { .downloads { grid-template-columns: 1fr; } }
-  .dl {
-    display: block; padding: 18px 20px; border: 1px solid var(--line);
-    border-radius: 10px; background: var(--panel); color: var(--ink);
-    transition: border-color .15s, background .15s, transform .15s;
-  }
-  .dl:hover { border-color: var(--focus); background: var(--panel-2); text-decoration: none; transform: translateY(-1px); }
-  .dl .row { display: flex; align-items: center; gap: 10px; }
-  .dl .name { font-weight: 700; }
-  .dl .meta { color: var(--ink-faint); font-size: 12px; margin-top: 6px; }
-  .dl .what { color: var(--ink-dim); font-size: 13px; margin-top: 8px; }
+  .btns { display: flex; flex-wrap: wrap; gap: 12px; }
+  .btn { display: inline-flex; align-items: center; gap: 11px; padding: 14px 20px; border-radius: 11px;
+         font-weight: 700; font-size: 14px; border: 1px solid transparent; transition: transform .14s, box-shadow .14s, background .14s; }
+  .btn small { display: block; font-weight: 400; font-size: 11px; opacity: .72; margin-top: 2px; }
+  .btn.primary { background: linear-gradient(180deg, var(--amber), var(--amber-2)); color: #140c02; box-shadow: 0 8px 26px rgba(255,122,24,.28); }
+  .btn.primary:hover { transform: translateY(-2px); box-shadow: 0 12px 34px rgba(255,122,24,.38); }
+  .btn.second { background: var(--panel-2); border-color: var(--line-2); color: var(--ink); }
+  .btn.second:hover { transform: translateY(-2px); border-color: var(--green); }
+  .meta { color: var(--faint); font-size: 12px; margin-top: 16px; display: flex; flex-wrap: wrap; gap: 6px 16px; }
 
-  details.sums { margin: 0 0 44px; }
-  details.sums summary { color: var(--ink-faint); font-size: 12px; cursor: pointer; }
-  details.sums pre { margin-top: 10px; }
+  /* devices */
+  .shots { position: relative; display: flex; align-items: flex-end; justify-content: center; gap: 18px; }
+  .phone { width: 258px; border-radius: 32px; padding: 9px; background: linear-gradient(170deg, #343b4c, #11141c);
+           box-shadow: 0 30px 80px rgba(0,0,0,.65), 0 0 0 1px var(--line-2), 0 0 70px rgba(255,122,24,.14); flex: none; }
+  .phone img { display: block; width: 100%; border-radius: 22px; }
+  .desk { width: 232px; flex: none; margin-bottom: 34px; }
+  .desk img { display: block; width: 100%; border-radius: 10px; box-shadow: 0 18px 50px rgba(0,0,0,.55), 0 0 0 1px var(--line); }
+  .cap { text-align: center; color: var(--faint); font-size: 11px; margin-top: 10px; }
+  @media (max-width: 520px) { .desk { display: none; } }
 
   /* sections */
-  section { padding: 36px 0; border-top: 1px solid var(--line); }
-  h2 { font-size: 18px; margin: 0 0 6px; }
-  h2 .num { color: var(--focus); margin-right: 10px; }
-  .sub { color: var(--ink-faint); font-size: 13px; margin: 0 0 24px; }
-  h3 { font-size: 14px; margin: 28px 0 10px; color: var(--ink); }
-  h3:first-of-type { margin-top: 0; }
+  section { padding: 56px 0; border-top: 1px solid var(--line); }
+  .kicker { color: var(--amber); font-size: 12px; letter-spacing: .14em; text-transform: uppercase; margin-bottom: 10px; }
+  h2 { font-size: 24px; margin: 0 0 10px; letter-spacing: -.01em; }
+  .lead { color: var(--dim); margin: 0 0 30px; max-width: 62ch; }
 
+  /* flow */
+  .flow { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; align-items: stretch; gap: 10px; }
+  @media (max-width: 860px) { .flow { grid-template-columns: 1fr; } .flow .arrow { transform: rotate(90deg); height: 26px; } }
+  .step { border: 1px solid var(--line); border-radius: 14px; padding: 20px; background: linear-gradient(180deg, var(--panel), var(--bg-2)); }
+  .step .ic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; margin-bottom: 12px;
+              background: rgba(255,160,51,.1); border: 1px solid rgba(255,160,51,.25); }
+  .step h3 { margin: 0 0 6px; font-size: 14px; }
+  .step p { margin: 0; color: var(--dim); font-size: 13px; }
+  .arrow { display: grid; place-items: center; color: var(--line-2); }
+
+  /* cards */
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 860px) { .grid2 { grid-template-columns: 1fr; } }
+  .card { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 22px; }
+  .card > h3 { margin: 0 0 4px; font-size: 15px; display: flex; align-items: center; gap: 9px; }
+  .card .hint { color: var(--faint); font-size: 12px; margin: 0 0 16px; }
   ol.steps { counter-reset: s; list-style: none; margin: 0; padding: 0; }
-  ol.steps > li { counter-increment: s; position: relative; padding-left: 34px; margin-bottom: 18px; }
-  ol.steps > li::before {
-    content: counter(s); position: absolute; left: 0; top: 1px;
-    width: 22px; height: 22px; border-radius: 5px; background: var(--panel-2);
-    border: 1px solid var(--line); color: var(--focus);
-    font-size: 11px; display: grid; place-items: center;
-  }
-  ol.steps p { margin: 0 0 8px; }
-  .note { color: var(--ink-faint); font-size: 13px; }
+  ol.steps li { counter-increment: s; position: relative; padding-left: 28px; margin-bottom: 14px; font-size: 13px; color: var(--dim); }
+  ol.steps li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 19px; height: 19px;
+      border-radius: 6px; background: var(--panel-2); border: 1px solid var(--line-2); color: var(--amber);
+      font-size: 10px; display: grid; place-items: center; }
+  ol.steps li b { color: var(--ink); font-weight: 600; }
 
-  /* code */
-  .code { position: relative; margin: 10px 0 0; }
-  pre {
-    margin: 0; padding: 13px 44px 13px 14px; overflow-x: auto;
-    background: #0a0c10; border: 1px solid var(--line); border-radius: 8px;
-    font-size: 13px; line-height: 1.6; color: #d6dbe4;
-  }
-  pre .c { color: var(--ink-faint); }
-  pre .p { color: var(--break); user-select: none; }
-  .copy {
-    position: absolute; top: 8px; right: 8px; border: 1px solid var(--line);
-    background: var(--panel-2); color: var(--ink-faint); border-radius: 6px;
-    font-family: var(--mono); font-size: 11px; padding: 3px 7px; cursor: pointer;
-  }
-  .copy:hover { color: var(--ink); border-color: var(--focus); }
+  .code { position: relative; margin: 8px 0 0; }
+  pre { margin: 0; padding: 12px 46px 12px 13px; overflow-x: auto; background: #05060a;
+        border: 1px solid var(--line); border-radius: 9px; font-size: 12.5px; line-height: 1.6; color: #cfd6e2; }
+  pre .c { color: var(--faint); }
+  .copy { position: absolute; top: 7px; right: 7px; border: 1px solid var(--line-2); background: var(--panel-2);
+          color: var(--faint); border-radius: 6px; font-family: var(--mono); font-size: 10.5px; padding: 3px 7px; cursor: pointer; }
+  .copy:hover { color: var(--amber); border-color: var(--amber); }
 
-  /* cards + table */
-  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
-  @media (max-width: 680px) { .cards { grid-template-columns: 1fr; } }
-  .card { border: 1px solid var(--line); border-radius: 10px; padding: 16px; background: var(--panel); }
-  .card h4 { margin: 0 0 8px; font-size: 13px; color: var(--focus); }
-  .card p { margin: 0; color: var(--ink-dim); font-size: 13px; }
+  .facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 8px; }
+  @media (max-width: 760px) { .facts { grid-template-columns: 1fr 1fr; } }
+  .fact { border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: var(--panel); }
+  .fact b { display: block; font-size: 19px; color: var(--amber); }
+  .fact span { color: var(--faint); font-size: 11.5px; }
 
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  td, th { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { color: var(--ink-faint); font-weight: 400; width: 34%; }
+  ul.limits { margin: 0; padding: 0; list-style: none; }
+  ul.limits li { position: relative; padding-left: 26px; margin-bottom: 12px; color: var(--dim); font-size: 13.5px; }
+  ul.limits li::before { content: "!"; position: absolute; left: 0; top: 0; width: 18px; height: 18px; border-radius: 5px;
+      background: rgba(255,160,51,.1); border: 1px solid rgba(255,160,51,.3); color: var(--amber);
+      font-size: 11px; display: grid; place-items: center; }
+  ul.limits b { color: var(--ink); font-weight: 600; }
 
-  ul.plain { margin: 0; padding-left: 20px; color: var(--ink-dim); }
-  ul.plain li { margin-bottom: 9px; }
-  ul.plain strong { color: var(--ink); }
-
-  footer { border-top: 1px solid var(--line); padding: 28px 0 56px; color: var(--ink-faint); font-size: 12px; }
-  footer .line { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+  footer { border-top: 1px solid var(--line); padding: 26px 0 54px; color: var(--faint); font-size: 12px; }
+  footer a { color: var(--dim); } footer a:hover { color: var(--amber); }
+  .fbar { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; }
 </style>
 </head>
 <body>
 
 <header>
   <div class="wrap bar">
-    <span class="mark">
-      <svg width="20" height="20" viewBox="0 0 32 32" aria-hidden="true">
-        <circle cx="16" cy="16" r="10" fill="none" stroke="#f59f3d" stroke-width="3.5"
-                stroke-dasharray="47 16" stroke-linecap="round"/>
+    <a class="logo" href="#top">
+      <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true">
+        <circle cx="16" cy="16" r="10" fill="none" stroke="#ffa033" stroke-width="3.6" stroke-dasharray="47 16" stroke-linecap="round"/>
       </svg>
-      focus
-    </span>
+      Focus
+    </a>
     <nav>
-      <a href="#get">Download</a>
+      <a href="#how">How it works</a>
       <a href="#install">Install</a>
       <a href="#pair">Pair</a>
       <a href="#limits">Limits</a>
-      <a href="https://github.com/hunter2106/Focus">Source</a>
+      <a class="ghost" href="https://github.com/hunter2106/Focus">GitHub</a>
     </nav>
   </div>
 </header>
 
-<main class="wrap">
+<main class="wrap" id="top">
 
   <div class="hero">
-    <div class="eyebrow">v0.1.0 · Android + Linux</div>
-    <h1>A pomodoro timer that <span class="thin">actually</span> blocks the apps you chose.</h1>
-    <p class="lede">
-      One session, enforced on a phone and a PC at the same time. On Linux the blocked
-      apps are frozen by the kernel, not asked politely to close. On Android they are
-      covered by a block screen the moment they come to the front.
-      <strong>A focus block advances by the work you did rather than by the time that
-      passed</strong>, so the break is something the work buys.
-    </p>
-
-    <div class="downloads" id="get">
-      <a class="dl" href="https://github.com/hunter2106/Focus/releases/download/v0.1.0/focus-linux-0.1.0.tar.gz">
-        <span class="row">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f59f3d" stroke-width="1.8" aria-hidden="true">
-            <rect x="2.5" y="3.5" width="19" height="14" rx="2"/><path d="M8 20.5h8"/><path d="M6 8.5l2.5 2.5L6 13.5"/><path d="M11.5 13.5h5"/>
+    <div>
+      <span class="tag"><span class="dot"></span> v0.1.0 · Android + Linux</span>
+      <h1>Your break is something<br>the work <em>buys</em>.</h1>
+      <p class="sub">
+        One pomodoro session, enforced on your phone and your PC at once. Blocked apps are
+        frozen by the kernel, not asked to close. The timer only moves while you are
+        actually working.
+      </p>
+      <div class="btns">
+        <a class="btn primary" href="https://github.com/hunter2106/Focus/releases/download/v0.1.0/focus-android-0.1.0.apk">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <rect x="5" y="2" width="14" height="20" rx="3"/><path d="M10 18.5h4"/>
           </svg>
-          <span class="name">Linux (PC half)</span>
-        </span>
-        <div class="what">Root daemon, floating timer, focusctl, browser extension.</div>
-        <div class="meta">focus-linux-0.1.0.tar.gz · 395 KiB · no dependencies</div>
-      </a>
-      <a class="dl" href="https://github.com/hunter2106/Focus/releases/download/v0.1.0/focus-android-0.1.0.apk">
-        <span class="row">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#58b368" stroke-width="1.8" aria-hidden="true">
-            <rect x="5" y="2.5" width="14" height="19" rx="2.5"/><path d="M10 18.5h4"/>
+          <span>Download APK<small>35.2 MiB · Android 12+</small></span>
+        </a>
+        <a class="btn second" href="https://github.com/hunter2106/Focus/releases/download/v0.1.0/focus-linux-0.1.0.tar.gz">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="2" aria-hidden="true">
+            <rect x="2" y="3.5" width="20" height="14.5" rx="2.5"/><path d="M8 21.5h8"/><path d="M6.5 8.5L9 11l-2.5 2.5"/>
           </svg>
-          <span class="name">Android (phone half)</span>
-        </span>
-        <div class="what">Timer, blocker, the day's bars, pairing with the PC.</div>
-        <div class="meta">focus-android-0.1.0.apk · 35.2 MiB · API 31 and up</div>
-      </a>
+          <span>Download for Linux<small>395 KiB · Ubuntu 22.04+</small></span>
+        </a>
+      </div>
+      <div class="meta">
+        <span>MIT licensed</span><span>No dependencies</span><span>No account</span><span>No telemetry</span>
+        <a href="https://github.com/hunter2106/Focus/releases/download/v0.1.0/SHA256SUMS.txt" style="color:var(--dim)">SHA256</a>
+      </div>
     </div>
 
-    <details class="sums">
-      <summary>Checksums, and what the APK is signed with</summary>
-      <div class="code">
-        <button class="copy" type="button">copy</button>
-<pre>5a1775e20c8397d6a0359f2533ce41255db5a3c5a4eb2dbc0fd9d26633ff234a  focus-linux-0.1.0.tar.gz
-bd44ea81b41aff45cb908f19eac4b067109b37fb31cb3fd0ea95b03bac0228fe  focus-android-0.1.0.apk</pre>
+    <div>
+      <div class="shots">
+        <div class="desk">
+          <img src="img/laptop-timer.png" alt="The floating timer on Linux, showing today's hours and each task's share of the day" loading="lazy">
+          <div class="cap">The floating timer, always on top</div>
+        </div>
+        <div class="phone">
+          <img src="img/phone-timer.png" alt="The Focus timer screen on Android, with the ring, the day's bars and the task picker" loading="lazy">
+        </div>
       </div>
-      <p class="note" style="margin-top:10px">
-        Verify with <code>sha256sum -c</code>. The APK is signed with a debug key, because
-        this is sideloaded onto one phone rather than published to a store. Android will
-        say it comes from an unknown developer, which is true.
-      </p>
-    </details>
+    </div>
   </div>
 
-  <section id="what">
-    <h2><span class="num">00</span>What it does</h2>
-    <p class="sub">Three mechanisms, one session.</p>
-    <div class="cards">
-      <div class="card">
-        <h4>Frozen, not closed</h4>
-        <p>On Linux a blocked app is moved into a root owned cgroup and frozen there.
-           It cannot be thawed by the user who started it, so the way out is the
-           password rather than a kill.</p>
+  <section id="how">
+    <div class="kicker">How it works</div>
+    <h2>Pick a task, start, and the apps go away.</h2>
+    <p class="lead">Three mechanisms, one session. Both devices derive everything from the same three numbers, so losing the connection unblocks nothing.</p>
+    <div class="flow">
+      <div class="step">
+        <div class="ic">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ffa033" stroke-width="2"><path d="M4 7h16M4 12h10M4 17h7"/></svg>
+        </div>
+        <h3>Say what today is for</h3>
+        <p>A list of tasks and one total. Give a task two hours by hand, or let the split work it out.</p>
       </div>
-      <div class="card">
-        <h4>The break is earned</h4>
-        <p>A focus phase advances only while something can see you working, measured
-           from keyboard, mouse and touch. Walk away and the block stays. Either
-           device's activity counts.</p>
+      <div class="arrow">
+        <svg width="26" height="18" viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 9h22M17 3l6 6-6 6"/></svg>
       </div>
-      <div class="card">
-        <h4>You cannot lock yourself out</h4>
-        <p>The launcher, settings, the dialer and the app itself can never be blocked,
-           whatever the config says. That is structural, not a setting.</p>
+      <div class="step">
+        <div class="ic">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ffa033" stroke-width="2"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+        </div>
+        <h3>The block is real</h3>
+        <p>On Linux the app is frozen in a root owned cgroup. You cannot thaw it. On Android it is covered the moment it opens.</p>
+      </div>
+      <div class="arrow">
+        <svg width="26" height="18" viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 9h22M17 3l6 6-6 6"/></svg>
+      </div>
+      <div class="step">
+        <div class="ic">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4ade80" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
+        </div>
+        <h3>The clock only runs while you do</h3>
+        <p>Keyboard, mouse and touch, from either device. Walk away and the block stays. Work and it ends sooner.</p>
       </div>
     </div>
-  </section>
 
-  <section id="needs">
-    <h2><span class="num">01</span>What it needs</h2>
-    <p class="sub">Built for one phone and one laptop, and honest about which.</p>
-    <table>
-      <tr><th>Linux</th><td>Ubuntu 22.04 or newer on GNOME, Wayland or X11. systemd, cgroup v2, Python 3.10 or newer, no packages to install. The activity tracker reads GNOME's own idle counter, so on another desktop it reports that there is no reading rather than inventing one.</td></tr>
-      <tr><th>Android</th><td>Android 12 (API 31) or newer. Needs the accessibility service, which is what makes blocking possible at all, and the device admin receiver if you want uninstall protection.</td></tr>
-      <tr><th>Browser</th><td>Chrome or any Chromium, loaded unpacked. Manifest V3, no build step.</td></tr>
-      <tr><th>Both halves together</th><td>The phone and the PC speak one protocol version and refuse a mismatch, so install the APK and the Linux half in the same sitting.</td></tr>
-    </table>
+    <div class="facts" style="margin-top:26px">
+      <div class="fact"><b>2</b><span>devices, one session</span></div>
+      <div class="fact"><b>0</b><span>dependencies to install</span></div>
+      <div class="fact"><b>2238</b><span>tests, blocking in CI</span></div>
+      <div class="fact"><b>10 s</b><span>of stillness counts as away</span></div>
+    </div>
   </section>
 
   <section id="install">
-    <h2><span class="num">02</span>Install</h2>
-    <p class="sub">Linux first, because the PC is where a session starts.</p>
+    <div class="kicker">Install</div>
+    <h2>Both halves, same sitting.</h2>
+    <p class="lead">They speak one protocol version and refuse a mismatch, which is deliberate: an old phone reading a new daemon would unblock early.</p>
+    <div class="grid2">
 
-    <h3>The PC half</h3>
-    <ol class="steps">
-      <li>
-        <p>Unpack the tarball.</p>
-        <div class="code"><button class="copy" type="button">copy</button><pre>tar xzf focus-linux-0.1.0.tar.gz &amp;&amp; cd focus-0.1.0</pre></div>
-      </li>
-      <li>
-        <p>Try it without root first, if you like. This stages every file into a directory
-           you own and touches nothing outside it.</p>
-        <div class="code"><button class="copy" type="button">copy</button><pre>DESTDIR=/tmp/focus-staged desktop/packaging/install.sh</pre></div>
-      </li>
-      <li>
-        <p>Install for real. It writes to <code>/opt/focus</code>, <code>/etc/focus</code> and
-           <code>/etc/systemd/system</code>, and deliberately does not enable or start anything.</p>
-        <div class="code"><button class="copy" type="button">copy</button><pre>sudo desktop/packaging/install.sh</pre></div>
-      </li>
-      <li>
-        <p>Start the daemon. It runs as root because freezing another user's processes
-           needs root, and because a session you can stop without a password is not a
-           commitment.</p>
-        <div class="code"><button class="copy" type="button">copy</button><pre>sudo systemctl enable --now focus-daemon</pre></div>
-      </li>
-      <li>
-        <p>Open the floating timer. It is also autostarted at login, hidden until a
-           session runs.</p>
-        <div class="code"><button class="copy" type="button">copy</button><pre>focus-overlay &amp;</pre></div>
-      </li>
-    </ol>
+      <div class="card">
+        <h3>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="2"><rect x="2" y="3.5" width="20" height="14.5" rx="2.5"/><path d="M8 21.5h8"/></svg>
+          Linux
+        </h3>
+        <p class="hint">Ubuntu 22.04 or newer, GNOME, Python 3.10+</p>
+        <ol class="steps">
+          <li><b>Unpack and stage it</b> with no root at all, to see what it would write.
+            <div class="code"><button class="copy" type="button">copy</button><pre>tar xzf focus-linux-0.1.0.tar.gz
+cd focus-0.1.0
+DESTDIR=/tmp/try desktop/packaging/install.sh</pre></div>
+          </li>
+          <li><b>Install and start the daemon.</b> It runs as root so the freeze cannot be undone without a password.
+            <div class="code"><button class="copy" type="button">copy</button><pre>sudo desktop/packaging/install.sh
+sudo systemctl enable --now focus-daemon</pre></div>
+          </li>
+          <li><b>Open the floating timer.</b> It also autostarts at login, hidden until a session runs.
+            <div class="code"><button class="copy" type="button">copy</button><pre>focus-overlay &amp;</pre></div>
+          </li>
+          <li><b>Browser half, optional.</b> <code>chrome://extensions</code>, developer mode, Load unpacked, pick <code>extension/</code>.</li>
+        </ol>
+      </div>
 
-    <h3>The phone half</h3>
-    <ol class="steps">
-      <li><p>Copy the APK to the phone and open it. Allow installing from this source when
-             Android asks.</p></li>
-      <li><p>Open Focus and grant the <strong>accessibility service</strong> it asks for.
-             Nothing is blocked without it. It subscribes to window changes, taps and
-             scrolls, and never to window content, so it cannot read what is on your
-             screen.</p></li>
-      <li><p>Allow notifications, which is where the running phase and the time left are
-             shown.</p></li>
-      <li><p>Optional: turn on uninstall protection, which makes Android refuse to remove
-             the app from Settings and from adb alike.</p></li>
-    </ol>
+      <div class="card">
+        <h3>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--amber)" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M10 18.5h4"/></svg>
+          Android
+        </h3>
+        <p class="hint">Android 12 or newer, sideloaded</p>
+        <ol class="steps">
+          <li><b>Open the APK</b> on the phone and allow installing from this source.</li>
+          <li><b>Grant the accessibility service.</b> Nothing is blocked without it. It sees window changes and taps, never window content, so it cannot read your screen.</li>
+          <li><b>Allow notifications</b>, which is where the running phase and the time left live.</li>
+          <li><b>Optional: uninstall protection.</b> Android then refuses to remove the app, from Settings and from adb alike.</li>
+        </ol>
+        <p class="hint" style="margin:16px 0 0">
+          The APK is debug signed, so Android will call the developer unknown. An
+          accessibility based blocker cannot go on the Play Store, so sideloading is the
+          only route there is.
+        </p>
+      </div>
 
-    <h3>The browser half</h3>
-    <ol class="steps">
-      <li><p>Open <code>chrome://extensions</code> and turn on developer mode.</p></li>
-      <li><p>Load unpacked, and choose the <code>extension/</code> directory from the tarball.</p></li>
-      <li><p>It polls the local daemon and allows only the sites your tasks name while a
-             focus phase runs. Blocking fails open: no session, an unreachable daemon or a
-             reply it cannot parse all produce no rules at all.</p></li>
-    </ol>
+    </div>
   </section>
 
   <section id="pair">
-    <h2><span class="num">03</span>Connect the phone to the PC</h2>
-    <p class="sub">One session on two devices. Every route is tried at once and the first to answer wins.</p>
-    <ol class="steps">
-      <li>
-        <p>On the PC, print everything the phone needs.</p>
+    <div class="kicker">Pair</div>
+    <h2>One session on two devices.</h2>
+    <p class="lead">Every route is tried at once and the first to answer wins: the USB cable, a saved address, mDNS discovery.</p>
+    <div class="grid2">
+      <div class="card">
+        <h3>On the PC</h3>
+        <p class="hint">Prints the service name, the port, the addresses and the token.</p>
         <div class="code"><button class="copy" type="button">copy</button><pre>focusctl pair</pre></div>
-        <p class="note">It shows the service name, the port, this machine's addresses and the
-           token. The token is root owned, so reading it needs sudo.</p>
-      </li>
-      <li><p>On the phone, open the <strong>PC</strong> tab and let it find the machine over
-             mDNS, or type the address it printed. Paste the token.</p></li>
-      <li><p>For a cable, turn on USB debugging on the phone and plug it in. The floating
-             timer keeps the <code>adb reverse</code> forward up by itself, checking every
-             thirty seconds, so the phone reaches the PC with no wifi at all. That route is
-             also the fastest when wifi is present, because no router is in the path.</p>
-        <p class="note">It needs <code>adb</code> on the machine, which is a developer
-           setting rather than something a phone has by default. Without it nothing breaks:
-           the race simply has one fewer address to try.</p>
-      </li>
-      <li><p>Starting a session on either device starts it on both. Losing the connection
-             ends nothing: each device keeps the plan, the start time and the effort banked,
-             and enforces from its own copy.</p></li>
-    </ol>
-  </section>
-
-  <section id="first">
-    <h2><span class="num">04</span>A first session</h2>
-    <p class="sub">The day is a list of tasks and one total. A session will not start until you pick one.</p>
-    <div class="code"><button class="copy" type="button">copy</button><pre><span class="c"># what today is for, and how its hours divide</span>
-focusctl total 360
-focusctl add "DSA" 120
-focusctl add "Reading"
-focusctl tasks
-
-<span class="c"># say which one you are on, then start</span>
-focusctl on 1
+      </div>
+      <div class="card">
+        <h3>On the phone</h3>
+        <p class="hint">PC tab, let it find the machine, paste the token. With USB debugging on, the cable works with no wifi at all and the timer keeps that forward up by itself.</p>
+      </div>
+    </div>
+    <div class="card" style="margin-top:20px">
+      <h3>Then run it</h3>
+      <div class="code"><button class="copy" type="button">copy</button><pre>focusctl total 360          <span class="c"># how long you mean to work today</span>
+focusctl add "DSA" 120      <span class="c"># a task, with its hours</span>
+focusctl on 1               <span class="c"># which one you are on</span>
 sudo focusctl start --target 120
 
-<span class="c"># while it runs</span>
-focusctl status            <span class="c"># the phase, the work left, what is held</span>
-focusctl studied           <span class="c"># how much of it you were actually at the desk</span>
-sudo focusctl stop         <span class="c"># end it early, which costs the password</span></pre></div>
-    <p class="note" style="margin-top:14px">
-      <code>focusctl allot 2 90</code> gives one task ninety minutes and
-      <code>focusctl allot 2 auto</code> hands it back to the split. Asking for more than
-      the day has left is answered with what is left and a sentence saying so, never with
-      a day whose parts add up to more than itself.
-    </p>
+focusctl status             <span class="c"># phase, work left, what is held</span>
+sudo focusctl stop          <span class="c"># end early, which costs the password</span></pre></div>
+      </div>
   </section>
 
   <section id="limits">
-    <h2><span class="num">05</span>What it is not</h2>
-    <p class="sub">Worth reading before you install something that freezes your apps.</p>
-    <ul class="plain">
-      <li><strong>The laptop half is a commitment device, not a security boundary.</strong>
-          Whatever reports your effort runs as you, so it can lie. What the design
-          guarantees is a floor: every credit is clamped to a span the daemon timed on its
-          own monotonic clock, so the best a forged claim achieves is the wall clock
-          behaviour of an ordinary timer. Nothing can make a block end sooner than that.
-          The freezing itself is the kernel's and is not part of that argument.</li>
-      <li><strong>There is no longer a time at which a session is guaranteed to be over.</strong>
-          Walk away for an hour and the block stays for that hour. The way out is
-          <code>sudo focusctl stop</code>.</li>
-      <li><strong>Reading without touching anything reads as away.</strong> Attention is
-          measured through a keyboard and a touchscreen, and ten seconds of stillness is
-          the forgiving end of that.</li>
-      <li><strong>The API is plain HTTP on your own network.</strong> The token travels in a
-          header, so anyone watching the same wifi could capture it, and with it both start
-          and end a session. TLS with a certificate exchanged during pairing would be
-          better and is not built.</li>
-      <li><strong>GNOME specific on the desktop.</strong> The idle reading comes from
-          <code>org.gnome.Mutter.IdleMonitor</code>. Elsewhere the tracker says it has no
-          reading rather than recording a zero.</li>
-      <li><strong>Not on the Play Store</strong>, which rejects accessibility based
-          blockers. Sideloading is the only route, and the APK is debug signed.</li>
+    <div class="kicker">Before you install it</div>
+    <h2>What it is not.</h2>
+    <p class="lead">This freezes your apps. You should know the edges first.</p>
+    <ul class="limits">
+      <li><b>A commitment device, not a security boundary.</b> Whatever reports your effort runs as you, so it can lie. Every credit is clamped to a span the daemon timed itself, so the best a forged claim achieves is an ordinary timer. Nothing can make a block end sooner than that.</li>
+      <li><b>No guaranteed end time.</b> Walk away for an hour and the block stays for that hour. The way out is <code>sudo focusctl stop</code>.</li>
+      <li><b>Reading without touching reads as away.</b> Attention is measured through a keyboard and a touchscreen, and ten seconds of stillness is the forgiving end of it.</li>
+      <li><b>Plain HTTP on your own wifi</b>, and GNOME specific on the desktop. Both are written up in the README rather than hidden here.</li>
     </ul>
-  </section>
-
-  <section id="out">
-    <h2><span class="num">06</span>Getting out</h2>
-    <p class="sub">Every lock needs a documented key.</p>
-    <table>
-      <tr><th>End a session early</th><td><code>sudo focusctl stop</code> on the PC, or the End session button on the phone, which asks first and is not offered during focus.</td></tr>
-      <tr><th>Remove the PC half</th><td><code>sudo desktop/packaging/install.sh --uninstall</code>, which also thaws anything still held.</td></tr>
-      <tr><th>Remove the phone app</th><td>Turn off uninstall protection first: Settings, Security, Device admin apps. Then uninstall normally, or from a computer with <code>adb shell dpm remove-active-admin dev.rakshit.focuslock/.service.FocusDeviceAdminReceiver</code>.</td></tr>
-      <tr><th>If the daemon dies holding apps</th><td>Releasing is wired into three places, including a handler that runs after a SIGKILL and a sweep at startup. A reboot destroys the cgroups either way.</td></tr>
-    </table>
+    <p class="lead" style="margin:22px 0 0">
+      <a href="https://github.com/hunter2106/Focus#readme" style="color:var(--amber)">Read the full design notes &rarr;</a>
+    </p>
   </section>
 
 </main>
 
 <footer class="wrap">
-  <div class="line">
-    <span>1583 tests on the PC half · 580 on the phone · 75 in the extension</span>
-    <span>MIT licensed</span>
-    <a href="https://github.com/hunter2106/Focus">github.com/hunter2106/Focus</a>
-    <a href="https://github.com/hunter2106/Focus/releases">All releases</a>
+  <div class="fbar">
+    <span>Built for one Motorola Edge 60 Pro and one Ubuntu laptop.</span>
+    <a href="https://github.com/hunter2106/Focus">Source</a>
+    <a href="https://github.com/hunter2106/Focus/releases">Releases</a>
+    <a href="https://github.com/hunter2106/Focus#readme">README</a>
+    <span>MIT</span>
   </div>
-  <p style="margin:12px 0 0">
-    Built for one Motorola Edge 60 Pro and one Ubuntu laptop. It is published in case the
-    approach is useful, not as a product with support.
-  </p>
 </footer>
 
 <script>
-  // Copy buttons. Written out rather than pulled in, because a page that
-  // exists to hand out two files should not need a third from a CDN.
   document.querySelectorAll('.copy').forEach(function (button) {
     button.addEventListener('click', function () {
       var pre = button.parentElement.querySelector('pre');
-      // The comment spans and the shell prompts are there to be read, not run.
       var clone = pre.cloneNode(true);
-      clone.querySelectorAll('.p').forEach(function (p) { p.remove(); });
-      navigator.clipboard.writeText(clone.textContent.trim()).then(function () {
+      clone.querySelectorAll('.c').forEach(function (c) { c.remove(); });
+      var text = clone.textContent.split('\n').map(function (l) { return l.replace(/\s+$/, ''); }).join('\n').trim();
+      navigator.clipboard.writeText(text).then(function () {
         var was = button.textContent;
         button.textContent = 'copied';
         setTimeout(function () { button.textContent = was; }, 1400);
-      }, function () {
-        button.textContent = 'press ctrl+c';
-      });
+      }, function () { button.textContent = 'ctrl+c'; });
     });
   });
 </script>
