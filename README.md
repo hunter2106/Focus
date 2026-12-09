@@ -1572,6 +1572,16 @@ is that the clock cannot move until something reports or `focusctl stop` is
 typed. Once when it starts, every five minutes while it lasts, once when it
 ends.
 
+It took two conditions rather than one, and the first live session found that
+out one second in by announcing a minute of silence into a session a second
+old. No claim being fresh is not the same fact as nothing having reported yet,
+and at the start of a session the second is the ordinary one: the timer claims
+every five seconds, and the first of those has not arrived. So the line now
+waits for the clock to have actually stood still as long as a claim takes to
+go stale, which the clock can say and the freshness test cannot. The wait
+costs nothing in the case the line exists for, because a reporter that dies
+stops moving the clock at the same moment it stops claiming.
+
 #### Reaching the PC, and why it need not stay reached
 
 Every way to reach the PC is tried at once and the first to answer wins.
@@ -1920,7 +1930,7 @@ transcribed wrongly.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 1529 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 1532 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked

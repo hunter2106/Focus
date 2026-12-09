@@ -308,6 +308,42 @@ class WhenNobodyIsReporting(Harness):
         self.quiet(loop, 6)
         self.assertEqual(0, self.said("nothing has reported"))
 
+    def test_a_session_that_has_only_just_begun_is_not_a_silence(self):
+        # What the first live session said, one second in: "nothing has
+        # reported effort for 1 min", while the timer was alive and about to
+        # send its first claim. Nothing had reported because nothing had had
+        # the chance yet, which is not the same fact as everybody having gone
+        # quiet, though the test for freshness cannot tell them apart.
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        self.quiet(loop, 2, step_ms=SECOND)
+        self.assertEqual(0, self.said("nothing has reported"), self.logged)
+
+    def test_nor_is_the_first_report_interval(self):
+        # The timer claims every five seconds, so several seconds with no
+        # claim in them is the ordinary state of a session that has just
+        # started rather than a fault worth a line.
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        self.quiet(loop, 8, step_ms=SECOND)
+        self.assertEqual(0, self.said("nothing has reported"), self.logged)
+
+    def test_it_says_how_long_the_silence_actually_was(self):
+        # The figure was max(1, quiet // 60_000), so a one second gap printed
+        # as "1 min". This line is read when a block will not advance, and a
+        # number invented there is worse than no number at all.
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        self.claim(10 * SECOND)
+        loop.run_once()
+        self.quiet(loop, 25)
+        said = [line for line in self.logged if "nothing has reported" in line]
+        self.assertTrue(said, self.logged)
+        self.assertIn("for 2 min", said[0])
+
     def test_a_long_one_is_said_out_loud(self):
         self._save()
         loop = self._loop(claims=self.box)

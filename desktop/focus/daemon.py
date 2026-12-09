@@ -337,10 +337,20 @@ class Loop:
         and the apps stay frozen until something reports or a password is
         typed.
 
-        No extra waiting period on top. A claim stops being fresh after
-        CLAIM_STALE_MS, so by the time this is true every reporter has
-        already been quiet for two minutes, and making it wait again would
-        put the warning four minutes behind the fault.
+        Two conditions, not one, and the second was missing until the first
+        live session found it one second in: no claim is fresh, *and* the
+        clock has actually stood still that long. Nothing having reported
+        yet is not the same fact as everybody having gone quiet, and at the
+        start of a session it is the ordinary one, because the timer claims
+        every five seconds and the first of those has not arrived. The
+        freshness test cannot tell the two apart; the clock can, since
+        started() stamps it as moved at the session's beginning for exactly
+        this reason.
+
+        The wait costs nothing in the case this exists for. A reporter that
+        dies stops moving the clock at the same moment it stops claiming, so
+        the two spans run together and the warning still lands as the claim
+        goes stale rather than two minutes behind it.
 
         Edge triggered, like the enforcement reasons beside it: once when it
         starts, once more every QUIET_REPEAT_MS while it lasts so a line
@@ -364,10 +374,17 @@ class Loop:
                 self.log("something is reporting again; the clock can move")
             self._quiet_said_boot_ms = 0
             return
+        quiet_ms = clock.quiet_for_ms(now_wall_ms)
+        if quiet_ms < CLAIM_STALE_MS:
+            return
         said = self._quiet_said_boot_ms
         if said and now_boot_ms - said < QUIET_REPEAT_MS:
             return
-        minutes = max(1, clock.quiet_for_ms(now_wall_ms) // 60_000)
+        # No floor on the figure. The gate above means the silence is at
+        # least CLAIM_STALE_MS by the time this line is written, so a
+        # max(1, ...) could never change the number and would only hide the
+        # one thing worth reading here.
+        minutes = quiet_ms // 60_000
         self.log(
             f"nothing has reported effort for {minutes} min: this focus "
             "phase cannot advance until something does, or sudo focusctl stop"
