@@ -1,3 +1,12 @@
+# Python. The bytecode for fourteen modules was tracked until the repository
+# was about to be published, which is how long a file nobody looks at can sit
+# in a commit: it is machine specific, it is stale the moment a source file
+# changes, and a clone that carried it would run somebody else's compile.
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
 # Gradle
 .gradle/
 build/
