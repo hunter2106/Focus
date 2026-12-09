@@ -66,7 +66,6 @@
     <string name="channel_events">Session finished</string>
     <string name="channel_events_description">A single notice when a plan completes, or when ending one could not reach your PC.</string>
     <string name="notification_starting">Starting the session</string>
-    <string name="notification_phase_of">Phase %1$d of %2$d</string>
     <!-- The notification says how much work is left rather than counting
          down, because there is no longer a time at which a focus block is
          over: it ends when the work is done. See notes in FocusService. -->
@@ -119,7 +118,6 @@
     <string name="pc_conflict_note">Both sides are running something different. Taking the PC\'s replaces the one on this phone; the PC keeps its own either way, since ending a session there needs root.</string>
 
     <string name="action_more_details">More details</string>
-    <string name="history_title">The last few weeks</string>
     <string name="history_range_week">7 days</string>
     <string name="history_range_month">30 days</string>
     <string name="history_goal_line">Dashed line \u00b7 goal %1$s</string>

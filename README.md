@@ -1949,9 +1949,18 @@ have logged the same line six hundred times.
 One of them walks every tracked source file and fails the build on an em dash.
 It caught one within a minute of being written.
 
-Lint reports no issues, and `warningsAsErrors` is on so it stays that way. One
-check is disabled, `ObsoleteSdkInt`, because its suggestion breaks the build;
-the reason is written next to it in `android/app/build.gradle.kts`.
+Lint reports no issues, and `warningsAsErrors` is on so it stays that way. Five
+checks are disabled, each with its reason beside it in
+`android/app/build.gradle.kts` rather than buried in a baseline file.
+`ObsoleteSdkInt`, whose suggestion breaks the build, and
+`InsecureBaseConfiguration`, which is right about the plain HTTP session API
+and is overridden knowingly. Then `AndroidGradlePluginVersion`,
+`GradleDependency` and `NewerVersionAvailable`, which fail when somebody else
+publishes a release: a fact about upstream's calendar rather than about this
+code, with no commit that broke them and no commit that fixes them. The last
+two turned a merge red with every test green and nothing here changed. When the
+versions should move is a deliberate change with its own build, and
+`gradle/libs.versions.toml` carries the date they were last checked.
 
 ### In CI
 

@@ -53,6 +53,19 @@ android {
         // someone else presses publish.
         disable += "AndroidGradlePluginVersion"
 
+        // GradleDependency and NewerVersionAvailable are the same check with
+        // the same problem, found the same way: a merge with green tests went
+        // red on lint because the Compose BOM moved to 2026.12.00 and the
+        // Kotlin Compose plugin to 2.5.0 while nobody here touched either.
+        // The reasoning above applies unchanged, so they go the same way
+        // rather than being argued about again.
+        //
+        // What is lost is a reminder, and the toml carries that instead: the
+        // date the versions were checked is at the top of it, and bumping is
+        // a change with its own build and its own commit.
+        disable += "GradleDependency"
+        disable += "NewerVersionAvailable"
+
         // InsecureBaseConfiguration is correct and is overridden knowingly.
         // The PC's session API is plain HTTP on the local network, and a
         // network security config cannot be narrowed to private address
