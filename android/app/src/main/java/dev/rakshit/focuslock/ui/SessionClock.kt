@@ -13,9 +13,11 @@ import dev.rakshit.focuslock.service.InputWatch
 import dev.rakshit.focuslock.core.LocalSession
 import dev.rakshit.focuslock.core.PhaseSnapshot
 import dev.rakshit.focuslock.core.SegmentBoard
+import dev.rakshit.focuslock.core.EffortClock
 import dev.rakshit.focuslock.core.TimerFace
 import dev.rakshit.focuslock.core.buildPlan
 import dev.rakshit.focuslock.core.dayStartWallMs
+import dev.rakshit.focuslock.core.effortToDraw
 import dev.rakshit.focuslock.core.elapsedMs
 import dev.rakshit.focuslock.core.segmentsFor
 import dev.rakshit.focuslock.core.timerFace
@@ -38,89 +40,113 @@ fun ActiveSession.snapshotNow(effectiveMs: Long): PhaseSnapshot? =
     settings.buildPlan().snapshotAt(effectiveMs)
 
 /**
- * Derives the current phase for the screen, recomputed a few times a second
- * while the screen is actually on. The service does not do this, because it
- * does not need to: only something being looked at needs a smooth countdown.
+ * One reading of the two moving things, four times a second.
  *
- * A null snapshot always means the plan is over, and never means "not computed
- * yet". That is why the holder is rebuilt by [remember] whenever the session
- * changes, seeded synchronously from the new session, rather than being a
- * produceState: produceState keeps its previous value when its key changes and
- * only overwrites it once the producer runs, so a freshly loaded session read
- * as a finished one for one frame, and the block screen closed itself on a
- * blocked app that was already on screen.
+ * Everything the timer screen draws comes from this and is derived
+ * synchronously, which is a change of shape rather than of detail. There
+ * used to be three loops here, one per thing drawn, each taking its own clock
+ * reading: the ring, the block strip and the finishing time could be computed
+ * up to a second apart and disagree about the same instant. One tick cannot.
+ *
+ * The effort is [effortToDraw] rather than the figure the service last wrote,
+ * because the service samples every five seconds and a countdown that moves
+ * in five second steps reads as broken. The wall clock comes along because
+ * the "earliest" in the face is a clock reading and moves whether or not the
+ * effort does.
+ *
+ * Seeded synchronously, for the reason the old comment here gave and which
+ * still holds: a holder that starts empty and fills in on the producer's
+ * first run reads a freshly loaded session as a finished one for one frame,
+ * and that one frame once closed the block screen over an app that was
+ * already on top.
  */
+data class DrawnNow(val effortMs: Long, val nowWallMs: Long)
+
 @Composable
-fun rememberPhaseSnapshot(
-    session: ActiveSession?,
-    effectiveMs: Long,
-): State<PhaseSnapshot?> {
-    val snapshot = remember(session, effectiveMs) {
-        mutableStateOf(session?.snapshotNow(effectiveMs))
-    }
-    LaunchedEffect(session, effectiveMs) {
+fun rememberDrawnNow(session: ActiveSession?, clock: EffortClock?): State<DrawnNow> {
+    val drawn = remember(session, clock) { mutableStateOf(drawnNow(session, clock)) }
+    LaunchedEffect(session, clock) {
         if (session == null) return@LaunchedEffect
         while (true) {
             delay(250)
-            snapshot.value = session.snapshotNow(effectiveMs)
+            drawn.value = drawnNow(session, clock)
         }
     }
-    return snapshot
+    return drawn
+}
+
+private fun drawnNow(session: ActiveSession?, clock: EffortClock?): DrawnNow {
+    val nowWallMs = System.currentTimeMillis()
+    if (session == null) return DrawnNow(effortMs = 0L, nowWallMs = nowWallMs)
+    // A clock from another session says nothing about this one. The store
+    // keeps only one, and a session that has just been adopted can be ahead
+    // of the clock that arrives with it.
+    val mine = clock?.takeIf { it.belongsTo(session.start.wallMs) }
+    return DrawnNow(
+        effortMs = effortToDraw(
+            clock = mine,
+            plan = session.settings.buildPlan(),
+            nowWallMs = nowWallMs,
+            nowRealtimeMs = SystemClock.elapsedRealtime(),
+            idleMs = InputWatch.idleMs(),
+        ),
+        nowWallMs = nowWallMs,
+    )
+}
+
+/**
+ * The phase at the drawn instant, derived rather than ticked.
+ *
+ * A null snapshot always means the plan is over, and never means "not
+ * computed yet", which is why this is a plain derivation of state that is
+ * already correct on the first frame.
+ */
+@Composable
+fun phaseSnapshotAt(session: ActiveSession?, drawn: DrawnNow): PhaseSnapshot? =
+    remember(session, drawn.effortMs) { session?.snapshotNow(drawn.effortMs) }
+
+/**
+ * The phase at the figure both devices have agreed on.
+ *
+ * Separate from [phaseSnapshotAt] on purpose, and the separation is the
+ * safety argument rather than tidiness. This one is what the block screen
+ * asks, and it must never be handed a prediction: a screen that let an app
+ * through because the drawing had run ahead would be the one failure this
+ * project cannot have. A test walks the sources to keep the two apart.
+ */
+@Composable
+fun phaseSnapshotBanked(session: ActiveSession?, clock: EffortClock?): PhaseSnapshot? {
+    val banked = clock?.takeIf { session != null && it.belongsTo(session.start.wallMs) }
+        ?.effectiveMs ?: 0L
+    return remember(session, banked) { session?.snapshotNow(banked) }
 }
 
 /** The two facts core/ needs, without core/ having to know about storage. */
 fun ActiveSession.asLocal(): LocalSession = LocalSession(start, settings)
 
 /**
- * The plan as boxes, recomputed while the screen is on.
+ * The plan as boxes at the drawn instant.
  *
- * Same shape as [rememberPhaseSnapshot] and for the same reason: seeded
- * synchronously from the session so the first frame is right, rather than
- * showing an empty strip for a frame and then filling it in.
- *
- * A quarter of a second, like the countdown, because the box you are in is
- * filling up and a box that moved once a second would visibly step.
+ * A quarter of a second is where the tick rate came from and still belongs:
+ * the box you are in is filling up, and one that moved once a second would
+ * visibly step.
  */
 @Composable
-fun rememberSegments(session: ActiveSession?, effectiveMs: Long): State<SegmentBoard> {
-    val board = remember(session, effectiveMs) {
-        mutableStateOf(session.segmentsNow(effectiveMs))
-    }
-    LaunchedEffect(session, effectiveMs) {
-        if (session == null) return@LaunchedEffect
-        while (true) {
-            delay(250)
-            board.value = session.segmentsNow(effectiveMs)
-        }
-    }
-    return board
-}
+fun segmentsAt(session: ActiveSession?, drawn: DrawnNow): SegmentBoard =
+    remember(session, drawn.effortMs) { session.segmentsNow(drawn.effortMs) }
 
 /**
- * When the whole plan ends, recomputed once a second.
+ * When the whole plan ends, at the drawn instant.
  *
- * Once a second rather than four times, because the only things in it are a
- * span in whole minutes and a wall clock time in whole minutes. Four times a
- * second would be three reads out of four that could not change anything.
+ * Computed four times a second now rather than once, because it shares the
+ * one tick. Three of those four produce a value equal to the last, which
+ * Compose drops without redrawing anything: cheaper than the loop it
+ * replaced, and it can no longer disagree with the ring about what time it
+ * is.
  */
 @Composable
-fun rememberTimerFace(session: ActiveSession?, effectiveMs: Long): State<TimerFace> {
-    val face = remember(session, effectiveMs) {
-        mutableStateOf(session.faceNow(effectiveMs))
-    }
-    LaunchedEffect(session, effectiveMs) {
-        if (session == null) return@LaunchedEffect
-        while (true) {
-            // Still a tick, though the effort between reports does not move:
-            // the earliest finishing time in it is a wall clock reading, and
-            // that one does. When this phone keeps its own clock the rest of
-            // the face starts moving again too.
-            delay(1_000)
-            face.value = session.faceNow(effectiveMs)
-        }
-    }
-    return face
-}
+fun timerFaceAt(session: ActiveSession?, drawn: DrawnNow): TimerFace =
+    remember(session, drawn) { session.faceNow(drawn.effortMs, drawn.nowWallMs) }
 
 /**
  * Local midnight before now, re-read every minute.
@@ -147,11 +173,12 @@ private fun ActiveSession?.segmentsNow(effectiveMs: Long): SegmentBoard = segmen
     effectiveMs = effectiveMs,
 )
 
-private fun ActiveSession?.faceNow(effectiveMs: Long): TimerFace = timerFace(
-    session = this?.asLocal(),
-    effectiveMs = effectiveMs,
-    nowWallMs = System.currentTimeMillis(),
-)
+private fun ActiveSession?.faceNow(effectiveMs: Long, nowWallMs: Long): TimerFace =
+    timerFace(
+        session = this?.asLocal(),
+        effectiveMs = effectiveMs,
+        nowWallMs = nowWallMs,
+    )
 
 /**
  * What the tracking says right now, re-read every second.

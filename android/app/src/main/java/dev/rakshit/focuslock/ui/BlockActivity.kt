@@ -79,7 +79,15 @@ class BlockActivity : ComponentActivity() {
                 // direction this screen has to fail in: it is the thing
                 // standing between you and the app.
                 val effort by store.effort.collectAsStateWithLifecycle(null)
-                val snapshot by rememberPhaseSnapshot(session, effort?.effectiveMs ?: 0L)
+                // The banked figure, never the drawn one. The timer screen
+                // runs the clock forward between reports so its countdown
+                // moves; this screen is the thing standing between you and
+                // the app, and letting it act on a figure that is ahead of
+                // what both devices have agreed on would release a block
+                // early. phaseSnapshotBanked exists to make that choice
+                // visible at the call site, and a test keeps the predicted
+                // figure out of this file by name.
+                val snapshot = phaseSnapshotBanked(session, effort)
 
                 val decision = blockDecision(
                     known = state is SessionState.Loaded,

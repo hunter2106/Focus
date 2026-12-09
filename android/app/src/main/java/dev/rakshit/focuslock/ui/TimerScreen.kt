@@ -95,10 +95,16 @@ fun TimerScreen() {
     // plan rather than as elapsed time: a phone out of wifi shows a block
     // that has not moved, which is the truth as far as it knows it.
     val effort by store.effort.collectAsStateWithLifecycle(null)
-    val effectiveMs = effort?.effectiveMs ?: 0L
-    val snapshot by rememberPhaseSnapshot(session, effectiveMs)
-    val board by rememberSegments(session, effectiveMs)
-    val face by rememberTimerFace(session, effectiveMs)
+    // One tick, and the ring, the strip and the finishing time all derived
+    // from it, so they cannot disagree about which instant they are drawing.
+    // The effort in it is what the seconds since the last report have earned,
+    // which is why the countdown moves rather than stepping every five
+    // seconds. Nothing here decides whether an app is held.
+    val drawn by rememberDrawnNow(session, effort)
+    val effectiveMs = drawn.effortMs
+    val snapshot = phaseSnapshotAt(session, drawn)
+    val board = segmentsAt(session, drawn)
+    val face = timerFaceAt(session, drawn)
     val dayStart by rememberDayStart()
 
     var readiness by remember { mutableStateOf(Readiness.unknown()) }
