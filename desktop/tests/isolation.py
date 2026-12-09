@@ -14,6 +14,9 @@ tests went red without a line of code changing. A test whose result depends on
 what day it is has not been testing what it claimed to.
 
 So: an empty home, made fresh for the test and thrown away after it.
+
+The same file also holds quiet_senders(), which keeps a test window off the
+network and out of threads, for reasons of the same kind.
 """
 
 from __future__ import annotations
@@ -54,3 +57,42 @@ def isolate_home(test_case) -> pathlib.Path:
     test_case.addCleanup(patcher.stop)
     os.environ.pop("SUDO_USER", None)
     return root
+
+
+def quiet_senders(window) -> list:
+    """
+    Stop a test window from threading or touching the network.
+
+    Returns the list the progress payloads land in, so a test can read what
+    would have been sent.
+
+    Two separate reasons, and either alone would be enough.
+
+    A tick posts the day's figures. Left alone, every overlay test on a
+    developer's machine posts into the daemon actually running there, and the
+    figures it posts come from the empty temporary home above: a test suite
+    that quietly overwrites what the running daemon believes about your day.
+
+    And a background send is a thread beside a GTK window on X11, which
+    aborts the process. Xlib says so itself:
+
+        [xcb] Most likely this is a multi-threaded client and XInitThreads
+              has not been called
+
+    The suite did that about one run in four, which is a suite that cannot
+    gate a release. focus/x11.py takes the lock the library asked for, which
+    helped and did not end it, so the tests stop creating the race rather
+    than hoping to survive it. Nothing is lost: what a window does with a
+    reporter is tested by handing it a reporter, and a thread adds nothing to
+    that but timing.
+    """
+    from focus.reporting import HistoryReporter, ProgressReporter
+
+    sent: list = []
+    window.reporter = ProgressReporter(
+        send=lambda url, payload: sent.append(payload), in_background=False
+    )
+    window.history = HistoryReporter(
+        send=lambda url, payload: None, in_background=False
+    )
+    return sent

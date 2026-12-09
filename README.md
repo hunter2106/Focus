@@ -1454,13 +1454,49 @@ very likely credited and cannot say which part, so the conservative reading is
 that all of it was. At the start of a session nothing has been paid out, so a
 first claim there costs nothing.
 
-A send that fails is dropped without a word. The daemon may be restarting, or
-may be a build that has never heard of the endpoint, and neither is a reason
-to interrupt a countdown. Only one send is ever in flight, so a wedged daemon
-cannot collect a thread every five seconds. The phone's claim works the same
-way and waits its whole interval after a failure rather than retrying on the
-next sample: a laptop that is switched off stays switched off, and the claim
-is cumulative, so the next one says the same total.
+A send that fails costs nothing and interrupts nothing. The daemon may be
+restarting, or may be a build that has never heard of the endpoint, and
+neither is a reason to break a countdown. Only one send is ever in flight, so
+a wedged daemon cannot collect a thread every five seconds, and a send that
+never comes back at all is abandoned after thirty seconds so that guard
+cannot become the fault. It did once: the flag stayed raised, the timer went
+silent, and with the effort clock a silent timer is a focus phase that no
+amount of work can finish. The phone's claim works the same way and waits its
+whole interval after a failure rather than retrying on the next sample: a
+laptop that is switched off stays switched off, and the claim is cumulative,
+so the next one says the same total.
+
+**A failure is no longer dropped without a word.** Three things changed after
+an afternoon spent on a timer that was alive and saying nothing.
+
+One bad tick costs one tick. A GLib timeout whose Python callback raises is
+removed: the window stays on screen, the process stays alive and nothing ever
+ticks again. The tick now catches everything, writes it down and returns.
+
+`focus/x11.py` holds the two settings that are useless a moment late, and runs
+them on import: the GDK backend, and `XInitThreads`, which Xlib requires of a
+threaded client and names itself when it is missing. Both were two lines at the
+top of `overlay.py` and both were bypassed, because `details.py` reaches `gi`
+on its own and the test that opens the history window gets there first. Every
+module that reaches Gtk or Gdk now imports the preamble above its own `gi`
+import, and a test walks the package to keep that true. The remaining honesty:
+this took the suite's abort rate from about two runs in ten to one in twelve
+rather than to zero. Running the display tests in a process of their own is
+the fix for the rest, and it is not done.
+
+The timer keeps a log of its own problems at
+`~/.local/state/focus/overlay.log`, deduplicated and capped. It had nowhere to
+speak before: the autostart entry discards its output and a GNOME autostarted
+process has no journal of its own, so the one component whose silence breaks
+enforcement was the one component that could not report it. The `note` each
+reporter has always kept, and which nothing ever read, goes there too.
+
+And the daemon says when it is holding a focus phase with no fresh claim from
+anybody. It cannot tell a crashed timer from a closed one from somebody who
+walked away, and it does not guess; what it says is the thing it knows, which
+is that the clock cannot move until something reports or `focusctl stop` is
+typed. Once when it starts, every five minutes while it lasts, once when it
+ends.
 
 #### Reaching the PC, and why it need not stay reached
 
@@ -1796,7 +1832,7 @@ transcribed wrongly.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 1479 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 1529 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked

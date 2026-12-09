@@ -80,6 +80,19 @@ HISTORY_EVERY_MS = 60_000
 TIMEOUT_SECONDS = 2.0
 
 
+#: How long a send may be in flight before the next one goes without it.
+#:
+#: A send is skipped while one is already in flight, so that a wedged daemon
+#: cannot collect a thread every few seconds. That guard had no way out: a
+#: send that never finished left the flag raised and the reporter silent for
+#: the rest of the process's life, and with the effort clock a silent reporter
+#: is a focus phase that no amount of work can finish. The request itself has
+#: a two second timeout, so thirty seconds is already far past anything that
+#: could still be on its way; what it covers is the send that cannot be
+#: accounted for at all, including a thread that never started.
+STUCK_AFTER_MS = 30_000
+
+
 def post(url: str, payload: dict, timeout: float = TIMEOUT_SECONDS) -> None:
     """One POST, raising on anything that is not success."""
     request = urllib.request.Request(
@@ -113,22 +126,49 @@ class ThrottledSender:
         send: Callable[[str, dict], None] | None = None,
         in_background: bool = True,
         thread_name: str = "focus-report",
+        stuck_after_ms: int = STUCK_AFTER_MS,
     ):
         self.url = url
         self.every_ms = every_ms
+        self.stuck_after_ms = stuck_after_ms
         self._send = send if send is not None else (lambda u, p: post(u, p))
         self._in_background = in_background
         self._thread_name = thread_name
         self._last_sent_ms = 0
         self._in_flight = False
+        #: When the send in flight started, so one that never finishes can be
+        #: told from one that is still on its way.
+        self._flight_began_ms = 0
         self._lock = threading.Lock()
         #: The last thing that went wrong, for the window to show if it ever
         #: wants to. Not raised, not logged: see the module docstring.
         self.note = ""
 
-    def due(self, now_wall_ms: int) -> bool:
-        if self._in_flight:
+    def abandoned(self, now_wall_ms: int) -> bool:
+        """
+        Whether the send in flight has been there too long to wait for.
+
+        False when nothing is in flight, so this says "give up on it" rather
+        than "there is nothing happening". A clock that jumped backwards
+        abandons rather than waits, for the same reason due() does: the
+        alternative is a reporter that goes quiet for hours.
+        """
+        if not self._in_flight:
             return False
+        if self._flight_began_ms <= 0:
+            return True
+        waited = now_wall_ms - self._flight_began_ms
+        return waited < 0 or waited >= self.stuck_after_ms
+
+    def due(self, now_wall_ms: int) -> bool:
+        if self._in_flight and not self.abandoned(now_wall_ms):
+            return False
+        if self._in_flight:
+            # Said out loud rather than fixed quietly. A send that never
+            # finished means something is wrong with the daemon or the
+            # socket, and the whole point of this class having a note is
+            # that somebody reads it.
+            self.note = "the last send never finished; sending anyway"
         # A clock that jumped backwards would otherwise stop sending until it
         # caught up, which on a laptop that resumed in another timezone could
         # be hours.
@@ -141,6 +181,7 @@ class ThrottledSender:
         self._last_sent_ms = now_wall_ms
         with self._lock:
             self._in_flight = True
+            self._flight_began_ms = now_wall_ms
         if self._in_background:
             thread = threading.Thread(
                 target=self._run,
@@ -177,6 +218,7 @@ class ProgressReporter(ThrottledSender):
         every_ms: int = REPORT_EVERY_MS,
         send: Callable[[str, dict], None] | None = None,
         in_background: bool = True,
+        stuck_after_ms: int = STUCK_AFTER_MS,
     ):
         super().__init__(
             url=url,
@@ -184,6 +226,7 @@ class ProgressReporter(ThrottledSender):
             send=send,
             in_background=in_background,
             thread_name="focus-progress-report",
+            stuck_after_ms=stuck_after_ms,
         )
 
     def report(
@@ -252,6 +295,7 @@ class HistoryReporter(ThrottledSender):
         send: Callable[[str, dict], None] | None = None,
         in_background: bool = True,
         days: int = MONTH_DAYS,
+        stuck_after_ms: int = STUCK_AFTER_MS,
     ):
         super().__init__(
             url=url,
@@ -259,6 +303,7 @@ class HistoryReporter(ThrottledSender):
             send=send,
             in_background=in_background,
             thread_name="focus-history-report",
+            stuck_after_ms=stuck_after_ms,
         )
         self.days = days
 

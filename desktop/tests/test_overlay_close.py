@@ -22,7 +22,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.isolation import isolate_home
+from tests.isolation import isolate_home, quiet_senders
 
 
 def have_display() -> bool:
@@ -55,6 +55,7 @@ class ClosingTheTimer(unittest.TestCase):
 
         self.window = self.overlay_module.Overlay(self.store)
         self.addCleanup(self.window.destroy)
+        self.sent = quiet_senders(self.window)
         # Counted rather than performed, or the first test would take the
         # main loop down and the rest would run against a dead window.
         self.overlay_module.Gtk.main_quit = lambda: self.quits.append(True)

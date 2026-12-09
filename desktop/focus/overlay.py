@@ -27,9 +27,11 @@ import pathlib
 import subprocess
 import sys
 
-# Set before gi touches a display, or GDK picks Wayland and the window cannot
-# be pinned above anything.
-os.environ.setdefault("GDK_BACKEND", "x11")
+# Before gi, and before anything else of ours that might reach it. The two
+# settings in there are useless a moment late, and both were two lines here
+# until the suite proved that details.py can open a display first. See
+# focus/x11.py.
+from . import x11  # noqa: E402,F401
 
 import gi  # noqa: E402
 
@@ -100,9 +102,11 @@ from .tracking import (  # noqa: E402
     config_path,
     load_config,
     day_start_wall_ms,
+    state_dir,
     Tracker,
     read_only_live,
 )
+from .trouble import Troubles  # noqa: E402
 
 # Sets WM_CLASS, which is what everything else on the desktop uses to name a
 # window. Without it the class is taken from the script and reads overlay.py.
@@ -624,6 +628,10 @@ class Overlay(Gtk.Window):
         # The timer is the only process that may add the hours up, so it is
         # also the only one that may say what they are. Anything else saying
         # so would be a second answer to one question.
+        # Where this process says what went wrong, because it has nowhere
+        # else: the autostart entry discards its output and a GNOME
+        # autostarted process has no journal of its own.
+        self.troubles = Troubles(path=state_dir() / "overlay.log")
         self.reporter = ProgressReporter()
         # The chart, on a throttle of its own. Thirty days of totals
         # once a minute rather than four times a second, because it
@@ -1632,6 +1640,31 @@ class Overlay(Gtk.Window):
 
     def tick(self) -> bool:
         """
+        One update, and the handler of last resort around it.
+
+        Always keeps the timer alive. A GLib timeout whose Python callback
+        raises is removed: PyGObject prints the traceback and the source is
+        gone, so the window goes on existing while nothing ever ticks again.
+        With the effort clock that is not a cosmetic fault. Nothing else on
+        this machine reports effort, so a timer that has stopped ticking is a
+        focus phase that no amount of work can finish, and the only way out
+        is the password. It happened, and the traceback went to /dev/null.
+
+        So one bad tick costs one tick. The problem is written where it can
+        be read, and the next tick runs.
+        """
+        try:
+            return self._tick()
+        except Exception as problem:
+            # Deliberately everything, including what should be impossible.
+            # The alternative to catching a surprise here is a timer that
+            # silently stops counting, which is strictly worse than any
+            # wrong number it might draw on the next tick.
+            self.troubles.say(f"the tick failed and was skipped: {problem!r}")
+            return True
+
+    def _tick(self) -> bool:
+        """
         One update. Returns False when it has rescheduled itself at a new
         interval, which is how a GLib timeout changes period: the source has a
         fixed one, so a different rate means replacing it.
@@ -1704,6 +1737,13 @@ class Overlay(Gtk.Window):
             records=self.tracker.all_records(),
             daily_minutes=self.days.get().daily_minutes,
         )
+        # Whatever the two reporters have to say about not getting through.
+        # The note has existed since they were written and nothing has ever
+        # read it, which is how a reporter that had stopped talking to the
+        # daemon went unnoticed for an afternoon.
+        for what, sender in (("figures", self.reporter), ("chart", self.history)):
+            if sender.note:
+                self.troubles.say(f"the {what} are not reaching the daemon: {sender.note}")
         self.cable.check(wall_ms)
         self.apply_controls(session, wall_ms, boot_ms)
         self._shrink_to_fit()

@@ -15,7 +15,7 @@ import os
 import types
 import unittest
 
-from tests.isolation import isolate_home
+from tests.isolation import isolate_home, quiet_senders
 
 
 def have_display() -> bool:
@@ -54,6 +54,7 @@ class DraggingTheOverlay(unittest.TestCase):
             SessionStore(Path(directory.name) / "session.json")
         )
         self.addCleanup(self.window.destroy)
+        self.sent = quiet_senders(self.window)
         self.moved = []
         self.window.move = lambda x, y: self.moved.append((x, y))
         self.window.get_position = lambda: self.moved[-1] if self.moved else (500, 400)
@@ -194,6 +195,7 @@ class HoverControls(unittest.TestCase):
             SessionStore(Path(directory.name) / "session.json")
         )
         self.addCleanup(self.window.destroy)
+        self.sent = quiet_senders(self.window)
 
     def _leave(self, detail):
         return types.SimpleNamespace(detail=detail)
@@ -477,6 +479,7 @@ class TheTrackedTimeOnTheTimer(unittest.TestCase):
             tracker=self.tracker,
         )
         self.addCleanup(self.window.destroy)
+        self.sent = quiet_senders(self.window)
 
     def _classes(self, widget):
         return widget.get_style_context().list_classes()
@@ -614,6 +617,7 @@ class TheOneWindow(unittest.TestCase):
             SessionStore(Path(directory.name) / "session.json")
         )
         self.addCleanup(self.window.destroy)
+        self.sent = quiet_senders(self.window)
 
     # -- the shrunk view ------------------------------------------------
 
@@ -846,6 +850,7 @@ class TheCardFitsItsText(unittest.TestCase):
             SessionStore(Path(directory.name) / "session.json")
         )
         self.addCleanup(self.window.destroy)
+        self.sent = quiet_senders(self.window)
 
     def test_the_border_has_padding_inside_it(self):
         style = self.overlay_module.STYLE.decode()
@@ -941,6 +946,7 @@ class TheSettingsPanel(unittest.TestCase):
             SessionStore(self.root / "session.json")
         )
         self.addCleanup(self.window.destroy)
+        self.sent = quiet_senders(self.window)
 
     def _open(self):
         # Already open on construction; this re-reads the config as well,
@@ -1223,6 +1229,7 @@ class TheWindowShowsTheNewDetail(unittest.TestCase):
             SessionStore(Path(directory.name) / "session.json")
         )
         self.addCleanup(self.window.destroy)
+        self.sent = quiet_senders(self.window)
 
     def _desk(self, worked, watched, elapsed):
         from focus.core.activity import Live, Studied

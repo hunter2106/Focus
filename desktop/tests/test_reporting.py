@@ -80,8 +80,78 @@ class TheThrottle(unittest.TestCase):
         """
         reporter = ProgressReporter(send=self.daemon, in_background=False)
         reporter._in_flight = True
+        reporter._flight_began_ms = 100_000
         self.assertFalse(reporter.report(100_000, 50_000, 60_000))
         self.assertEqual(self.daemon.calls, [])
+
+
+class ASendThatNeverCameBack(unittest.TestCase):
+    """
+    The guard above, and the way out of it.
+
+    Skipping a send while one is in flight was right and had no exit: a send
+    that never finished left the flag raised and this reporter silent for the
+    rest of the process's life. With the effort clock that is not a lost
+    figure on a screen, it is a focus phase that no amount of work can
+    finish, because nothing else on this machine reports effort. One
+    afternoon was spent on exactly that, with the process alive and saying
+    nothing.
+    """
+
+    def setUp(self):
+        self.daemon = Daemon()
+        self.reporter = ProgressReporter(
+            send=self.daemon, in_background=False, stuck_after_ms=30_000
+        )
+
+    def flying(self, since_ms):
+        self.reporter._in_flight = True
+        self.reporter._flight_began_ms = since_ms
+
+    def test_a_send_still_on_its_way_is_waited_for(self):
+        self.flying(100_000)
+        self.assertFalse(self.reporter.abandoned(120_000))
+        self.assertFalse(self.reporter.due(120_000))
+
+    def test_one_that_never_finished_is_given_up_on(self):
+        self.flying(100_000)
+        self.assertTrue(self.reporter.abandoned(130_000))
+        self.assertTrue(self.reporter.due(130_000))
+
+    def test_and_the_next_one_actually_goes(self):
+        self.flying(100_000)
+        self.assertTrue(self.reporter.report(130_000, 50_000, 60_000))
+        self.assertEqual(1, len(self.daemon.calls))
+
+    def test_giving_up_is_said_out_loud(self):
+        # The note is the only record anything has of this, and something
+        # reads it now: the window writes it to the trouble log.
+        self.flying(100_000)
+        self.reporter.due(130_000)
+        self.assertIn("never finished", self.reporter.note)
+
+    def test_a_flag_with_no_stamp_is_abandoned_at_once(self):
+        # Reachable if a thread raised between raising the flag and being
+        # started. Safe in the only direction that matters: the reporter
+        # keeps reporting.
+        self.reporter._in_flight = True
+        self.reporter._flight_began_ms = 0
+        self.assertTrue(self.reporter.abandoned(1))
+
+    def test_a_clock_that_jumped_backwards_does_not_wait_for_ever(self):
+        self.flying(1_000_000)
+        self.assertTrue(self.reporter.abandoned(1_000))
+
+    def test_nothing_in_flight_is_not_abandonment(self):
+        # The distinction matters: this says "give up on it", not "there is
+        # nothing happening", and a caller that confused the two would note
+        # a problem on every ordinary tick.
+        self.assertFalse(self.reporter.abandoned(1_000_000))
+
+    def test_an_ordinary_send_clears_the_flag_and_the_stamp(self):
+        self.reporter.report(100_000, 50_000, 60_000)
+        self.assertFalse(self.reporter._in_flight)
+        self.assertFalse(self.reporter.abandoned(100_001))
 
 
 class WhatIsSent(unittest.TestCase):

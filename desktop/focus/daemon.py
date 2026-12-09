@@ -26,7 +26,9 @@ from .claims import ClaimBox
 from .core.holding import DEFAULT_HOLDER
 from .core.effort import (
     CLAIM_BANK_MS,
+    CLAIM_STALE_MS,
     EffectiveClock,
+    counts,
     outstanding,
     spend,
     started,
@@ -56,6 +58,13 @@ BOOT_ID_PATH = "/proc/sys/kernel/random/boot_id"
 #: eighty six thousand of each a day on the root filesystem for a number
 #: that matters to nobody between one second and the next.
 CLOCK_FLUSH_MS = 5_000
+
+#: How often to repeat "nothing is reporting" while it goes on being true.
+#:
+#: The condition can last an afternoon. Said once it reads as a moment that
+#: passed; said every tick it is the noise that made the journal useless. Five
+#: minutes leaves a handful of lines whose timestamps show how long it lasted.
+QUIET_REPEAT_MS = 5 * 60_000
 
 
 def boot_id() -> str:
@@ -187,6 +196,16 @@ class Loop:
         #: with one reporter and silently wrong with two: see
         #: core/effort.outstanding.
         self._spent: dict[str, int] = {}
+
+        #: When the silence was last mentioned, on the boot clock, or zero
+        #: while at least one reporter is talking.
+        #:
+        #: A focus phase advances on nothing but a claim, so a session with
+        #: no live reporter cannot end, whatever the person does. That is the
+        #: deadlock an afternoon was lost to, and the daemon could see it the
+        #: whole time and said nothing. One line when it starts and one when
+        #: it clears is the whole alarm.
+        self._quiet_said_boot_ms = 0
         self._flushed_boot_ms = 0
         self._flushed_phase: tuple[str, int] | None = None
 
@@ -286,6 +305,7 @@ class Loop:
             unspent_ms=backlog,
             bank_ms=bank,
         )
+        self._notice_the_silence(moved, plan, claims, start, now_wall, now_boot)
         # Spent against every live source, by what was actually credited.
         # Only the largest backlog decided the credit, but all of them are
         # watching the same person, so all of them pay for it: leaving the
@@ -303,6 +323,59 @@ class Loop:
         self._clock = moved
         self._flush_clock(moved, plan, now_boot)
         return moved
+
+    def _notice_the_silence(
+        self, clock, plan, claims, start: int, now_wall_ms: int, now_boot_ms: int
+    ) -> None:
+        """
+        Say out loud when a focus phase is being held with nobody reporting.
+
+        Not an inference about what is wrong, because the daemon cannot tell
+        a closed timer from a crashed one from somebody who walked away with
+        the lid open. What it can tell exactly is that no claim from anybody
+        is fresh, and during a focus phase that means the clock cannot move
+        and the apps stay frozen until something reports or a password is
+        typed.
+
+        No extra waiting period on top. A claim stops being fresh after
+        CLAIM_STALE_MS, so by the time this is true every reporter has
+        already been quiet for two minutes, and making it wait again would
+        put the warning four minutes behind the fault.
+
+        Edge triggered, like the enforcement reasons beside it: once when it
+        starts, once more every QUIET_REPEAT_MS while it lasts so a line
+        shows it is still going, and once when it ends. A line per tick is
+        how the journal became unreadable before.
+
+        In attendance mode there are no reporters by construction and the
+        clock advances by the whole span anyway, so there is nothing here to
+        notice.
+        """
+        if self.claims is None:
+            return
+        if not clock.stalled(plan):
+            self._quiet_said_boot_ms = 0
+            return
+        live = any(
+            counts(claim, start, now_wall_ms) for claim in claims.values()
+        )
+        if live:
+            if self._quiet_said_boot_ms:
+                self.log("something is reporting again; the clock can move")
+            self._quiet_said_boot_ms = 0
+            return
+        said = self._quiet_said_boot_ms
+        if said and now_boot_ms - said < QUIET_REPEAT_MS:
+            return
+        minutes = max(1, clock.quiet_for_ms(now_wall_ms) // 60_000)
+        self.log(
+            f"nothing has reported effort for {minutes} min: this focus "
+            "phase cannot advance until something does, or sudo focusctl stop"
+        )
+        # Stamped with now rather than with when the silence began, because
+        # this field is "when it was last said". One that remembered the
+        # start would either repeat every tick or never repeat at all.
+        self._quiet_said_boot_ms = max(1, now_boot_ms)
 
     def _flush_clock(self, clock, plan, now_boot_ms: int, force: bool = False) -> None:
         """

@@ -23,6 +23,12 @@ from __future__ import annotations
 
 import datetime
 
+# Before gi. This module is imported on its own by the test that opens the
+# history window, so it is a way into GDK that does not pass through
+# overlay.py, and a display opened here with no lock and no backend pinned is
+# what made the suite abort one run in four. See focus/x11.py.
+from . import x11  # noqa: F401
+
 import gi
 
 gi.require_version("Gtk", "3.0")

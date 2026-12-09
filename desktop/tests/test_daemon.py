@@ -69,6 +69,11 @@ class Harness(unittest.TestCase):
         self.boot_id = "boot-one"
         self.enforcer = FakeEnforcer()
         self.logged: list[str] = []
+        # Shared by every class below, because the helpers that use them are
+        # on this harness now: two copies of "claim a cumulative total" is
+        # two definitions of what a reporter does.
+        self.box = ClaimBox()
+        self.claimed = 0
         self.elapsed = 0
         self.slept: list[float] = []
 
@@ -106,6 +111,34 @@ class Harness(unittest.TestCase):
         loop.run_once()
         self.elapsed = elapsed_ms
         return loop.run_once()
+
+    def clock(self):
+        return self.clocks.load()
+
+    def claim(self, worked_ms, source=LOCAL, session=START.wall_ms, age_ms=0):
+        self.box.note(
+            source,
+            Claim(
+                session_start_wall_ms=session,
+                worked_ms=worked_ms,
+                received_wall_ms=START.wall_ms + self.elapsed - age_ms,
+            ),
+        )
+
+    def work(self, loop, step_ms, ticks, active_ms=None):
+        """
+        Run the loop for a while, claiming active_ms of work per step.
+
+        active_ms defaults to the whole step, which is you typing throughout.
+        Zero is you sitting still. The claim is cumulative, as it is on the
+        wire, so this adds to a running total rather than restating a window.
+        """
+        earned = step_ms if active_ms is None else active_ms
+        for _ in range(ticks):
+            self.elapsed += step_ms
+            self.claimed += earned
+            self.claim(self.claimed)
+            loop.run_once()
 
     def _save(self, settings=None, allowlist=None):
         self.store.save(StoredState(
@@ -237,6 +270,106 @@ class TheDaemonKeepsTheEffortClock(Harness):
         )
 
 
+class WhenNobodyIsReporting(Harness):
+    """
+    The deadlock the daemon could see all along and never mentioned.
+
+    A focus phase advances on nothing but a claim. So a session whose
+    reporters have all gone quiet cannot end, whatever the person at the desk
+    does, and the only way out is a password. That is not a hypothetical: an
+    afternoon went to exactly this, with the timer alive and silent and the
+    daemon holding the apps and saying nothing about why.
+
+    The daemon cannot tell a crashed timer from a closed one from a person
+    who walked away. What it can tell exactly is that no claim from anybody
+    is fresh, which during a focus phase means the clock cannot move. One
+    line when that starts and one when it ends.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.box = ClaimBox()
+
+    def said(self, fragment):
+        return len([line for line in self.logged if fragment in line])
+
+    def quiet(self, loop, ticks, step_ms=10 * SECOND):
+        for _ in range(ticks):
+            self.elapsed += step_ms
+            loop.run_once()
+
+    def test_a_short_silence_is_not_worth_a_word(self):
+        # Five seconds between reports is normal, and a reporter is allowed
+        # to miss a couple without anybody being told.
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        self.claim(10 * SECOND)
+        self.quiet(loop, 6)
+        self.assertEqual(0, self.said("nothing has reported"))
+
+    def test_a_long_one_is_said_out_loud(self):
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        self.claim(10 * SECOND)
+        self.quiet(loop, 20)
+        self.assertEqual(1, self.said("nothing has reported"))
+
+    def test_and_it_says_what_to_do_about_it(self):
+        # The one action that always works. Without it the line is a
+        # complaint rather than a way out.
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        self.quiet(loop, 20)
+        self.assertTrue(
+            any("focusctl stop" in line for line in self.logged), self.logged
+        )
+
+    def test_it_is_not_repeated_every_tick(self):
+        # A line a second for as long as a fault lasts is how the journal
+        # became unreadable before, and the night the machine locked up the
+        # last fourteen lines were all routine.
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        self.quiet(loop, 40)
+        self.assertLessEqual(self.said("nothing has reported"), 3)
+
+    def test_a_reporter_coming_back_is_said_too(self):
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        self.quiet(loop, 20)
+        self.claim(10 * SECOND)
+        loop.run_once()
+        self.assertEqual(1, self.said("reporting again"))
+
+    def test_a_break_is_not_a_silence_worth_reporting(self):
+        # A break advances on the ordinary clock with nobody claiming, which
+        # is the whole point of a break. Warning there would mean warning
+        # through every break of every session.
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        self.work(loop, 10 * SECOND, 150)
+        self.assertFalse(self.clock().stalled(
+            self.store.load().session.settings.build_plan()
+        ))
+        self.quiet(loop, 20)
+        self.assertEqual(0, self.said("nothing has reported"))
+
+    def test_attendance_mode_has_no_reporters_to_miss(self):
+        # With no claim box there is nothing that could report, by
+        # construction, and the clock advances by the whole span anyway.
+        self._save()
+        loop = self._loop(claims=None)
+        loop.run_once()
+        self.quiet(loop, 20)
+        self.assertEqual(0, self.said("nothing has reported"))
+
+
 class TheClockRunsOnWorkRatherThanTime(Harness):
     """
     The behaviour change, and the one worth being suspicious of.
@@ -255,34 +388,6 @@ class TheClockRunsOnWorkRatherThanTime(Harness):
         super().setUp()
         self.box = ClaimBox()
         self.claimed = 0
-
-    def clock(self):
-        return self.clocks.load()
-
-    def claim(self, worked_ms, source=LOCAL, session=START.wall_ms, age_ms=0):
-        self.box.note(
-            source,
-            Claim(
-                session_start_wall_ms=session,
-                worked_ms=worked_ms,
-                received_wall_ms=START.wall_ms + self.elapsed - age_ms,
-            ),
-        )
-
-    def work(self, loop, step_ms, ticks, active_ms=None):
-        """
-        Run the loop for a while, claiming active_ms of work per step.
-
-        active_ms defaults to the whole step, which is you typing throughout.
-        Zero is you sitting still. The claim is cumulative, as it is on the
-        wire, so this adds to a running total rather than restating a window.
-        """
-        earned = step_ms if active_ms is None else active_ms
-        for _ in range(ticks):
-            self.elapsed += step_ms
-            self.claimed += earned
-            self.claim(self.claimed)
-            loop.run_once()
 
     def test_a_focus_phase_does_not_advance_while_nothing_is_claimed(self):
         # The headline. Ten minutes at the desk with the keyboard untouched
