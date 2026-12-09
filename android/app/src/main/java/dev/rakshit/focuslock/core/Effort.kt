@@ -542,3 +542,70 @@ fun parseClock(raw: String?): EffortClock? {
         movedWallMs = json.wholeNumberOrNull("moved_wall_ms") ?: updatedWall,
     )
 }
+
+/**
+ * The effort to draw at this instant: what is banked, plus what the seconds
+ * since the last report have visibly earned.
+ *
+ * For drawing, and for nothing else. Every decision that holds an app reads
+ * the banked figure, because this one is ahead of what any device has agreed
+ * to and a block released on a prediction is the one failure this project
+ * cannot have. A test walks the sources to keep the block screen away from
+ * it.
+ *
+ * Why it exists: the service samples every five seconds, so the countdown it
+ * writes moves in five second steps and a screen being watched showed one
+ * step, then nothing, then another step. The arithmetic here is the ledger's
+ * own, run forward from the clock's stamp with the live idle reading, so it
+ * agrees with the next report rather than guessing at it, and a figure drawn
+ * this way is reached and overwritten rather than corrected.
+ *
+ * The clamp at the end is the whole safety argument, and it stops one
+ * millisecond short of the boundary rather than on it. A sweep over every
+ * instant of a plan found the difference: landing exactly on the boundary is
+ * landing in the next phase, with nothing elapsed in it, so a prediction that
+ * reached it would flip the screen to a break while the banked figure, which
+ * is what holds the apps, still said focus. One millisecond short is
+ * invisible on a ring and leaves the phase index where it belongs, in the
+ * hands of the figure both devices have agreed on.
+ */
+fun effortToDraw(
+    clock: EffortClock?,
+    plan: FocusPlan,
+    nowWallMs: Long,
+    nowRealtimeMs: Long,
+    idleMs: Long?,
+    thresholdMs: Long = IDLE_THRESHOLD_MS,
+    maxGapMs: Long = MAX_GAP_MS,
+): Long {
+    if (clock == null) return 0L
+    val banked = clock.effectiveMs
+    // Over means over. There is no phase left to fill, and the only honest
+    // reading of a finished plan is the figure that finished it.
+    val snapshot = plan.snapshotAt(banked) ?: return banked
+    val span = clock.spanSince(nowWallMs, nowRealtimeMs)
+    // A span nobody watched is not evidence of work, and a clock that was
+    // never stamped has no span at all. Both draw what is banked, which is
+    // why a dead service freezes the countdown rather than running it on.
+    if (span <= 0L || span > maxGapMs) return banked
+    val earned = if (!snapshot.kind.isFocus) {
+        // A break runs on the ordinary clock, so every millisecond counts and
+        // no reading of your hands is involved.
+        span
+    } else if (idleMs == null) {
+        // No reading is a third answer, distinct from "you were away". It
+        // credits nothing, exactly as the ledger treats it.
+        0L
+    } else {
+        // previous carries the instant only. creditMs works from the later
+        // sample's last input, so the earlier sample's own idle figure is not
+        // part of the arithmetic and inventing one would suggest it was.
+        creditMs(
+            previous = Sample(nowRealtimeMs - span, 0L),
+            current = Sample(nowRealtimeMs, idleMs),
+            thresholdMs = thresholdMs,
+            maxGapMs = maxGapMs,
+        ).workedMs
+    }
+    return banked + minOf(earned, maxOf(0L, snapshot.remainingMs - 1L))
+}
