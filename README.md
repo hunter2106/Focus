@@ -2,7 +2,9 @@
 
 A pomodoro timer that blocks the apps you choose while a focus phase is
 running, lets them through during the breaks, and resists being stopped in a
-moment of weakness. One session, enforced on a phone and a PC.
+moment of weakness. One session, enforced on a phone and a PC. A focus block
+advances by the work you did rather than by the time that passed, so the break
+is something the work buys.
 
 Built for one phone, a Motorola Edge 60 Pro, installed by sideloading, and one
 machine, Ubuntu 22.04 on Wayland. Not aimed at the Play Store, which rejects
@@ -17,10 +19,10 @@ accessibility-based blockers.
 - `extension/` is the browser half, a Chrome extension that enforces the site
   allowlist. Manifest V3, no dependencies, no build step.
 
-The two share no code and do not need to. A session is one immutable fact, a
-plan and a start time, and the phase is derived from it rather than stored, so
-both sides compute the same answer from the same two values with nothing
-flowing between them continuously. `desktop/focus/core/plan.py` is a
+The two share no code and do not need to. A session is a plan, a start time and
+the effort banked against it, and the phase is derived from those rather than
+stored, so both sides compute the same answer from the same three values with
+nothing flowing between them continuously. `desktop/focus/core/plan.py` is a
 deliberate mirror of `android/.../core/FocusPlan.kt`, and a test pins the
 numbers so the two cannot drift apart unnoticed.
 
@@ -85,21 +87,21 @@ back computes the same answer as one that never stopped.
 It now keeps one thing, and only one: the **effort clock**, in
 `/var/lib/focus/effective.json`. Root owned and world readable for the same
 reasons the session file is, written atomically, and the daemon is its only
-writer. A focus phase is going to advance by the work you did rather than by
-the time that passed, and that figure is the integral of a signal nobody kept,
-so unlike everything else here it cannot be derived and has to be written
-down. A clock whose session does not match the running one is treated as no
-clock at all, which is what stops a leftover file handing a fresh session a
-head start.
+writer. A focus phase advances by the work you did rather than by the time that
+passed, and that figure is the integral of a signal nobody kept, so unlike
+everything else here it cannot be derived and has to be written down. A clock
+whose session does not match the running one is treated as no clock at all,
+which is what stops a leftover file handing a fresh session a head start.
 
-Everything on this machine now reads it. It is still credited with every span
-in full, so it tracks wall elapsed exactly and the phases fall where they
-always did; what has changed is where the number comes from, not yet what it
-says. The arithmetic lives in `core/effort.py`, which is pure and measures
-nothing: the daemon is handed spans and claims and believes neither beyond
-what it can bound itself. A clock it cannot write is logged once and carried
-past, because a daemon that exits over a file it only uses for convenience is
-a daemon that has stopped holding your apps.
+Everything on both devices now reads it, and what it credits is work. A span
+advances it by the part of that span somebody witnessed you working, so a focus
+phase nobody worked does not advance at all, and a block ends when the work is
+done rather than when the clock says so. Breaks are left alone and run on the
+ordinary clock. The arithmetic lives in `core/effort.py`, which is pure and
+measures nothing: the daemon is handed spans and claims and believes neither
+beyond what it can bound itself. A clock it cannot write is logged once and
+carried past, because a daemon that exits over a file it only uses for
+convenience is a daemon that has stopped holding your apps.
 
 `Session.snapshot()` takes one argument now, the effort, where it used to take
 two clocks. That is deliberate rather than tidiness: a caller that had not
@@ -215,18 +217,27 @@ with no figures at all, which made the one bar that matters most the only one
 you could not read: the task bars reset with the session and the day's does
 not.
 
-A third strip, **At the desk**, says how much of this session's focus time
-you were really here for, against how much of it has passed. There is no such
-strip before any focus time has gone by, because "0 of 0, 0%" is a fact about
-the session having just started rather than a fact about you. Time the tracker
-could not see at all is named separately, and only once it reaches a minute,
-below which it is the sampling interval rather than you having left the room.
+A third strip, **At the desk**, says how much of this session's focus time you
+were really here for, against how much clock those focus blocks have taken.
+That denominator comes from the effort clock, and it is the one figure here
+nothing can derive: a focus phase now advances by exactly the work credited to
+it, so comparing the effort against the plan's own idea of focus time spent
+would be comparing it against itself and would read one hundred per cent for
+every session for ever. "25 minutes of work, 48 minutes of clock" is the
+reading the strip exists for. There is no such strip before any focus time has
+gone by, because "0 of 0, 0%" is a fact about the session having just started
+rather than a fact about you. Time the tracker could not see at all is named
+separately, and only once it reaches a minute, below which it is the sampling
+interval rather than you having left the room.
 
-Under the clock, the session line says which phase, how long the whole plan
-has left, and the wall clock time it ends at: `1 of 7 · 1 h 54 min left ·
-ends 08:22`. A duration answers how long and a time answers when, and the
-second is the one you compare against the rest of your day without doing
-arithmetic in your head.
+Under the clock, the session line says which phase, how much work the whole
+plan has left, and the earliest wall clock time that can land on: `1 of 7 ·
+1 h 54 min of work left · 08:22 earliest`. A duration answers how long and a
+time answers when, and the second is the one you compare against the rest of
+your day without doing arithmetic in your head. Both are amounts of work now,
+so the time is a lower bound and is labelled as one: "ends 08:22", of a figure
+that only falls while you type, would be the window making a promise the clock
+cannot keep.
 
 Below the bars, a line names what is actually being held. That was in the
 tooltip only, which hid the answer to the question the whole project exists
@@ -329,13 +340,35 @@ silence is therefore worth exactly one threshold, whether the readings come
 every tenth of a second or every three seconds, and there is a test asserting
 that at four different rates.
 
+The same measurement now decides when a focus block ends. It used to score the
+day and nothing else: a 25 minute block was over 25 minutes after it started
+whether you worked for 25 of them or 5, so the hours were counted honestly and
+the break was not earned. A focus phase now advances only while something is
+witnessing work, which means a block has no guaranteed end time at all. Walk
+away for an hour and it stays blocked for that hour, and the only thing that
+ends an abandoned session is `focusctl stop`, which costs a password. Breaks
+are deliberately left on the ordinary clock, so a break you walk away from is
+a break you lose. What a reporter can and cannot buy is in "How the worked
+minutes reach the phone".
+
+The honest limit, which should not have to be discovered: whatever reports
+your effort runs as you, so it can lie. What the design gives is a floor
+rather than a guarantee. Every credit is clamped to a span the daemon timed on
+its own monotonic clock, the clock only ever rises, and it starts at zero, so
+the best a forged claim can do is the wall clock behaviour this app had before
+any of this existed. Nothing can make a block end sooner than it used to. This
+half is a commitment device, not a security boundary. The freezing is not in
+that category and is untouched by any of it: that one is the kernel's.
+
 Three numbers are kept rather than one, because they answer different
 questions:
 
 - **worked** is time your last input was recent enough to count.
 - **watched** is time anything was looking at all.
-- **focus elapsed** is how much of the plan's focus time has passed, breaks
-  excluded, so a long break cannot read as an hour of failure.
+- **focus elapsed** is how much wall clock the plan's focus blocks have
+  taken, breaks excluded, so a long break cannot read as an hour of failure.
+  The effort clock keeps it rather than the plan implying it, because a focus
+  block no longer takes the time the plan says.
 
 Watched exists so that "you were not at your desk" and "nothing was counting"
 stay separate. A suspend, a closed timer or a starved process leaves a gap, and
@@ -858,10 +891,25 @@ being told an address. `focusctl pair` prints everything the phone needs: the
 service name, the port, this machine's addresses, the token, and a `curl`
 command to check it.
 
-Sync sends two facts once rather than a stream of state, because the phase is
-derived rather than stored. Only the wall clock crosses the wire: boot time is
-local and unrelated between devices, so the receiver rebuilds its own with
-`adopt()` and stays tamper resistant on its own terms.
+Sync sends a session once rather than a stream of state, because the phase is
+derived rather than stored. That used to be two facts, the plan and when it
+started. It is three now, with the effort banked, because the third cannot be
+worked out from the other two, and a phone adopting a session has to adopt the
+effort with it or it restarts the plan from zero. Only the wall clock crosses
+the wire: boot time is local and unrelated between devices, so the receiver
+rebuilds its own with `adopt()` and stays tamper resistant on its own terms.
+
+**The wire has a version, and it went to 2 with the effort clock.** No route
+changed and no field was added for the phone to ignore politely. `remaining_ms`
+kept its name and changed what it counts, from time remaining to effort
+remaining, so a build of the app that read it as time would unblock apps early
+against a current daemon, which is the one failure this project cannot
+tolerate. Making the field optional would have been the graceful choice and
+would have shipped exactly that bug. So the number is checked, a mismatch is
+refused outright, and the two halves have to be installed together: the APK
+and `desktop/packaging/install.sh` in the same sitting. Until they are, each
+device enforces its own copy, which is the safe direction and looks like a
+phone that will not pair.
 
 Three things about the API are deliberate.
 
@@ -1258,26 +1306,39 @@ the uninstall.
 
 ## The one design decision worth knowing
 
-The timer is **derived, never stored**. A session is one immutable fact: the
-plan, plus when it started. Which phase is running, how much time is left and
-whether apps are blocked are all pure functions of that fact, computed on
-demand in `core/FocusPlan.kt`.
+The timer is **one stored number, and everything else derived from it**.
+Which phase is running, how much work is left, how far through the plan you
+are, which segment the ring draws and whether apps are blocked are all pure
+functions of the effort banked so far, computed on demand in
+`core/FocusPlan.kt`.
 
-This is deliberate. The usual bug in a timer app is a stored "seconds
-remaining" that is ticked down, plus a separate "is focus active" flag, which
-drift apart until the timer says break while the blocker says focus. Here
-those two facts are never written down separately, so they cannot disagree.
+It was "derived, never stored" until a focus phase began advancing by work
+rather than by time, and that half has genuinely gone: effort is the integral
+of a signal nobody keeps, so it has to be accumulated and written down. What
+survives is the half worth having. There is exactly one stored value and
+exactly one writer for it, and the usual bug in a timer app is still
+unrepresentable: a stored "seconds remaining" ticked down beside a separate
+"is focus active" flag, drifting apart until the timer says break while the
+blocker says focus. Those two facts are still never written down separately,
+so they still cannot disagree.
 
-It has three further consequences:
+It has four further consequences:
 
-- **No ticking.** The service wakes once per phase boundary on an exact alarm,
-  and the notification counts itself down. Nothing runs every second, which
-  matters on a Motorola, where background loops get killed.
-- **A reboot does not reset anything.** The start time is stored, so the phase
-  is recomputed correctly on boot.
-- **Winding the clock forward does not end a focus phase early.** The start is
-  recorded against both the monotonic clock and the wall clock, and the
-  monotonic one wins unless the phone has rebooted.
+- **It ticks, and only where something was awake anyway.** No phase is counted
+  down; what advances is the one number, on the laptop by the daemon's
+  existing one second poll and on the phone by the sampling loop that has to
+  look for the absence of input regardless. The exact alarm that used to end a
+  focus phase is a backstop now, because when a focus phase ends depends on
+  work not yet done. A break still gets a real alarm at a real boundary.
+- **A reboot does not reset anything.** The start time and the effort are both
+  stored, so the phase resumes where it was. The focus phase earns nothing
+  across the reboot, which is the right answer, because nobody was working.
+- **Winding the clock forward does not end a focus phase early.** It never
+  could, and now it cannot even help, since the clock is not what the phase is
+  made of. Every credit is clamped to a span measured on the monotonic clock.
+- **There is no longer a time at which a session is guaranteed to be over.**
+  That is the price of the whole design, paid knowingly. `focusctl stop`, with
+  a password, is the way out.
 
 ## Not locking yourself out
 
@@ -1289,7 +1350,9 @@ impossible rather than merely unlikely.
 
 Ways out, in order of escalation:
 
-1. A session always ends by itself when the plan finishes.
+1. A session always ends by itself once the plan's work is done, which takes
+   at least as long as the plan says and, with time away from both devices,
+   longer.
 2. End it early from the Timer tab, behind a confirmation.
 3. During a break, end it from the notification. Deliberately not offered
    during focus, because that is the impulse the app exists to resist.
@@ -1531,12 +1594,22 @@ still has the home address saved, and that fails by timeout rather than by
 refusal, so trying one at a time pays the full timeout before reaching the
 cable that was plugged in the whole time.
 
-**But staying connected is not what keeps you blocked.** A session here is two
-numbers, the plan and when it started, and everything else is derived from
-them. Once the phone has adopted a session it writes those two numbers into its
-own store and enforces from there. Wifi dying, leaving the house, the laptop
-sleeping: none of them unblock anything. A connection is needed for exactly two
-moments, agreeing at the start and showing the bars.
+**But staying connected is not what keeps you blocked.** A session here is
+three numbers, the plan, when it started, and the effort banked, and everything
+else is derived from them. Once the phone has adopted a session it writes all
+three into its own store, advances the third from what it can see while the
+screen is on, and enforces from there. Wifi dying, leaving the house, the
+laptop sleeping: none of them unblock anything, and the conclusion is stronger
+than it was, because a disconnected phone credits only what it witnesses
+itself and therefore blocks for at least as long as the truth.
+
+What is new is that the two devices can sit in different phases while they are
+apart, which is worth stating rather than discovering. Every credit raises the
+effort and nothing lowers it, so each device's figure is a floor under the real
+one: the phone can still be in a focus phase the laptop has finished, never the
+reverse. On reconnect the larger figure wins and both converge upward. A
+connection is needed for exactly three moments now, agreeing at the start,
+showing the bars, and telling the laptop what the phone watched you do.
 
 That is why there is no Bluetooth. RFCOMM between Android and BlueZ is real
 work, it is fragile, and it would buy nothing that the cable and the network
@@ -1754,7 +1827,11 @@ plainly:
   laptop's one, because the laptop was already ticking for its clock and this
   is a phone. The interval does not change the arithmetic, which works from
   the clock rather than from how many samples there were; it only locates the
-  moment you stopped, to within one interval.
+  moment you stopped, to within one interval. The loop stops entirely while
+  the screen is off and waits on an `ACTION_SCREEN_ON` receiver rather than on
+  a timer, because `InputWatch` refuses input with the screen off and a sample
+  taken then can find nothing. That is strictly less work than before, which
+  ran the loop through screen off in order to credit nothing.
 - **Reading without touching reads as away.** Ten seconds of stillness is
   already away, and that is the forgiving end of what was asked for. It is a
   real limit of measuring attention through a touchscreen, not a number to be
@@ -1892,10 +1969,10 @@ name is wrong.
 
 Run by hand on the Edge 60 Pro (Android 17, API 37) over wireless debugging:
 the accessibility service fires, a blocked app is replaced by the block screen
-while focus runs, the session ends on its own exact alarm, the foreground
-service stops, and the blocked app opens normally afterwards. The never-block
-set was confirmed against this phone's real package names rather than only in
-theory: `com.motorola.launcher3` for the launcher, and both
+while focus runs, the session ends by itself once its work is done, the
+foreground service stops, and the blocked app opens normally afterwards. The
+never-block set was confirmed against this phone's real package names rather
+than only in theory: `com.motorola.launcher3` for the launcher, and both
 `com.google.android.dialer` and `com.truecaller` for the dialer, which means
 Truecaller can never be blocked here.
 

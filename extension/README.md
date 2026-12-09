@@ -32,6 +32,13 @@ session this build cannot parse all produce no rules at all. A blocker stuck
 on is worse than one stuck off, because the person it traps cannot work and
 cannot easily discover why.
 
+Since the effort clock the reply carries a protocol number, and one that does
+not match this build counts as a session it cannot parse: no rules, nothing
+blocked. An extension still loaded from before that change therefore keeps a
+stale copy of this code and fails open the whole time it sits beside a current
+daemon. Reloading it at `chrome://extensions` is the whole of the fix, and it
+belongs in the same sitting as the daemon install.
+
 The extension also always allows loopback, whatever the allowlist says. Its
 own requests are subject to its own rules, so without that exemption the
 catch-all would block the polling that tells it the focus phase has ended,
