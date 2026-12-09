@@ -564,6 +564,56 @@ class TheFixtureBothLanguagesAreTestedOn(unittest.TestCase):
         _, data = self._fixture()
         self.assertEqual(data["minute_ms"], MINUTE_MS)
 
+    def test_every_division_matches_what_this_file_computes(self):
+        # The share cases above only cover days nobody has adjusted. These
+        # cover the asks, and they carry the whole division rather than the
+        # figures, because every part of it is a place the two languages
+        # could disagree: what was given, what was asked, what did not fit,
+        # who was starved, and the sentence that explains it.
+        path, data = self._fixture()
+        for case in data["divisions"]:
+            day = Day(
+                tasks=tuple(
+                    Task(name=f"task {index + 1}", minutes=ask)
+                    for index, ask in enumerate(case["asks"])
+                ),
+                daily_minutes=case["minutes"],
+            )
+            division = day.divide()
+            where = f"{case['minutes']} min with asks {case['asks']} disagrees with {path.name}"
+            self.assertEqual(
+                [grant.allocated_ms for grant in division.grants],
+                case["allocated"], where,
+            )
+            self.assertEqual(
+                [grant.asked_ms for grant in division.grants], case["asked"], where
+            )
+            self.assertEqual(
+                [grant.short_ms for grant in division.grants], case["short"], where
+            )
+            self.assertEqual(list(division.starved), case["starved"], where)
+            self.assertEqual(division.unallocated_ms, case["unallocated_ms"], where)
+            self.assertEqual(division.over_asked_ms, case["over_asked_ms"], where)
+            self.assertEqual(division.full, case["full"], where)
+            self.assertEqual(division.describe(), case["describe"], where)
+
+    def test_the_divisions_cover_every_sentence_that_can_be_said(self):
+        # A fixture that only held happy days would pin none of the wording
+        # the two devices have to agree on.
+        _, data = self._fixture()
+        said = {case["describe"] for case in data["divisions"]}
+        for fragment in (
+            "no tasks",
+            "more than the day holds",
+            "all of the day is allotted",
+            "of the day is unassigned",
+            "every minute of the day is accounted for",
+        ):
+            self.assertTrue(
+                any(fragment in sentence for sentence in said),
+                f"no division in the fixture says {fragment!r}",
+            )
+
 
 class ChoosingWhatTheDayIsFor(unittest.TestCase):
     """

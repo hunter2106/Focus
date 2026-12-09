@@ -10,13 +10,17 @@ package dev.rakshit.focuslock.core
  *
  * The one rule worth stating outright, because the rest is consequences:
  *
- *     the hours are set once, for the day, and every per task figure is
- *     derived from that total and the order of the list.
+ *     the day has one total, and what each task gets is worked out from that
+ *     total, the order of the list, and whatever has been asked for by hand.
  *
- * Nothing stores "task two gets two hours". Storing it would let the total and
- * the parts disagree with nothing able to notice, because both would be
- * internally consistent. Change the total or reorder the list and every
- * allocation follows, because there is only ever one number written down.
+ * A task may ask for a number of minutes. What stops the total and the parts
+ * disagreeing is that nothing hands out more than there is: the asks are
+ * granted in priority order out of one pool, an ask that does not fit is cut
+ * to what is left, and the tasks that asked for nothing share the remainder.
+ * A day nobody has adjusted divides exactly as it always did.
+ *
+ * The laptop owns the file this comes from and is the only thing that writes
+ * it. This side reads, divides and draws.
  *
  * Two implementations of one calculation drift. Neither side can call the
  * other, so both are tested against app/src/test/resources/allocations.json,
@@ -47,6 +51,16 @@ data class Task(
     val name: String,
     val domains: List<String> = emptyList(),
     val urls: List<String> = emptyList(),
+
+    /**
+     * Minutes asked for by hand, or null to take a share of what is left.
+     *
+     * Null rather than zero, because zero is a different thing you might
+     * mean: a task kept in the list with no time on it today. Mirrors
+     * Task.minutes in tasks.py, where the same distinction is the reason
+     * junk in the file reads as null and not as none of the day.
+     */
+    val minutes: Int? = null,
 )
 
 /**
@@ -78,9 +92,22 @@ fun weightsFor(count: Int): List<Int> =
  * numerator for six tasks reaches six times that, which still fits an Int,
  * but only just, and a day limit raised later would overflow it silently.
  */
-fun allocationsMs(count: Int, dailyMinutes: Int): List<Long> {
+fun allocationsMs(count: Int, dailyMinutes: Int): List<Long> =
+    splitMs(count, clampDailyMinutes(dailyMinutes).toLong() * MINUTE_MS)
+
+/**
+ * Largest remainder over a pool of milliseconds, highest priority first.
+ *
+ * Separate from [allocationsMs] because what the descent divides is no longer
+ * always the whole day: the tasks that asked for nothing share whatever the
+ * asks left, and that pool can be smaller than the day's own lower bound.
+ * Mirrors split_ms in tasks.py, which had to be separated for the same
+ * reason: passing a ten minute remainder through the day's clamp turned it
+ * into half an hour of time that did not exist.
+ */
+fun splitMs(count: Int, totalMs: Long): List<Long> {
     if (count <= 0) return emptyList()
-    val total = clampDailyMinutes(dailyMinutes).toLong() * MINUTE_MS
+    val total = maxOf(0L, totalMs)
     val weights = weightsFor(count)
     val divisor = weights.sum().toLong()
 
@@ -105,13 +132,106 @@ fun allocationsMs(count: Int, dailyMinutes: Int): List<Long> {
  * in one line: there is no way to write down a day whose parts disagree with
  * its total, because the parts are not written down at all.
  */
+data class Grant(
+    val task: Task,
+    val allocatedMs: Long,
+    /** What was asked for, in milliseconds, or null for a task taking a share. */
+    val askedMs: Long? = null,
+) {
+    val automatic: Boolean get() = askedMs == null
+
+    /** How much of the ask did not fit. Zero for a task taking a share. */
+    val shortMs: Long get() = if (askedMs == null) 0L else maxOf(0L, askedMs - allocatedMs)
+
+    /**
+     * Given nothing, while not having asked for nothing.
+     *
+     * A task set to zero is doing what it was told. A task that got zero
+     * because the day was already handed out is the screen's to explain.
+     */
+    val starved: Boolean get() = allocatedMs <= 0L && askedMs != 0L
+}
+
+/** The day, divided. Mirrors Division in tasks.py, including describe(). */
+data class Division(
+    val grants: List<Grant> = emptyList(),
+    val totalMs: Long = 0L,
+) {
+    val allocatedMs: Long get() = grants.sumOf { it.allocatedMs }
+
+    val unallocatedMs: Long get() = maxOf(0L, totalMs - allocatedMs)
+
+    val overAskedMs: Long get() = grants.sumOf { it.shortMs }
+
+    val starved: List<String> get() = grants.filter { it.starved }.map { it.task.name }
+
+    val full: Boolean get() = unallocatedMs <= 0L && grants.none { it.automatic }
+
+    /**
+     * One line for the screen, in order of what to fix first. The wording is
+     * the laptop's, down to the punctuation: change one and change the other
+     * in the same commit.
+     */
+    fun describe(): String {
+        if (grants.isEmpty()) return "no tasks, so all ${formatSpan(totalMs)} is unassigned"
+        if (overAskedMs > 0L) {
+            return "asked for ${formatSpan(overAskedMs)} more than the day holds, " +
+                "so the lower priorities were cut"
+        }
+        if (starved.isNotEmpty()) {
+            return "all of the day is allotted, so ${starved.joinToString(", ")} gets " +
+                "nothing: take time off another task to make room"
+        }
+        if (unallocatedMs > 0L) return "${formatSpan(unallocatedMs)} of the day is unassigned"
+        return "every minute of the day is accounted for"
+    }
+}
+
 data class Day(
     val tasks: List<Task> = emptyList(),
     val dailyMinutes: Int = DEFAULT_DAILY_MINUTES,
 ) {
     val totalMs: Long get() = clampDailyMinutes(dailyMinutes).toLong() * MINUTE_MS
 
-    fun allocations(): List<Long> = allocationsMs(tasks.size, dailyMinutes)
+    /**
+     * Hand the day out: the asks first, in priority order, then the rest.
+     *
+     * Mirrors Day.divide() in tasks.py. Minutes on the way in, milliseconds
+     * everywhere after: the ask is typed in minutes because that is what a
+     * person says, and mixing the two is how a two hour ask became two
+     * minutes on the other side until a test caught it.
+     */
+    fun divide(): Division {
+        val total = totalMs
+        val asks = tasks.map { task ->
+            task.minutes?.let { maxOf(0, it).toLong() * MINUTE_MS }
+        }
+        val granted = arrayOfNulls<Long>(tasks.size)
+        var left = total
+        asks.forEachIndexed { index, ask ->
+            if (ask != null) {
+                val give = maxOf(0L, minOf(ask, left))
+                granted[index] = give
+                left -= give
+            }
+        }
+        val automatic = asks.indices.filter { asks[it] == null }
+        automatic.zip(splitMs(automatic.size, left)).forEach { (index, share) ->
+            granted[index] = share
+        }
+        return Division(
+            grants = tasks.mapIndexed { index, task ->
+                Grant(
+                    task = task,
+                    allocatedMs = granted[index] ?: 0L,
+                    askedMs = asks[index],
+                )
+            },
+            totalMs = total,
+        )
+    }
+
+    fun allocations(): List<Long> = divide().grants.map { it.allocatedMs }
 
     /** Milliseconds meant for one task by name, or zero if it is not in the day. */
     fun allocationFor(name: String): Long {

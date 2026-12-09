@@ -321,7 +321,15 @@ class FocusService : Service() {
 
     private fun stopWatchingTheScreen() {
         if (!watchingTheScreen) return
-        runCatching { unregisterReceiver(screenWatch) }
+        // Unregistering a receiver that is already gone throws, and the
+        // throw is the only outcome worth ignoring here: the receiver is on
+        // its way out either way. Written as a try rather than a runCatching
+        // whose Result nobody reads, which Kotlin 2.5 is right to warn about.
+        try {
+            unregisterReceiver(screenWatch)
+        } catch (gone: IllegalArgumentException) {
+            // Already unregistered, which is the state we wanted.
+        }
         watchingTheScreen = false
         // Left true on the way out, so a loop suspended on it cannot be left
         // waiting for a receiver that is no longer registered.

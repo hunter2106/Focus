@@ -256,7 +256,7 @@ fun syncAction(
     // between a session this phone started alone, which is worth offering,
     // and one the two were sharing until the PC's went away, which was
     // ended and must not be offered back.
-    val wasShared = localRunning && lastSharedStartWallMs == local!!.start.wallMs
+    val wasShared = localRunning && lastSharedStartWallMs == local.start.wallMs
 
     return when {
         remote is RemoteState.Unknown -> SyncAction.NOTHING
@@ -450,6 +450,15 @@ fun parseDay(json: JSONObject?): Day {
                     name = name,
                     domains = stringsFrom(sites?.optJSONArray("domains")),
                     urls = stringsFrom(sites?.optJSONArray("urls")),
+                    // Absent means "work it out", which is what every payload
+                    // written before the asks existed says by saying nothing,
+                    // and what junk says too: a number that cannot be read is
+                    // not a task asking for none of the day. Negative is
+                    // zero, as on the laptop. Without this line the two
+                    // devices would divide the same day differently, which is
+                    // the one thing a mirrored calculation must never do.
+                    minutes = entry.wholeNumberOrNull("minutes")
+                        ?.let { maxOf(0L, it).coerceAtMost(Int.MAX_VALUE.toLong()).toInt() },
                 )
             )
         }

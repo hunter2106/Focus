@@ -313,11 +313,16 @@ private fun OpenTabsCard() {
                     onClick = {
                         // From a tap in our own foreground window, which is
                         // a start Android allows without argument.
-                        runCatching {
+                        // No activity to open a link is a phone without a
+                        // browser, and there is nothing to say about it that
+                        // the empty screen does not already say.
+                        try {
                             context.startActivity(
                                 Intent(Intent.ACTION_VIEW, tab.url.toUri())
                                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                             )
+                        } catch (noBrowser: android.content.ActivityNotFoundException) {
+                            // Nothing on this phone opens links.
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),

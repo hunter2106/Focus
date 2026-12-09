@@ -3536,5 +3536,448 @@
     2742857
    ]
   }
+ ],
+ "divisions": [
+  {
+   "minutes": 360,
+   "asks": [
+    null,
+    null,
+    null
+   ],
+   "allocated": [
+    10800000,
+    7200000,
+    3600000
+   ],
+   "asked": [
+    null,
+    null,
+    null
+   ],
+   "short": [
+    0,
+    0,
+    0
+   ],
+   "starved": [],
+   "unallocated_ms": 0,
+   "over_asked_ms": 0,
+   "full": false,
+   "describe": "every minute of the day is accounted for"
+  },
+  {
+   "minutes": 360,
+   "asks": [
+    120,
+    null,
+    null
+   ],
+   "allocated": [
+    7200000,
+    9600000,
+    4800000
+   ],
+   "asked": [
+    7200000,
+    null,
+    null
+   ],
+   "short": [
+    0,
+    0,
+    0
+   ],
+   "starved": [],
+   "unallocated_ms": 0,
+   "over_asked_ms": 0,
+   "full": false,
+   "describe": "every minute of the day is accounted for"
+  },
+  {
+   "minutes": 360,
+   "asks": [
+    120,
+    120,
+    120
+   ],
+   "allocated": [
+    7200000,
+    7200000,
+    7200000
+   ],
+   "asked": [
+    7200000,
+    7200000,
+    7200000
+   ],
+   "short": [
+    0,
+    0,
+    0
+   ],
+   "starved": [],
+   "unallocated_ms": 0,
+   "over_asked_ms": 0,
+   "full": true,
+   "describe": "every minute of the day is accounted for"
+  },
+  {
+   "minutes": 360,
+   "asks": [
+    60,
+    60,
+    60
+   ],
+   "allocated": [
+    3600000,
+    3600000,
+    3600000
+   ],
+   "asked": [
+    3600000,
+    3600000,
+    3600000
+   ],
+   "short": [
+    0,
+    0,
+    0
+   ],
+   "starved": [],
+   "unallocated_ms": 10800000,
+   "over_asked_ms": 0,
+   "full": false,
+   "describe": "3 h of the day is unassigned"
+  },
+  {
+   "minutes": 360,
+   "asks": [
+    300,
+    60,
+    null
+   ],
+   "allocated": [
+    18000000,
+    3600000,
+    0
+   ],
+   "asked": [
+    18000000,
+    3600000,
+    null
+   ],
+   "short": [
+    0,
+    0,
+    0
+   ],
+   "starved": [
+    "task 3"
+   ],
+   "unallocated_ms": 0,
+   "over_asked_ms": 0,
+   "full": false,
+   "describe": "all of the day is allotted, so task 3 gets nothing: take time off another task to make room"
+  },
+  {
+   "minutes": 360,
+   "asks": [
+    300,
+    120,
+    120
+   ],
+   "allocated": [
+    18000000,
+    3600000,
+    0
+   ],
+   "asked": [
+    18000000,
+    7200000,
+    7200000
+   ],
+   "short": [
+    0,
+    3600000,
+    7200000
+   ],
+   "starved": [
+    "task 3"
+   ],
+   "unallocated_ms": 0,
+   "over_asked_ms": 10800000,
+   "full": true,
+   "describe": "asked for 3 h more than the day holds, so the lower priorities were cut"
+  },
+  {
+   "minutes": 360,
+   "asks": [
+    null,
+    null,
+    0
+   ],
+   "allocated": [
+    14400000,
+    7200000,
+    0
+   ],
+   "asked": [
+    null,
+    null,
+    0
+   ],
+   "short": [
+    0,
+    0,
+    0
+   ],
+   "starved": [],
+   "unallocated_ms": 0,
+   "over_asked_ms": 0,
+   "full": false,
+   "describe": "every minute of the day is accounted for"
+  },
+  {
+   "minutes": 360,
+   "asks": [
+    360,
+    null,
+    null
+   ],
+   "allocated": [
+    21600000,
+    0,
+    0
+   ],
+   "asked": [
+    21600000,
+    null,
+    null
+   ],
+   "short": [
+    0,
+    0,
+    0
+   ],
+   "starved": [
+    "task 2",
+    "task 3"
+   ],
+   "unallocated_ms": 0,
+   "over_asked_ms": 0,
+   "full": false,
+   "describe": "all of the day is allotted, so task 2, task 3 gets nothing: take time off another task to make room"
+  },
+  {
+   "minutes": 30,
+   "asks": [
+    120,
+    null
+   ],
+   "allocated": [
+    1800000,
+    0
+   ],
+   "asked": [
+    7200000,
+    null
+   ],
+   "short": [
+    5400000,
+    0
+   ],
+   "starved": [
+    "task 2"
+   ],
+   "unallocated_ms": 0,
+   "over_asked_ms": 5400000,
+   "full": false,
+   "describe": "asked for 1 h 30 min more than the day holds, so the lower priorities were cut"
+  },
+  {
+   "minutes": 30,
+   "asks": [
+    10,
+    null,
+    null
+   ],
+   "allocated": [
+    600000,
+    800000,
+    400000
+   ],
+   "asked": [
+    600000,
+    null,
+    null
+   ],
+   "short": [
+    0,
+    0,
+    0
+   ],
+   "starved": [],
+   "unallocated_ms": 0,
+   "over_asked_ms": 0,
+   "full": false,
+   "describe": "every minute of the day is accounted for"
+  },
+  {
+   "minutes": 45,
+   "asks": [
+    null,
+    40
+   ],
+   "allocated": [
+    300000,
+    2400000
+   ],
+   "asked": [
+    null,
+    2400000
+   ],
+   "short": [
+    0,
+    0
+   ],
+   "starved": [],
+   "unallocated_ms": 0,
+   "over_asked_ms": 0,
+   "full": false,
+   "describe": "every minute of the day is accounted for"
+  },
+  {
+   "minutes": 960,
+   "asks": [
+    1,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "allocated": [
+    60000,
+    19180000,
+    15344000,
+    11508000,
+    7672000,
+    3836000
+   ],
+   "asked": [
+    60000,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "short": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "starved": [],
+   "unallocated_ms": 0,
+   "over_asked_ms": 0,
+   "full": false,
+   "describe": "every minute of the day is accounted for"
+  },
+  {
+   "minutes": 377,
+   "asks": [
+    100,
+    null,
+    200,
+    null
+   ],
+   "allocated": [
+    6000000,
+    3080000,
+    12000000,
+    1540000
+   ],
+   "asked": [
+    6000000,
+    null,
+    12000000,
+    null
+   ],
+   "short": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "starved": [],
+   "unallocated_ms": 0,
+   "over_asked_ms": 0,
+   "full": false,
+   "describe": "every minute of the day is accounted for"
+  },
+  {
+   "minutes": 120,
+   "asks": [
+    0,
+    0,
+    0
+   ],
+   "allocated": [
+    0,
+    0,
+    0
+   ],
+   "asked": [
+    0,
+    0,
+    0
+   ],
+   "short": [
+    0,
+    0,
+    0
+   ],
+   "starved": [],
+   "unallocated_ms": 7200000,
+   "over_asked_ms": 0,
+   "full": false,
+   "describe": "2 h of the day is unassigned"
+  },
+  {
+   "minutes": 120,
+   "asks": [
+    null
+   ],
+   "allocated": [
+    7200000
+   ],
+   "asked": [
+    null
+   ],
+   "short": [
+    0
+   ],
+   "starved": [],
+   "unallocated_ms": 0,
+   "over_asked_ms": 0,
+   "full": false,
+   "describe": "every minute of the day is accounted for"
+  },
+  {
+   "minutes": 120,
+   "asks": [],
+   "allocated": [],
+   "asked": [],
+   "short": [],
+   "starved": [],
+   "unallocated_ms": 7200000,
+   "over_asked_ms": 0,
+   "full": false,
+   "describe": "no tasks, so all 2 h is unassigned"
+  }
  ]
 }

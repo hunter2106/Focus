@@ -130,6 +130,105 @@ class TasksTest {
         assertEquals(MINUTE_MS, fixture().getLong("minute_ms"))
     }
 
+    @Test
+    fun `every division in the shared fixture matches this implementation`() {
+        // The cases above cover days nobody has adjusted. These cover the
+        // asks, and they carry the whole division rather than the figures,
+        // because every part of it is a place the two languages could
+        // disagree: what was given, what was asked, what did not fit, who
+        // was left with nothing, and the sentence that explains it. The
+        // wording is in the fixture on purpose: two devices telling the same
+        // person two different things about one day is the drift that
+        // matters most and the one a figure-only fixture would miss.
+        val divisions = fixture().getJSONArray("divisions")
+        assertTrue("no divisions in the fixture", divisions.length() > 10)
+        for (i in 0 until divisions.length()) {
+            val case = divisions.getJSONObject(i)
+            val asks = case.getJSONArray("asks")
+            val day = Day(
+                tasks = (0 until asks.length()).map { index ->
+                    Task(
+                        name = "task ${index + 1}",
+                        minutes = if (asks.isNull(index)) null else asks.getInt(index),
+                    )
+                },
+                dailyMinutes = case.getInt("minutes"),
+            )
+            val division = day.divide()
+            val where = "${case.getInt("minutes")} min with asks $asks: " +
+                "the fixture and Tasks.kt disagree"
+            val allocated = case.getJSONArray("allocated")
+            assertEquals(
+                where,
+                (0 until allocated.length()).map { allocated.getLong(it) },
+                division.grants.map { it.allocatedMs },
+            )
+            val asked = case.getJSONArray("asked")
+            assertEquals(
+                where,
+                (0 until asked.length()).map {
+                    if (asked.isNull(it)) null else asked.getLong(it)
+                },
+                division.grants.map { it.askedMs },
+            )
+            val short = case.getJSONArray("short")
+            assertEquals(
+                where,
+                (0 until short.length()).map { short.getLong(it) },
+                division.grants.map { it.shortMs },
+            )
+            val starved = case.getJSONArray("starved")
+            assertEquals(
+                where,
+                (0 until starved.length()).map { starved.getString(it) },
+                division.starved,
+            )
+            assertEquals(where, case.getLong("unallocated_ms"), division.unallocatedMs)
+            assertEquals(where, case.getLong("over_asked_ms"), division.overAskedMs)
+            assertEquals(where, case.getBoolean("full"), division.full)
+            assertEquals(where, case.getString("describe"), division.describe())
+        }
+    }
+
+    @Test
+    fun `a day arriving without any asks divides as it always did`() {
+        // The compatibility case: a payload from a build that had never
+        // heard of an ask says nothing about minutes, and nothing about the
+        // division may change because of it.
+        val payload = JSONObject(
+            """{"daily_minutes": 360, "tasks": [{"name": "a"}, {"name": "b"}, {"name": "c"}]}"""
+        )
+        assertEquals(
+            listOf(hours(3.0), hours(2.0), hours(1.0)),
+            parseDay(payload).allocations(),
+        )
+    }
+
+    @Test
+    fun `an ask on the wire is read, and junk on the wire is not`() {
+        // Without this the phone would divide the same day differently from
+        // the laptop, which is the one thing a mirrored calculation must
+        // never do. Junk reads as no ask rather than as none of the day, and
+        // a negative ask as zero, both as on the laptop.
+        val payload = JSONObject(
+            """{"daily_minutes": 360, "tasks": [
+                 {"name": "a", "minutes": 120},
+                 {"name": "b", "minutes": "soon"},
+                 {"name": "c", "minutes": -30}]}"""
+        )
+        val day = parseDay(payload)
+        assertEquals(listOf(120, null, 0), day.tasks.map { it.minutes })
+        assertEquals(hours(2.0), day.allocationFor("a"))
+        assertEquals(hours(4.0), day.allocationFor("b"))
+        assertEquals(0L, day.allocationFor("c"))
+    }
+
+    @Test
+    fun `an ask survives being stored`() {
+        // sanitized() rebuilds every task, and a field was lost there once.
+        assertEquals(90, Day(listOf(Task("a", minutes = 90))).sanitized().tasks[0].minutes)
+    }
+
     // -- nothing is written down twice ---------------------------------
 
     @Test
