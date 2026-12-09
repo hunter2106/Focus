@@ -1388,18 +1388,29 @@ cd android
 
 ## Versions
 
-Checked against Google Maven and Maven Central on 2026-11-22 rather than
-recalled: AGP 9.5.2, Gradle 9.9.2, Kotlin 2.4.21, Compose BOM 2026.11.01,
-compileSdk 37.2, minSdk 31.
+Checked against Google Maven and Maven Central on 2026-12-10 rather than
+recalled: AGP 9.5.2, Gradle 9.9.2, Kotlin 2.5.0, Compose BOM 2026.12.00, which
+is Compose UI 1.13.1 and Material 3 1.5.0, compileSdk 37.2, minSdk 31.
 
-Two things worth remembering about this combination:
+Four things worth remembering about this combination:
 
-- **AGP 9 supplies Kotlin itself.** The `org.jetbrains.kotlin.android` plugin
-  must not be applied, and `kotlinOptions` is replaced by a top level
-  `kotlin { compilerOptions { } }` block.
+- **AGP 9 supplies Kotlin, and the catalog then overrules it.** The
+  `org.jetbrains.kotlin.android` plugin must not be applied, and
+  `kotlinOptions` is replaced by a top level `kotlin { compilerOptions { } }`
+  block. AGP 9.5.2 asks for the Kotlin Gradle plugin at 2.2.10 and the Compose
+  compiler plugin asks for its own version, so Gradle takes the higher and the
+  `kotlin` entry in `libs.versions.toml` is what decides which compiler runs.
+  Read out of the Gradle cache rather than assumed: 2.5.0.
 - **API 37 ships as minor versions** on the stable channel: 37.0, 37.1, 37.2.
   Current AndroidX needs 37 or newer and Compose 1.13 needs 37.1 or newer, so
-  the build sets `compileSdk = 37` with `compileSdkMinor = 2`.
+  the build sets `compileSdk = 37` with `compileSdkMinor = 2`, and CI installs
+  `platforms;android-37.2` by name.
+- **Kotlin 2.5.0 warns about an expression whose value is unused**, which found
+  eight tests opening with a bare triple quoted string as a docstring, Python
+  style. They are `//` comments now, like every other test here.
+- **Two newer releases were deliberately not taken**: AGP 9.5.3 and Gradle
+  9.9.3, both published since the last check. A toolchain bump is worth its own
+  commit and its own build rather than riding along with a library one.
 
 ## Tests
 

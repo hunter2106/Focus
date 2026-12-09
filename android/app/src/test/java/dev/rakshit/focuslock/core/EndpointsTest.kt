@@ -151,11 +151,9 @@ class EndpointsTest {
 
     @Test
     fun `a paired pc with no saved address is still reachable by cable`() {
-        """
-        The guard this replaced refused to try at all without a saved
-        address, which made the one path that always works the one path
-        that was never tried.
-        """
+        // The guard this replaced refused to try at all without a saved
+        // address, which made the one path that always works the one path
+        // that was never tried.
         val found = candidates(usbPort = DEFAULT_PC_PORT, savedHost = "", savedPort = 0)
         assertEquals(1, found.size)
         assertEquals(Reach.USB, found.first().how)

@@ -1,9 +1,12 @@
-# Versions were checked against Google Maven and Maven Central on 2026-11-22,
+# Versions were checked against Google Maven and Maven Central on 2026-12-10,
 # not recalled from memory. Bump deliberately, not casually.
 [versions]
 agp = "9.5.2"
-kotlin = "2.4.21"
-composeBom = "2026.11.01"
+# kotlin is the Compose compiler plugin's version, and it is what decides
+# which Kotlin compiler the build runs: AGP 9.5.2 asks for the Kotlin Gradle
+# plugin at 2.2.10, this asks for its own, and Gradle takes the higher.
+kotlin = "2.5.0"
+composeBom = "2026.12.00"
 coreKtx = "1.19.1"
 activityCompose = "1.13.0"
 lifecycle = "2.11.1"
@@ -41,6 +44,7 @@ android-application = { id = "com.android.application", version.ref = "agp" }
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 
 # Note on composeBom and compileSdk: Compose 1.12.0 and later, and current
-# AndroidX, require compiling against API 37 or newer. The stable channel
-# publishes API 37 as minor versions (37.0, 37.1, 37.2), so this project
-# installs platforms;android-37.0 and sets compileSdk = 37.
+# AndroidX, require compiling against API 37 or newer, and Compose 1.13 wants
+# 37.1 or newer. The stable channel publishes API 37 as minor versions (37.0,
+# 37.1, 37.2), so this project installs platforms;android-37.2 and sets
+# compileSdk = 37 with compileSdkMinor = 2.

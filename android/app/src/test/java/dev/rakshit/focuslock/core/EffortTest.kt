@@ -590,17 +590,15 @@ class TheClockThisPhoneKeeps {
 
     @Test
     fun `each half is raised on its own`() {
-        """
-        The case the early return does not cover, and the one the maximum is
-        actually there for: the laptop has seen more wall clock time inside
-        the blocks than this phone has, because it sat watching the block
-        while the work was happening on the phone, but it has banked less
-        effort because it did not see that work.
-
-        Taking its figures as a pair would lower the effort to raise the
-        cost, which moves the phase backwards, which is the one thing no
-        input is allowed to do.
-        """
+        // The case the early return does not cover, and the one the maximum is
+        // actually there for: the laptop has seen more wall clock time inside
+        // the blocks than this phone has, because it sat watching the block
+        // while the work was happening on the phone, but it has banked less
+        // effort because it did not see that work.
+        //
+        // Taking its figures as a pair would lower the effort to raise the
+        // cost, which moves the phase backwards, which is the one thing no
+        // input is allowed to do.
         val mine = fresh().copy(effectiveMs = 10 * 60_000L, focusWallMs = 60_000L)
         val theirs = RemoteEffort(
             effectiveMs = 60_000L,

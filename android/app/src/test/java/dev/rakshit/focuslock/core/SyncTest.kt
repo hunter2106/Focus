@@ -53,15 +53,13 @@ class SyncTest {
 
     @Test
     fun `a session nobody has worked is still running here`() {
-        """
-        The consequence of deriving this from the effort rather than the
-        clock, and it is the whole point. A session begun this morning and
-        sat beside all day has banked nothing, so it is at its first phase
-        and still running: there is nothing to adopt from the PC and nothing
-        to replace. Reading the wall clock instead would have called it
-        finished and taken the PC's session in its place, which is a focus
-        block ending because time passed.
-        """
+        // The consequence of deriving this from the effort rather than the
+        // clock, and it is the whole point. A session begun this morning and
+        // sat beside all day has banked nothing, so it is at its first phase
+        // and still running: there is nothing to adopt from the PC and nothing
+        // to replace. Reading the wall clock instead would have called it
+        // finished and taken the PC's session in its place, which is a focus
+        // block ending because time passed.
         val local = LocalSession(start, FocusSettings())
         // In sync rather than adopt, and that is the assertion: adopt is
         // what comes back when nothing is running here.
@@ -227,18 +225,16 @@ class SyncParsingTest {
 
     @Test
     fun `the protocol this build speaks is the one the daemon speaks`() {
-        """
-        The one place the number is written out, and it has to be written
-        out somewhere.
-
-        Every payload in these tests interpolates SYNC_PROTOCOL, which is
-        right: a literal copied into thirty fixtures is thirty copies of a
-        fact that lives in one place, and bumping it broke all of them at
-        once. But it also means the tests agree with the constant whatever
-        the constant says, so reverting the bump would pass. This is the
-        assertion that does not: two since the effort clock, and there is a
-        test on the daemon's side saying the same of PROTOCOL in core/api.py.
-        """
+        // The one place the number is written out, and it has to be written
+        // out somewhere.
+        //
+        // Every payload in these tests interpolates SYNC_PROTOCOL, which is
+        // right: a literal copied into thirty fixtures is thirty copies of a
+        // fact that lives in one place, and bumping it broke all of them at
+        // once. But it also means the tests agree with the constant whatever
+        // the constant says, so reverting the bump would pass. This is the
+        // assertion that does not: two since the effort clock, and there is a
+        // test on the daemon's side saying the same of PROTOCOL in core/api.py.
         assertEquals(2, SYNC_PROTOCOL)
     }
 
@@ -1128,11 +1124,9 @@ class AutomaticActionsTest {
 
     @Test
     fun `a conflict is never automatic`() {
-        """
-        Two different sessions are running and agreeing means throwing one
-        away. Nothing here knows which one was meant, and guessing would end
-        somebody's focus block without being asked.
-        """
+        // Two different sessions are running and agreeing means throwing one
+        // away. Nothing here knows which one was meant, and guessing would end
+        // somebody's focus block without being asked.
         assertFalse(SyncAction.CONFLICT.isAutomatic)
     }
 
@@ -1153,12 +1147,10 @@ class AutomaticActionsTest {
 
     @Test
     fun `exactly these are automatic, and nothing else quietly becomes so`() {
-        """
-        The set rather than the count. The count version of this said "two
-        of the five" and went red the moment a sixth action existed, which
-        told me the number had changed and nothing about whether the right
-        ones were automatic.
-        """
+        // The set rather than the count. The count version of this said "two
+        // of the five" and went red the moment a sixth action existed, which
+        // told me the number had changed and nothing about whether the right
+        // ones were automatic.
         assertEquals(
             setOf(SyncAction.ADOPT, SyncAction.PUSH, SyncAction.END),
             SyncAction.values().filter { it.isAutomatic }.toSet(),
@@ -1209,20 +1201,16 @@ class StoppingSticksTest {
 
     @Test
     fun `a different session having been shared does not end this one`() {
-        """
-        The marker is the identity of the shared session, not a flag. An
-        earlier session that ended must not silently end the next one.
-        """
+        // The marker is the identity of the shared session, not a flag. An
+        // earlier session that ended must not silently end the next one.
         assertEquals(SyncAction.PUSH, action(RemoteState.Idle, shared = 999_999L))
     }
 
     @Test
     fun `an unreachable pc ends nothing`() {
-        """
-        Silence is not an ending. A phone that cannot reach the PC still
-        enforces its own session, and treating a timeout as "the PC stopped"
-        would unblock everything the moment wifi hiccuped.
-        """
+        // Silence is not an ending. A phone that cannot reach the PC still
+        // enforces its own session, and treating a timeout as "the PC stopped"
+        // would unblock everything the moment wifi hiccuped.
         assertEquals(SyncAction.NOTHING, action(RemoteState.Unknown, shared = startedAt))
     }
 
