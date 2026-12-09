@@ -377,14 +377,29 @@ class ShowingTheDaysTasks(unittest.TestCase):
         _, out, _ = self._run()
         self.assertIn("nothing will be unblocked", out)
 
-    def test_it_does_not_claim_to_know_what_you_have_done(self):
+    def test_it_says_how_to_change_the_hours(self):
         """
-        Per task hours worked are not recorded yet, and the command says so
-        rather than printing a zero that would read as a bad day.
+        The line this replaced said per task hours were "not recorded yet",
+        which stopped being true when the tracker learned to attribute time
+        and nothing noticed. A command that states a stale fact about itself
+        is worse than one that states nothing, so what is printed now is the
+        four commands that change the day.
         """
         self._write({"daily_minutes": 360, "tasks": [{"name": "a"}]})
         _, out, _ = self._run()
-        self.assertIn("not recorded yet", out)
+        for command in ("focusctl total", "focusctl add", "focusctl allot", "focusctl drop"):
+            self.assertIn(command, out)
+
+    def test_it_says_whether_a_figure_was_asked_for_or_worked_out(self):
+        # Two tasks can show the same number for different reasons, and which
+        # one it is decides whether changing the total will move it.
+        self._write({
+            "daily_minutes": 360,
+            "tasks": [{"name": "asked", "minutes": 120}, {"name": "shared"}],
+        })
+        _, out, _ = self._run()
+        self.assertIn("asked for by hand", out)
+        self.assertIn("as a share of the day", out)
 
 
 class PickingWhichTaskYouAreOn(unittest.TestCase):
@@ -882,3 +897,142 @@ class WhatTheStatusSaysAboutTheClock(unittest.TestCase):
         ))
         out = self._status()
         self.assertIn("Nothing is keeping the effort clock", out)
+
+
+class EditingTheDayFromTheCommandLine(unittest.TestCase):
+    """
+    focusctl total, add, drop and allot: the day, adjustable at last.
+
+    The file these write is the user's own, hand written, and holds more than
+    the day. So the case that matters most here is not any single command, it
+    is that a file with a freeze list, a mirror map and a key nobody here has
+    heard of comes back with all of them intact. The first edit that dropped
+    somebody's allowlist would be the last time they trusted the command.
+    """
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.root = pathlib.Path(self.directory.name)
+        self.config = self.root / "allowlist.json"
+
+    def _write(self, raw):
+        self.config.write_text(json.dumps(raw))
+
+    def _read(self):
+        return json.loads(self.config.read_text())
+
+    def _run(self, *extra):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = cli.main(["--allowlist", str(self.config)] + list(extra))
+        return code, out.getvalue(), err.getvalue()
+
+    def _three(self):
+        self._write({
+            "daily_minutes": 360,
+            "freeze": ["discord", "vlc"],
+            "mirror": {"claude-desktop": "https://claude.ai"},
+            "written_by_hand": 42,
+            "tasks": [
+                {"name": "DSA", "sites": {"domains": ["leetcode.com"], "urls": []}},
+                {"name": "Study"},
+                {"name": "Job"},
+            ],
+        })
+
+    def test_everything_else_in_the_file_survives_an_edit(self):
+        self._three()
+        code, _, _ = self._run("total", "300")
+        self.assertEqual(0, code)
+        after = self._read()
+        self.assertEqual(["discord", "vlc"], after["freeze"])
+        self.assertEqual({"claude-desktop": "https://claude.ai"}, after["mirror"])
+        self.assertEqual(42, after["written_by_hand"])
+        self.assertEqual(300, after["daily_minutes"])
+        self.assertEqual(
+            ["leetcode.com"], after["tasks"][0]["sites"]["domains"]
+        )
+
+    def test_the_old_one_task_shape_keeps_its_sites_when_first_edited(self):
+        # The shape on this machine before any of this existed. Editing it
+        # writes the list form, which is the migration, and the sites have to
+        # come with it or the browser half stops unblocking anything.
+        self._write({
+            "task": "DSA",
+            "sites": {"domains": ["leetcode.com"], "urls": []},
+            "freeze": ["discord"],
+        })
+        code, _, _ = self._run("add", "Study", "60")
+        self.assertEqual(0, code)
+        after = self._read()
+        self.assertEqual(["DSA", "Study"], [t["name"] for t in after["tasks"]])
+        self.assertEqual(["leetcode.com"], after["tasks"][0]["sites"]["domains"])
+        self.assertEqual(["discord"], after["freeze"])
+
+    def test_the_file_is_written_for_the_user_alone(self):
+        self._three()
+        self._run("total", "300")
+        self.assertEqual(0o600, self.config.stat().st_mode & 0o777)
+
+    def test_the_total_is_shown_when_no_number_is_given(self):
+        self._three()
+        code, out, _ = self._run("total")
+        self.assertEqual(0, code)
+        self.assertIn("6 h", out)
+        self.assertEqual(360, self._read()["daily_minutes"])
+
+    def test_a_task_can_be_given_its_hours(self):
+        self._three()
+        code, out, _ = self._run("allot", "1", "120")
+        self.assertEqual(0, code)
+        self.assertIn("2 h", out)
+        self.assertEqual(120, self._read()["tasks"][0]["minutes"])
+
+    def test_an_allotment_can_be_handed_back_to_the_split(self):
+        self._three()
+        self._run("allot", "1", "120")
+        code, out, _ = self._run("allot", "1", "auto")
+        self.assertEqual(0, code)
+        self.assertIn("takes a share", out)
+        self.assertNotIn("minutes", self._read()["tasks"][0])
+
+    def test_allotting_more_than_the_day_has_says_what_it_did(self):
+        self._three()
+        self._run("allot", "1", "300")
+        code, out, _ = self._run("allot", "2", "300")
+        self.assertEqual(0, code)
+        self.assertIn("asked for", out)
+        self.assertIn("all of the day is allotted", out)
+        self.assertEqual(60, self._read()["tasks"][1]["minutes"])
+
+    def test_a_refusal_is_a_failing_exit_code_and_leaves_the_file_alone(self):
+        self._three()
+        before = self.config.read_text()
+        for argv in (
+            ("add", "DSA"),
+            ("add", "dsa"),
+            ("drop", "Gardening"),
+            ("allot", "Gardening", "60"),
+            ("allot", "1", "two hours"),
+        ):
+            code, out, _ = self._run(*argv)
+            self.assertEqual(1, code, argv)
+            self.assertTrue(out.strip(), argv)
+            self.assertEqual(before, self.config.read_text(), argv)
+
+    def test_a_task_can_be_dropped_by_number(self):
+        self._three()
+        code, out, _ = self._run("drop", "2")
+        self.assertEqual(0, code)
+        self.assertIn("back in the day", out)
+        self.assertEqual(["DSA", "Job"], [t["name"] for t in self._read()["tasks"]])
+
+    def test_the_division_is_printed_after_every_edit(self):
+        # The point of the feature is seeing what the day now looks like, so
+        # every command that changes it ends by saying so.
+        self._three()
+        for argv in (("total", "300"), ("add", "Reading"), ("allot", "1", "60")):
+            _, out, _ = self._run(*argv)
+            self.assertIn("day  ", out, argv)
+            self.assertIn("meant for", out, argv)

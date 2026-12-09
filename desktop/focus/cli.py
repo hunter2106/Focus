@@ -25,6 +25,7 @@ from .core.plan import FocusSettings, Session, SessionStart
 from .core.state import StoredState
 from .core.target import plan_for_target, preset_label
 from .core.tasks import (
+    DAILY_RANGE,
     CHOICE_NONE,
     CHOICE_NOTHING,
     Chosen,
@@ -38,7 +39,7 @@ from .core.tasks import (
 )
 from .daemon import now_boot_ms, now_wall_ms
 from .effortread import clock_now, effective_now, effort_now
-from .store import EffectiveStore, SessionStore, TokenStore
+from .store import EffectiveStore, SessionStore, TokenStore, write_atomically
 from .tracking import ChoiceStore, day_start_wall_ms
 
 # The apps actually installed on this machine, read off it rather than guessed:
@@ -180,6 +181,116 @@ def _read_config(args) -> tuple[dict, pathlib.Path]:
 def _read_day(args) -> Day:
     raw, _ = _read_config(args)
     return day_from_config(raw)
+
+
+def _write_day(args, day: Day) -> int:
+    """
+    Put the day back into the user's own file, keeping everything else in it.
+
+    The file is hand written and holds more than the day: the apps to freeze,
+    the pages a task mirrors, and whatever shape it was in before the tasks
+    list existed. So this is a read, two keys replaced, and an atomic write,
+    rather than a dump of what this process happens to know. Anything else
+    would mean the first edit through a command silently dropped the freeze
+    list, which is the failure day_from_config's docstring warns about.
+
+    Mode 0600, the same as everything else of the user's that this program
+    writes, and atomic for the same reason the session file is: a process
+    killed mid write must leave the old file rather than half a new one.
+    """
+    raw, path = _read_config(args)
+    stored = day.sanitized()
+    merged = dict(raw)
+    merged["daily_minutes"] = stored.daily_minutes
+    merged["tasks"] = [task.to_dict() for task in stored.tasks]
+    try:
+        write_atomically(path, json.dumps(merged, indent=2) + "\n", 0o600)
+    except OSError as error:
+        print(f"Could not write {path}: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _show_division(day: Day) -> None:
+    """The day as it now stands, in the same shape focusctl tasks prints."""
+    division = day.divide()
+    print(f"day          {format_span(day.total_ms)} over "
+          f"{len(day.tasks)} task{'' if len(day.tasks) == 1 else 's'}")
+    for index, grant in enumerate(division.grants, start=1):
+        asked = "" if grant.automatic else "  (asked for)"
+        print(f"  {index}. {grant.task.name}")
+        print(f"       meant for {format_span(grant.allocated_ms)}{asked}")
+    print(f"             {division.describe()}")
+
+
+def cmd_total(args) -> int:
+    """Set how long you mean to work today, in minutes."""
+    day = _read_day(args)
+    if args.minutes is None:
+        print(f"day          {format_span(day.total_ms)}")
+        print(f"             {day.divide().describe()}")
+        return 0
+    edit = day.with_total(args.minutes)
+    print(edit.note)
+    if not edit.changed:
+        return 0
+    written = _write_day(args, edit.day)
+    if written == 0:
+        _show_division(edit.day)
+    return written
+
+
+def cmd_add(args) -> int:
+    """Add a task at the lowest priority, with hours or with a share."""
+    day = _read_day(args)
+    edit = day.with_task(args.name, args.minutes)
+    print(edit.note)
+    if not edit.changed:
+        return 1
+    written = _write_day(args, edit.day)
+    if written == 0:
+        _show_division(edit.day)
+    return written
+
+
+def cmd_drop(args) -> int:
+    """Remove a task by number or name."""
+    day = _read_day(args)
+    edit = day.without_task(args.task)
+    print(edit.note)
+    if not edit.changed:
+        return 1
+    written = _write_day(args, edit.day)
+    if written == 0:
+        _show_division(edit.day)
+    return written
+
+
+def cmd_allot(args) -> int:
+    """
+    Say how long one task is meant to get, or hand it back to the split.
+
+    "auto" rather than a flag, because the opposite of "allot 2 90" is
+    "allot 2 auto" and a --auto that silently ignored a number beside it
+    would be two ways of saying one thing.
+    """
+    day = _read_day(args)
+    wanted = (args.minutes or "").strip().lower()
+    if wanted in ("auto", "share", "none"):
+        edit = day.with_allocation(args.task, None)
+    else:
+        try:
+            edit = day.with_allocation(args.task, int(wanted))
+        except ValueError:
+            print(f"{args.minutes!r} is not a number of minutes, nor 'auto'")
+            return 1
+    print(edit.note)
+    if not edit.changed:
+        return 1
+    written = _write_day(args, edit.day)
+    if written == 0:
+        _show_division(edit.day)
+    return written
 
 
 def _read_allowlist(args) -> Allowlist:
@@ -337,17 +448,30 @@ def cmd_tasks(args) -> int:
         return 0
 
     count = len(day.tasks)
+    division = day.divide()
+    sharing = sum(1 for grant in division.grants if grant.automatic)
     print(f"file         {path}")
     print(f"day          {format_span(day.total_ms)} over "
           f"{count} task{'' if count == 1 else 's'}")
-    if count > 1:
-        # Meaningless for one task, which gets the whole day whatever the
-        # weights say, so the line is not printed rather than printed as "1".
-        print(f"split        {' : '.join(str(w) for w in weights_for(count))}")
+    if sharing > 1:
+        # The descent only decides anything for the tasks still taking a
+        # share, so the line says what it is actually dividing rather than
+        # printing a split that the asks have overruled.
+        print(f"split        {' : '.join(str(w) for w in weights_for(sharing))}"
+              f"  (of the {format_span(division.total_ms - sum(g.allocated_ms for g in division.grants if not g.automatic))} not asked for)")
+    print(f"             {division.describe()}")
     print()
-    for index, (task, allocated) in enumerate(zip(day.tasks, day.allocations()), start=1):
+    for index, grant in enumerate(division.grants, start=1):
+        task = grant.task
+        allocated = grant.allocated_ms
         print(f"  {index}. {task.name}")
-        print(f"       meant for {format_span(allocated)}")
+        if grant.automatic:
+            print(f"       meant for {format_span(allocated)}, as a share of the day")
+        elif grant.short_ms > 0:
+            print(f"       meant for {format_span(allocated)}, "
+                  f"of the {format_span(grant.asked_ms)} asked for")
+        else:
+            print(f"       meant for {format_span(allocated)}, asked for by hand")
         if task.domains:
             print(f"       sites     {', '.join(task.domains)}")
         if task.urls:
@@ -356,8 +480,11 @@ def cmd_tasks(args) -> int:
         if not task.domains and not task.urls:
             print("       sites     none, so nothing will be unblocked for it")
     print()
-    print("The hours above are what the day is divided into. How much of each")
-    print("you have actually done is not recorded yet.")
+    print("The hours above are what the day is divided into. Change them with")
+    print("  focusctl total <minutes>      how long you mean to work today")
+    print("  focusctl add <name> [minutes] one more task, lowest priority")
+    print("  focusctl allot <task> <min>   hours for one task, or 'auto'")
+    print("  focusctl drop <task>          remove one")
     return 0
 
 
@@ -707,6 +834,10 @@ def main(argv: list[str] | None = None) -> int:
         ("studied", cmd_studied, "show how much of the focus time you were actually at the desk"),
         ("tasks", cmd_tasks, "show the day's tasks and the hours each one gets"),
         ("on", cmd_on, "say which task you are on, or show which one is current"),
+        ("total", cmd_total, "set how long you mean to work today, in minutes"),
+        ("add", cmd_add, "add a task, with its minutes or with a share of the day"),
+        ("drop", cmd_drop, "remove a task by number or name"),
+        ("allot", cmd_allot, "say how long one task gets, or 'auto' for a share"),
         ("plan", cmd_plan, "show what would be held, and what is refused and why"),
         ("hold", cmd_hold, "move blocked apps into the frozen holder (root)"),
         ("release", cmd_release, "thaw the holder (root)"),
@@ -721,6 +852,22 @@ def main(argv: list[str] | None = None) -> int:
                 "task", nargs="?",
                 help="task number or name; 'none' to clear; omit to show which is current",
             )
+        if name == "total":
+            command.add_argument(
+                "minutes", nargs="?", type=int,
+                help=f"minutes, {DAILY_RANGE[0]} to {DAILY_RANGE[1]}; omit to show the total",
+            )
+        if name == "add":
+            command.add_argument("name", help="what to call the task")
+            command.add_argument(
+                "minutes", nargs="?", type=int,
+                help="minutes for it; omit to let it take a share of the day",
+            )
+        if name == "drop":
+            command.add_argument("task", help="task number or name")
+        if name == "allot":
+            command.add_argument("task", help="task number or name")
+            command.add_argument("minutes", help="minutes, or 'auto' for a share")
         if name == "selftest":
             command.add_argument(
                 "--selftest-holder", default=selftest.SELFTEST_HOLDER,
