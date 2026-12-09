@@ -105,61 +105,160 @@ data class Claim(
 }
 
 /**
- * What the sources together say this session has earned, in total.
+ * Whether a claim is about this session and recent enough to believe.
  *
- * The largest fresh claim, never the sum. Two devices watching one person are
- * overlapping observations of the same minutes, and adding them would let a
- * laptop and a phone on the same desk earn a block twice as fast as either
- * alone. The maximum is the honest reading of "either device counts":
- * whichever saw more of you is believed, and neither is doubled.
- *
- * Stale and mismatched claims are dropped rather than being treated as zero,
- * which matters because this is a maximum: one dead reporter must not be able
- * to hold the figure down, and one live one must not be able to raise it on
- * behalf of a session that is over.
+ * Stale and mismatched claims are dropped rather than counted as zero. One
+ * dead reporter must not hold the figure down, and one live reporter must not
+ * raise it on behalf of a session that is over.
  */
-fun combine(
-    claims: Iterable<Claim>,
+fun counts(
+    claim: Claim,
+    sessionStartWallMs: Long,
+    nowWallMs: Long,
+    staleMs: Long = CLAIM_STALE_MS,
+): Boolean {
+    if (claim.sessionStartWallMs != sessionStartWallMs) return false
+    return claim.fresh(nowWallMs, staleMs)
+}
+
+/**
+ * How much of one source's cumulative claim has not been paid out yet.
+ *
+ * Never negative. A reinstalled phone arrives claiming less than it has
+ * already been paid for, and the answer to that is to stall, not to rewind.
+ */
+fun unspent(claimedMs: Long, spentMs: Long): Long = maxOf(0L, claimedMs - spentMs)
+
+/**
+ * How much of this source's cumulative total has already been funded.
+ *
+ * Its own spent figure once it has one. Before that, whatever this session
+ * has already paid out in total, capped at what the source claims.
+ *
+ * That default is the only honest reading of a reporter arriving part way
+ * through. A phone that joins a session an hour in, or a laptop whose daemon
+ * restarted, hands over a total covering work that was very likely credited
+ * already, and nothing in the claim says which part. Assuming all of it was
+ * is the conservative answer: it costs nothing at the start of a session,
+ * where nothing has been paid out and the whole total is new, and it stops a
+ * restart mid session from buying the session over again.
+ */
+fun baseline(
+    source: String,
+    claim: Claim,
+    spent: Map<String, Long>,
+    paidTotalMs: Long,
+): Long = spent[source] ?: minOf(maxOf(0L, claim.workedMs), maxOf(0L, paidTotalMs))
+
+/**
+ * The largest unpaid backlog among the sources worth believing.
+ *
+ * Each source is netted against **its own** baseline, and the maximum is
+ * taken over those differences rather than over the totals themselves. That
+ * distinction is the whole of this function and it was got wrong once, in a
+ * way no test caught and a live session found in twenty minutes.
+ *
+ * The totals cannot be compared with each other. Two devices watching one
+ * person see overlapping minutes, so the sum would let a laptop and a phone
+ * on one desk earn a block twice as fast as either alone; that is why the
+ * maximum is right. But the totals are also *not* the same quantity: the
+ * phone saw five minutes of a session the laptop saw two of, and the union of
+ * those is neither five nor seven. A maximum over totals quietly assumes the
+ * larger total contains the smaller one, and the moment it does not, the
+ * smaller witness becomes dead weight for the rest of the session: its total
+ * sits below everything already paid out, so nothing it ever reports can be
+ * worth anything again.
+ *
+ * Read out of the real session that broke it: work five minutes on the phone,
+ * then sit down at the laptop, and the laptop's own reporter cannot move the
+ * clock until its own total passes the phone's. The block does not end.
+ *
+ * Netting per source fixes it because an increment is the same quantity
+ * wherever it comes from. Two sources both watching you grow by the span, so
+ * the maximum of their increments is one span and nothing is doubled. One
+ * source watching you while the other sleeps grows alone, so its increment is
+ * the span and the work counts. The clamps that bound forgery are untouched.
+ */
+fun outstanding(
+    claims: Map<String, Claim>,
+    spent: Map<String, Long>,
+    paidTotalMs: Long,
     sessionStartWallMs: Long,
     nowWallMs: Long,
     staleMs: Long = CLAIM_STALE_MS,
 ): Long {
     var best = 0L
-    for (claim in claims) {
-        if (claim.sessionStartWallMs != sessionStartWallMs) continue
-        if (!claim.fresh(nowWallMs, staleMs)) continue
-        best = maxOf(best, maxOf(0L, claim.workedMs))
+    for ((source, claim) in claims) {
+        if (!counts(claim, sessionStartWallMs, nowWallMs, staleMs)) continue
+        best = maxOf(best, unspent(claim.workedMs, baseline(source, claim, spent, paidTotalMs)))
     }
     return best
 }
 
 /**
- * How many milliseconds of a claim may be spent on this span.
+ * The baselines after paying out [creditedMs] against every live source.
+ *
+ * Advanced by the credit rather than up to the claim, which is what keeps a
+ * cumulative claim from being thrown away on an interval mismatch. The daemon
+ * ticks once a second and a reporter speaks every five or fifteen, so a
+ * baseline that jumped to the claim would spend one tick of each report and
+ * discard the rest; this spends it a tick at a time until it is gone.
+ *
+ * Capped at the claim, so a source that has stopped growing stops paying.
+ * That cap is what lets the quiet witness come back: its baseline cannot run
+ * past its own total while somebody else is paying, so the moment it sees you
+ * work again, the growth is worth something.
+ *
+ * And never lowered, which the cap alone does not give. A reporter claiming
+ * less than it did before would otherwise have its baseline pulled down to
+ * the smaller total and could earn that work a second time, by restarting or
+ * by oscillating on purpose.
+ *
+ * Every live source pays, not only the one whose backlog decided the credit.
+ * They are watching the same person, so leaving the others untouched would
+ * let two reporters take turns funding the same second.
+ */
+fun spend(
+    claims: Map<String, Claim>,
+    spent: Map<String, Long>,
+    paidTotalMs: Long,
+    creditedMs: Long,
+    sessionStartWallMs: Long,
+    nowWallMs: Long,
+    staleMs: Long = CLAIM_STALE_MS,
+): Map<String, Long> {
+    val credit = maxOf(0L, creditedMs)
+    val after = spent.toMutableMap()
+    for ((source, claim) in claims) {
+        if (!counts(claim, sessionStartWallMs, nowWallMs, staleMs)) continue
+        val total = maxOf(0L, claim.workedMs)
+        val was = baseline(source, claim, spent, paidTotalMs)
+        after[source] = maxOf(was, minOf(total, was + credit))
+    }
+    return after
+}
+
+/**
+ * How many milliseconds of a backlog may be spent on this span.
  *
  * Three clamps, and each one is load bearing:
  *
  * the span     a claim of an hour arriving inside a one second tick buys one
  *              second. This is the floor the whole design rests on.
  * the backlog  you cannot spend what has already been spent, which is what
- *              makes a cumulative claim safe to replay.
+ *              makes a cumulative claim safe to replay. Netting the claim
+ *              against a baseline happens before this, in [unspent], because
+ *              which baseline is right depends on how many witnesses there
+ *              are: see [outstanding].
  * the bank     and you cannot spend an unbounded backlog all at once, so a
  *              reporter that was quiet for an hour, or lied about one, moves
  *              the clock by at most the bank before it has to speak again.
- *
- * A backlog that has gone backwards credits nothing rather than going
- * negative: a phone reinstalled mid session arrives claiming less than it
- * already spent, and the answer to that is to stall, not to rewind.
  */
 fun creditable(
-    totalClaimedMs: Long,
-    creditedTotalMs: Long,
+    unspentMs: Long,
     spanMs: Long,
     bankMs: Long = CLAIM_BANK_MS,
-): Long {
-    val span = maxOf(0L, spanMs)
-    val backlog = maxOf(0L, totalClaimedMs - creditedTotalMs)
-    return minOf(span, backlog, maxOf(0L, bankMs))
-}
+): Long = minOf(maxOf(0L, spanMs), maxOf(0L, unspentMs), maxOf(0L, bankMs))
 
 /** What one span did to the clock: where it left E, and how much of it was focus. */
 data class Advanced(val effectiveMs: Long, val focusWallAddedMs: Long)
@@ -258,6 +357,16 @@ data class EffortClock(
     val sessionStartWallMs: Long,
     val effectiveMs: Long = 0L,
     val focusWallMs: Long = 0L,
+
+    /**
+     * Everything this clock has paid out of a claim, ever, for this session.
+     *
+     * On this phone it is also the baseline of the one witness there is: the
+     * ledger's cumulative total minus this is exactly what it has left to
+     * spend. On the laptop, where several reporters speak, the baselines are
+     * per source and this is only the sum of what they bought. Reading it as
+     * one source's baseline there is the bug [outstanding] describes.
+     */
     val creditedTotalMs: Long = 0L,
     val updatedWallMs: Long = 0L,
     val updatedRealtimeMs: Long = 0L,
@@ -295,24 +404,31 @@ data class EffortClock(
     /**
      * This clock, moved through the span since it was last moved.
      *
-     * Every path out of here either leaves the clock where it was or moves it
-     * forward. There is no input, no reading and no claim that makes
-     * effectiveMs smaller, which is the invariant the phase index never going
-     * backwards rests on.
+     * There is no input, no reading and no claim that makes effectiveMs
+     * smaller, which is the invariant the phase index never going backwards
+     * rests on.
      *
-     * [workedTotalMs] is cumulative, exactly as a claim on the wire is: how
-     * much of this session this phone has watched you work, in total. The
-     * clamps are creditable's, and they are the same three on both devices.
+     * [unspentMs] is a backlog, already netted against a baseline by the
+     * caller, exactly as it is on the laptop. This phone has one witness, its
+     * own ledger, so the right baseline here is [creditedTotalMs] and the
+     * netting is one call to [unspent] at the call site. It is not done in
+     * here because the laptop has several witnesses and nets each against a
+     * baseline of its own, and the two devices running visibly different
+     * arithmetic at this point is how the netting got wrong once already.
+     *
+     * Every path out of here either leaves the clock where it was or moves it
+     * forward. The clamps are creditable's, and they are the same three on
+     * both devices.
      */
     fun advanced(
         plan: FocusPlan,
         nowWallMs: Long,
         nowRealtimeMs: Long,
-        workedTotalMs: Long,
+        unspentMs: Long,
         bankMs: Long = CLAIM_BANK_MS,
     ): EffortClock {
         val span = spanSince(nowWallMs, nowRealtimeMs)
-        val credited = creditable(workedTotalMs, creditedTotalMs, span, bankMs)
+        val credited = creditable(unspentMs, span, bankMs)
         val moved = advance(effectiveMs, plan, span, credited)
         return copy(
             effectiveMs = moved.effectiveMs,

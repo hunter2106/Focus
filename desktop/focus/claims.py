@@ -50,7 +50,18 @@ class ClaimBox:
         with self._lock:
             self._claims[source] = claim
 
+    def by_source(self) -> dict[str, Claim]:
+        """
+        The claims with their source names, which is how the daemon needs
+        them: each one is netted against a baseline of its own, and the
+        baseline is keyed by source. A copy, so the caller can hold it across
+        a tick while another thread writes.
+        """
+        with self._lock:
+            return dict(self._claims)
+
     def all(self) -> tuple[Claim, ...]:
+        """The claims without their names, for a caller that only counts."""
         with self._lock:
             return tuple(self._claims.values())
 

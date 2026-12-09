@@ -20,6 +20,9 @@ import org.junit.Test
  */
 class EffortTest {
 
+    private fun longsOf(raw: JSONObject): Map<String, Long> =
+        raw.keys().asSequence().associateWith { raw.getLong(it) }
+
     private fun fixture(): JSONObject {
         val stream = javaClass.classLoader!!.getResourceAsStream("effort.json")
         assertNotNull(
@@ -123,8 +126,10 @@ class EffortTest {
                 "case $i: $case",
                 case.getLong("creditable_ms"),
                 creditable(
-                    totalClaimedMs = case.getLong("total_claimed_ms"),
-                    creditedTotalMs = case.getLong("credited_total_ms"),
+                    unspentMs = unspent(
+                        case.getLong("total_claimed_ms"),
+                        case.getLong("credited_total_ms"),
+                    ),
                     spanMs = case.getLong("span_ms"),
                     bankMs = case.getLong("bank_ms"),
                 ),
@@ -133,37 +138,41 @@ class EffortTest {
     }
 
     @Test
-    fun `several reporters combine the way the pc combines them`() {
-        val cases = fixture().getJSONArray("combine")
-        assertTrue("the fixture is suspiciously small", cases.length() > 8)
+    fun `several reporters are owed what the pc says they are owed`() {
+        val cases = fixture().getJSONArray("witness")
+        assertTrue("the fixture is suspiciously small", cases.length() > 12)
         for (i in 0 until cases.length()) {
             val case = cases.getJSONObject(i)
-            val raw = case.getJSONArray("claims")
-            val claims = (0 until raw.length()).map { index ->
-                val claim = raw.getJSONObject(index)
+            val label = "case $i: $case"
+            val raw = case.getJSONObject("claims")
+            val claims = raw.keys().asSequence().associateWith { source ->
+                val claim = raw.getJSONObject(source)
                 Claim(
                     sessionStartWallMs = claim.getLong("session_start_wall_ms"),
                     workedMs = claim.getLong("worked_ms"),
                     receivedWallMs = claim.getLong("received_wall_ms"),
                 )
             }
+            val spent = longsOf(case.getJSONObject("spent"))
             val now = case.getLong("now_wall_ms")
-            val label = "case $i: $case"
+            val start = case.getLong("session_start_wall_ms")
+            val paid = case.getLong("paid_total_ms")
+
             assertEquals(
                 label,
-                case.getLong("combined_ms"),
-                combine(claims, case.getLong("session_start_wall_ms"), now),
+                case.getLong("outstanding_ms"),
+                outstanding(claims, spent, paid, start, now),
             )
-            for (index in 0 until raw.length()) {
-                val claim = raw.getJSONObject(index)
+            assertEquals(
+                "$label after spending",
+                longsOf(case.getJSONObject("spent_after")),
+                spend(claims, spent, paid, case.getLong("credited_ms"), start, now),
+            )
+            for ((source, claim) in claims) {
                 assertEquals(
-                    "$label claim $index",
-                    claim.getBoolean("fresh"),
-                    Claim(
-                        sessionStartWallMs = claim.getLong("session_start_wall_ms"),
-                        workedMs = claim.getLong("worked_ms"),
-                        receivedWallMs = claim.getLong("received_wall_ms"),
-                    ).fresh(now),
+                    "$label claim $source",
+                    raw.getJSONObject(source).getBoolean("fresh"),
+                    claim.fresh(now),
                 )
             }
         }
@@ -445,13 +454,34 @@ class TheClockThisPhoneKeeps {
         assertEquals(0L, EffortClock(start).spanSince(start, bootUptimeMs))
     }
 
+    /**
+     * The clock advanced on a cumulative total, netted the way the service
+     * nets it.
+     *
+     * advanced() takes a backlog rather than a total, because the laptop has
+     * several reporters and nets each against a baseline of its own. This
+     * phone has one witness, so its baseline is the clock's own paid out
+     * figure, and this is that one line.
+     */
+    private fun EffortClock.onTotal(
+        plan: FocusPlan,
+        nowWallMs: Long,
+        nowRealtimeMs: Long,
+        totalMs: Long,
+    ): EffortClock = advanced(
+        plan = plan,
+        nowWallMs = nowWallMs,
+        nowRealtimeMs = nowRealtimeMs,
+        unspentMs = unspent(totalMs, creditedTotalMs),
+    )
+
     @Test
     fun `working moves it by the work and not by the span`() {
-        val clock = fresh().advanced(
+        val clock = fresh().onTotal(
             plan = plan,
             nowWallMs = start + 20_000L,
             nowRealtimeMs = bootUptimeMs + 20_000L,
-            workedTotalMs = 5_000L,
+            totalMs = 5_000L,
         )
         assertEquals(5_000L, clock.effectiveMs)
         // And the whole span is wall clock time inside the block, which is
@@ -462,7 +492,7 @@ class TheClockThisPhoneKeeps {
 
     @Test
     fun `sitting through a span moves nothing but the cost`() {
-        val clock = fresh().advanced(plan, start + 60_000L, bootUptimeMs + 60_000L, 0L)
+        val clock = fresh().onTotal(plan, start + 60_000L, bootUptimeMs + 60_000L, 0L)
         assertEquals(0L, clock.effectiveMs)
         assertEquals(60_000L, clock.focusWallMs)
         assertTrue(clock.stalled(plan))
@@ -473,31 +503,31 @@ class TheClockThisPhoneKeeps {
         // The property that makes the figure safe to replay: the ledger's
         // total is restated every sample, and only what is new is credited.
         var clock = fresh()
-        clock = clock.advanced(plan, start + 5_000L, bootUptimeMs + 5_000L, 5_000L)
-        clock = clock.advanced(plan, start + 10_000L, bootUptimeMs + 10_000L, 5_000L)
-        clock = clock.advanced(plan, start + 15_000L, bootUptimeMs + 15_000L, 5_000L)
+        clock = clock.onTotal(plan, start + 5_000L, bootUptimeMs + 5_000L, 5_000L)
+        clock = clock.onTotal(plan, start + 10_000L, bootUptimeMs + 10_000L, 5_000L)
+        clock = clock.onTotal(plan, start + 15_000L, bootUptimeMs + 15_000L, 5_000L)
         assertEquals(5_000L, clock.effectiveMs)
     }
 
     @Test
     fun `and a claim that went backwards stalls rather than rewinds`() {
-        var clock = fresh().advanced(plan, start + 5_000L, bootUptimeMs + 5_000L, 5_000L)
-        clock = clock.advanced(plan, start + 10_000L, bootUptimeMs + 10_000L, 0L)
+        var clock = fresh().onTotal(plan, start + 5_000L, bootUptimeMs + 5_000L, 5_000L)
+        clock = clock.onTotal(plan, start + 10_000L, bootUptimeMs + 10_000L, 0L)
         assertEquals(5_000L, clock.effectiveMs)
     }
 
     @Test
     fun `a quiet spell is measured from when it last moved`() {
-        var clock = fresh().advanced(plan, start + 5_000L, bootUptimeMs + 5_000L, 5_000L)
+        var clock = fresh().onTotal(plan, start + 5_000L, bootUptimeMs + 5_000L, 5_000L)
         assertEquals(0L, clock.quietForMs(start + 5_000L))
-        clock = clock.advanced(plan, start + 65_000L, bootUptimeMs + 65_000L, 5_000L)
+        clock = clock.onTotal(plan, start + 65_000L, bootUptimeMs + 65_000L, 5_000L)
         assertEquals(60_000L, clock.quietForMs(start + 65_000L))
     }
 
     @Test
     fun `a break advances with nobody touching the phone`() {
         val resting = fresh().copy(effectiveMs = focusMs)
-        val clock = resting.advanced(plan, start + 60_000L, bootUptimeMs + 60_000L, 0L)
+        val clock = resting.onTotal(plan, start + 60_000L, bootUptimeMs + 60_000L, 0L)
         assertEquals(focusMs + 60_000L, clock.effectiveMs)
         assertEquals(0L, clock.focusWallMs)
         assertFalse(clock.stalled(plan))
@@ -510,7 +540,7 @@ class TheClockThisPhoneKeeps {
         // asleep mid break spends the break and no more.
         val resting = fresh().copy(effectiveMs = focusMs)
         val sixHours = 6 * 60 * 60_000L
-        val clock = resting.advanced(plan, start + sixHours, bootUptimeMs + sixHours, 0L)
+        val clock = resting.onTotal(plan, start + sixHours, bootUptimeMs + sixHours, 0L)
         assertEquals(focusMs + 5 * 60_000L, clock.effectiveMs)
         // Landing exactly on the boundary puts you at the start of the phase
         // after it, which is the second focus block: the break is spent, and
@@ -522,13 +552,13 @@ class TheClockThisPhoneKeeps {
     @Test
     fun `and a focus block slept through is exactly where it was`() {
         val sixHours = 6 * 60 * 60_000L
-        val clock = fresh().advanced(plan, start + sixHours, bootUptimeMs + sixHours, 0L)
+        val clock = fresh().onTotal(plan, start + sixHours, bootUptimeMs + sixHours, 0L)
         assertEquals(0L, clock.effectiveMs)
     }
 
     @Test
     fun `the laptop's larger figure raises this one`() {
-        val mine = fresh().advanced(plan, start + 5_000L, bootUptimeMs + 5_000L, 5_000L)
+        val mine = fresh().onTotal(plan, start + 5_000L, bootUptimeMs + 5_000L, 5_000L)
         val theirs = RemoteEffort(
             effectiveMs = 10 * 60_000L,
             focusWallMs = 20 * 60_000L,
@@ -606,7 +636,7 @@ class TheClockThisPhoneKeeps {
         for (span in spans) {
             for (claim in claims) {
                 at += span
-                clock = clock.advanced(plan, start + at, bootUptimeMs + at, claim)
+                clock = clock.onTotal(plan, start + at, bootUptimeMs + at, claim)
                 assertTrue("went backwards on span=$span claim=$claim", clock.effectiveMs >= highest)
                 highest = clock.effectiveMs
                 val behind = RemoteEffort(claim, claim, false, start + at, start + at)
@@ -625,7 +655,7 @@ class TheClockThisPhoneKeeps {
 
     @Test
     fun `it survives being written down and read back`() {
-        val clock = fresh().advanced(plan, start + 5_000L, bootUptimeMs + 5_000L, 4_000L)
+        val clock = fresh().onTotal(plan, start + 5_000L, bootUptimeMs + 5_000L, 4_000L)
         assertEquals(clock, parseClock(clockToJson(clock)))
     }
 

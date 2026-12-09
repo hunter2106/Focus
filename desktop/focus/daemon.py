@@ -24,7 +24,13 @@ from typing import Callable, Protocol
 from . import cgroups
 from .claims import ClaimBox
 from .core.holding import DEFAULT_HOLDER
-from .core.effort import CLAIM_BANK_MS, EffectiveClock, combine, started
+from .core.effort import (
+    CLAIM_BANK_MS,
+    EffectiveClock,
+    outstanding,
+    spend,
+    started,
+)
 from .core.supervisor import POLL_MS, Tick, tick
 from .store import EffectiveStore, SessionStore, TokenStore
 
@@ -169,6 +175,18 @@ class Loop:
         #: nothing able to release them. In memory it goes on exactly as
         #: before and only the copy other processes read is stale.
         self._clock: EffectiveClock | None = None
+
+        #: How much of each reporter's cumulative claim has been paid out,
+        #: keyed by source. In memory only, and that is the safe direction: a
+        #: restart forgets the baselines, the first claim from each source
+        #: then buys nothing, and the session loses one reporting interval
+        #: rather than being handed its whole total over again.
+        #:
+        #: Not one figure for all of them. The clock's credited_total_ms used
+        #: to serve as the baseline for every source at once, which is sound
+        #: with one reporter and silently wrong with two: see
+        #: core/effort.outstanding.
+        self._spent: dict[str, int] = {}
         self._flushed_boot_ms = 0
         self._flushed_phase: tuple[str, int] | None = None
 
@@ -214,6 +232,11 @@ class Loop:
             # leftover file is already worthless, and clearing on every idle
             # tick would be a write per second for nothing.
             self._clock = None
+            # The baselines do not survive the session, because a baseline
+            # belongs to one source *and* one session. A figure left over
+            # from the last session would sit above everything the next one
+            # claims and quietly refuse to credit any of it.
+            self._spent = {}
             return None
 
         now_wall = self.wall()
@@ -232,21 +255,27 @@ class Loop:
             clock = started(start, now_wall, now_boot, this_boot)
             self.log(f"effort clock started for the session begun at {start}")
             self._clock = clock
+            # A new session, so the baselines start over here too. Reaching
+            # this with one left over from the previous session would hold
+            # the new one's credit down to nothing.
+            self._spent = {}
             self._flush_clock(clock, plan, now_boot, force=True)
             return clock
 
         span = clock.span_since(now_wall, now_boot, this_boot)
         if self.claims is None:
-            # Attendance, because nothing can report effort here. The bank is
-            # widened to the span so a daemon that was stopped for an hour
-            # credits the hour rather than thirty seconds of it: the clamp
-            # that bank exists to apply is about unwitnessed claims, and in
-            # this mode there are no claims.
-            claimed = clock.credited_total_ms + span
+            # Attendance, because nothing can report effort here. The whole
+            # span is outstanding, and the bank is widened to the span so a
+            # daemon that was stopped for an hour credits the hour rather
+            # than thirty seconds of it: the clamp that bank exists to apply
+            # is about unwitnessed claims, and in this mode there are none.
+            backlog = span
             bank = max(span, CLAIM_BANK_MS)
+            claims = {}
         else:
-            claimed = combine(
-                self.claims.all(), start, now_wall
+            claims = self.claims.by_source()
+            backlog = outstanding(
+                claims, self._spent, clock.credited_total_ms, start, now_wall
             )
             bank = CLAIM_BANK_MS
         moved = clock.advanced(
@@ -254,9 +283,23 @@ class Loop:
             now_wall,
             now_boot,
             this_boot,
-            total_claimed_ms=claimed,
+            unspent_ms=backlog,
             bank_ms=bank,
         )
+        # Spent against every live source, by what was actually credited.
+        # Only the largest backlog decided the credit, but all of them are
+        # watching the same person, so all of them pay for it: leaving the
+        # smaller ones untouched would let two reporters take turns funding
+        # the same second twice.
+        if claims:
+            self._spent = spend(
+                claims,
+                self._spent,
+                clock.credited_total_ms,
+                moved.credited_total_ms - clock.credited_total_ms,
+                start,
+                now_wall,
+            )
         self._clock = moved
         self._flush_clock(moved, plan, now_boot)
         return moved
@@ -352,6 +395,7 @@ class Loop:
                 pass
             if self.claims is not None:
                 self.claims.clear()
+            self._spent = {}
             self._clock = None
             self._flushed_phase = None
             self._last_reason = None

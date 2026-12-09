@@ -409,6 +409,104 @@ class TheClockRunsOnWorkRatherThanTime(Harness):
         loop.run_once()
         self.assertEqual(10 * SECOND, self.clock().effective_ms)
 
+    def test_a_device_that_saw_less_is_not_dead_weight_for_the_session(self):
+        """
+        The session that found this, in miniature.
+
+        The phone watches you work for a minute; the laptop, sitting idle on
+        the desk, sees none of it. Then you put the phone down and work at
+        the laptop. Under a maximum over cumulative totals the laptop's own
+        total is below everything already paid out, so the clock stops for
+        good and the block can only be ended by a password. Under a maximum
+        over each source's unpaid backlog, the laptop's thirty seconds is
+        thirty seconds.
+        """
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        phone = 0
+        self.claim(0, source=LOCAL)
+        for _ in range(6):
+            self.elapsed += 10 * SECOND
+            phone += 10 * SECOND
+            self.claim(phone, source=REMOTE)
+            self.claim(0, source=LOCAL)
+            loop.run_once()
+        self.assertEqual(MINUTE_MS, self.clock().effective_ms)
+
+        laptop = 0
+        for _ in range(3):
+            self.elapsed += 10 * SECOND
+            laptop += 10 * SECOND
+            self.claim(laptop, source=LOCAL)
+            loop.run_once()
+        self.assertEqual(MINUTE_MS + 30 * SECOND, self.clock().effective_ms)
+
+    def test_a_baseline_does_not_outlive_the_session_it_belongs_to(self):
+        """
+        One session replaced by another between two ticks, which is a stop
+        and a start inside the same second.
+
+        A baseline belongs to one source and one session. Left over, it sits
+        above everything the new session claims and refuses to credit any of
+        it, which is the same freeze as the bug this rule was written for,
+        arriving by a different door. No test caught this one either until it
+        was looked for.
+        """
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        self.work(loop, 10 * SECOND, 6)
+        self.assertEqual(MINUTE_MS, self.clock().effective_ms)
+
+        later = SessionStart(
+            wall_ms=START.wall_ms + HOUR_MS, boot_ms=START.boot_ms + HOUR_MS
+        )
+        self.store.save(StoredState(
+            session=Session(FocusSettings(), later),
+            allowlist=Allowlist(task="DSA", freeze=BLOCKED),
+        ))
+        self.elapsed += HOUR_MS
+        loop.run_once()
+        self.assertEqual(0, self.clock().effective_ms)
+
+        for worked in (10 * SECOND, 20 * SECOND):
+            self.elapsed += 10 * SECOND
+            self.claim(worked, session=later.wall_ms)
+            loop.run_once()
+        self.assertEqual(20 * SECOND, self.clock().effective_ms)
+
+    def test_and_the_same_second_is_still_not_funded_twice(self):
+        # The guard the maximum exists for, now that the maximum is over
+        # backlogs. Both devices watch the same twenty seconds, both grow by
+        # it, and the clock moves by twenty seconds rather than forty.
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        both = 0
+        for _ in range(2):
+            self.elapsed += 10 * SECOND
+            both += 10 * SECOND
+            self.claim(both, source=LOCAL)
+            self.claim(both, source=REMOTE)
+            loop.run_once()
+        self.assertEqual(20 * SECOND, self.clock().effective_ms)
+
+    def test_a_reporter_arriving_mid_session_buys_nothing_with_its_backlog(self):
+        # A phone paired half way through a block arrives claiming every
+        # minute of it. It cannot prove which of those minutes were already
+        # credited, so all of them are assumed to have been.
+        self._save()
+        loop = self._loop(claims=self.box)
+        loop.run_once()
+        self.work(loop, 10 * SECOND, 6)
+        self.assertEqual(MINUTE_MS, self.clock().effective_ms)
+
+        self.elapsed += 10 * SECOND
+        self.claim(MINUTE_MS, source=REMOTE)
+        loop.run_once()
+        self.assertEqual(MINUTE_MS, self.clock().effective_ms)
+
     def test_whichever_device_saw_more_of_you_is_the_one_believed(self):
         self._save()
         loop = self._loop(claims=self.box)

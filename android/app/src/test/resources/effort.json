@@ -237,291 +237,118 @@
       "worked_ms": 1
     }
   ],
-  "combine": [
-    {
-      "claims": [],
-      "combined_ms": 0,
-      "now_wall_ms": 1700000600000,
-      "session_start_wall_ms": 1700000000000
-    },
-    {
-      "claims": [
-        {
-          "fresh": true,
-          "received_wall_ms": 1700000600000,
-          "session_start_wall_ms": 1700000000000,
-          "worked_ms": 300000
-        }
-      ],
-      "combined_ms": 300000,
-      "now_wall_ms": 1700000600000,
-      "session_start_wall_ms": 1700000000000
-    },
-    {
-      "claims": [
-        {
-          "fresh": true,
-          "received_wall_ms": 1700000600000,
-          "session_start_wall_ms": 1700000000000,
-          "worked_ms": 300000
-        },
-        {
-          "fresh": true,
-          "received_wall_ms": 1700000600000,
-          "session_start_wall_ms": 1700000000000,
-          "worked_ms": 300000
-        }
-      ],
-      "combined_ms": 300000,
-      "now_wall_ms": 1700000600000,
-      "session_start_wall_ms": 1700000000000
-    },
-    {
-      "claims": [
-        {
-          "fresh": true,
-          "received_wall_ms": 1700000600000,
-          "session_start_wall_ms": 1700000000000,
-          "worked_ms": 180000
-        },
-        {
-          "fresh": true,
-          "received_wall_ms": 1700000600000,
-          "session_start_wall_ms": 1700000000000,
-          "worked_ms": 540000
-        }
-      ],
-      "combined_ms": 540000,
-      "now_wall_ms": 1700000600000,
-      "session_start_wall_ms": 1700000000000
-    },
-    {
-      "claims": [
-        {
-          "fresh": true,
-          "received_wall_ms": 1700000600000,
-          "session_start_wall_ms": 1700000000000,
-          "worked_ms": 60000
-        },
-        {
-          "fresh": true,
-          "received_wall_ms": 1700000600000,
-          "session_start_wall_ms": 1700000000000,
-          "worked_ms": 60000
-        }
-      ],
-      "combined_ms": 60000,
-      "now_wall_ms": 1700000600000,
-      "session_start_wall_ms": 1700000000000
-    },
-    {
-      "claims": [
-        {
-          "fresh": true,
-          "received_wall_ms": 1700000600000,
-          "session_start_wall_ms": 1700000000000,
-          "worked_ms": 60000
-        },
-        {
-          "fresh": true,
-          "received_wall_ms": 1700000600000,
-          "session_start_wall_ms": 1700000000001,
-          "worked_ms": 3600000
-        }
-      ],
-      "combined_ms": 60000,
-      "now_wall_ms": 1700000600000,
-      "session_start_wall_ms": 1700000000000
-    },
-    {
-      "claims": [
-        {
-          "fresh": true,
-          "received_wall_ms": 1700000600000,
-          "session_start_wall_ms": 1700000000000,
-          "worked_ms": 60000
-        },
-        {
-          "fresh": false,
-          "received_wall_ms": 1700000479999,
-          "session_start_wall_ms": 1700000000000,
-          "worked_ms": 3600000
-        }
-      ],
-      "combined_ms": 60000,
-      "now_wall_ms": 1700000600000,
-      "session_start_wall_ms": 1700000000000
-    },
-    {
-      "claims": [
-        {
-          "fresh": false,
-          "received_wall_ms": 1700000479999,
-          "session_start_wall_ms": 1700000000000,
-          "worked_ms": 0
-        },
-        {
-          "fresh": true,
-          "received_wall_ms": 1700000600000,
-          "session_start_wall_ms": 1700000000000,
-          "worked_ms": 540000
-        }
-      ],
-      "combined_ms": 540000,
-      "now_wall_ms": 1700000600000,
-      "session_start_wall_ms": 1700000000000
-    },
-    {
-      "claims": [
-        {
-          "fresh": true,
-          "received_wall_ms": 1700000480000,
-          "session_start_wall_ms": 1700000000000,
-          "worked_ms": 3600000
-        }
-      ],
-      "combined_ms": 3600000,
-      "now_wall_ms": 1700000600000,
-      "session_start_wall_ms": 1700000000000
-    },
-    {
-      "claims": [
-        {
-          "fresh": false,
-          "received_wall_ms": 1700000479999,
-          "session_start_wall_ms": 1700000000000,
-          "worked_ms": 3600000
-        }
-      ],
-      "combined_ms": 0,
-      "now_wall_ms": 1700000600000,
-      "session_start_wall_ms": 1700000000000
-    },
-    {
-      "claims": [
-        {
-          "fresh": false,
-          "received_wall_ms": 1700000660000,
-          "session_start_wall_ms": 1700000000000,
-          "worked_ms": 3600000
-        }
-      ],
-      "combined_ms": 0,
-      "now_wall_ms": 1700000600000,
-      "session_start_wall_ms": 1700000000000
-    },
-    {
-      "claims": [
-        {
-          "fresh": true,
-          "received_wall_ms": 1700000600000,
-          "session_start_wall_ms": 1700000000000,
-          "worked_ms": -3600000
-        }
-      ],
-      "combined_ms": 0,
-      "now_wall_ms": 1700000600000,
-      "session_start_wall_ms": 1700000000000
-    }
-  ],
   "credit": [
     {
       "bank_ms": 30000,
       "creditable_ms": 1000,
       "credited_total_ms": 0,
       "span_ms": 1000,
-      "total_claimed_ms": 3600000
+      "total_claimed_ms": 3600000,
+      "unspent_ms": 3600000
     },
     {
       "bank_ms": 30000,
       "creditable_ms": 5000,
       "credited_total_ms": 0,
       "span_ms": 5000,
-      "total_claimed_ms": 5000
+      "total_claimed_ms": 5000,
+      "unspent_ms": 5000
     },
     {
       "bank_ms": 30000,
       "creditable_ms": 0,
       "credited_total_ms": 5000,
       "span_ms": 60000,
-      "total_claimed_ms": 5000
+      "total_claimed_ms": 5000,
+      "unspent_ms": 0
     },
     {
       "bank_ms": 30000,
       "creditable_ms": 30000,
       "credited_total_ms": 0,
       "span_ms": 60000,
-      "total_claimed_ms": 600000
+      "total_claimed_ms": 600000,
+      "unspent_ms": 600000
     },
     {
       "bank_ms": 30000,
       "creditable_ms": 30000,
       "credited_total_ms": 0,
       "span_ms": 3600000,
-      "total_claimed_ms": 3600000
+      "total_claimed_ms": 3600000,
+      "unspent_ms": 3600000
     },
     {
       "bank_ms": 30000,
       "creditable_ms": 30000,
       "credited_total_ms": 0,
       "span_ms": 30000,
-      "total_claimed_ms": 30000
+      "total_claimed_ms": 30000,
+      "unspent_ms": 30000
     },
     {
       "bank_ms": 30000,
       "creditable_ms": 30000,
       "credited_total_ms": 0,
       "span_ms": 30001,
-      "total_claimed_ms": 30001
+      "total_claimed_ms": 30001,
+      "unspent_ms": 30001
     },
     {
       "bank_ms": 30000,
       "creditable_ms": 29999,
       "credited_total_ms": 0,
       "span_ms": 29999,
-      "total_claimed_ms": 29999
+      "total_claimed_ms": 29999,
+      "unspent_ms": 29999
     },
     {
       "bank_ms": 30000,
       "creditable_ms": 0,
       "credited_total_ms": 10000,
       "span_ms": 60000,
-      "total_claimed_ms": 1000
+      "total_claimed_ms": 1000,
+      "unspent_ms": 0
     },
     {
       "bank_ms": 30000,
       "creditable_ms": 0,
       "credited_total_ms": 10000,
       "span_ms": 60000,
-      "total_claimed_ms": 0
+      "total_claimed_ms": 0,
+      "unspent_ms": 0
     },
     {
       "bank_ms": 30000,
       "creditable_ms": 0,
       "credited_total_ms": 0,
       "span_ms": 0,
-      "total_claimed_ms": 3600000
+      "total_claimed_ms": 3600000,
+      "unspent_ms": 3600000
     },
     {
       "bank_ms": 30000,
       "creditable_ms": 0,
       "credited_total_ms": 0,
       "span_ms": -1000,
-      "total_claimed_ms": 3600000
+      "total_claimed_ms": 3600000,
+      "unspent_ms": 3600000
     },
     {
       "bank_ms": 0,
       "creditable_ms": 0,
       "credited_total_ms": 0,
       "span_ms": 60000,
-      "total_claimed_ms": 3600000
+      "total_claimed_ms": 3600000,
+      "unspent_ms": 3600000
     },
     {
       "bank_ms": 3600000,
       "creditable_ms": 600000,
       "credited_total_ms": 0,
       "span_ms": 600000,
-      "total_claimed_ms": 3600000
+      "total_claimed_ms": 3600000,
+      "unspent_ms": 3600000
     }
   ],
   "elapsed_fallback": [
@@ -573,5 +400,405 @@
     "long_break_minutes": 15,
     "sets": 1,
     "short_break_minutes": 5
-  }
+  },
+  "witness": [
+    {
+      "claims": {},
+      "credited_ms": 1000,
+      "now_wall_ms": 1700000600000,
+      "outstanding_ms": 0,
+      "paid_total_ms": 0,
+      "session_start_wall_ms": 1700000000000,
+      "spent": {},
+      "spent_after": {}
+    },
+    {
+      "claims": {
+        "a": {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 300000
+        }
+      },
+      "credited_ms": 1000,
+      "now_wall_ms": 1700000600000,
+      "outstanding_ms": 300000,
+      "paid_total_ms": 0,
+      "session_start_wall_ms": 1700000000000,
+      "spent": {
+        "a": 0
+      },
+      "spent_after": {
+        "a": 1000
+      }
+    },
+    {
+      "claims": {
+        "a": {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 300000
+        },
+        "b": {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 300000
+        }
+      },
+      "credited_ms": 1000,
+      "now_wall_ms": 1700000600000,
+      "outstanding_ms": 300000,
+      "paid_total_ms": 0,
+      "session_start_wall_ms": 1700000000000,
+      "spent": {
+        "a": 0,
+        "b": 0
+      },
+      "spent_after": {
+        "a": 1000,
+        "b": 1000
+      }
+    },
+    {
+      "claims": {
+        "a": {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 180000
+        },
+        "b": {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 540000
+        }
+      },
+      "credited_ms": 1000,
+      "now_wall_ms": 1700000600000,
+      "outstanding_ms": 540000,
+      "paid_total_ms": 0,
+      "session_start_wall_ms": 1700000000000,
+      "spent": {
+        "a": 0,
+        "b": 0
+      },
+      "spent_after": {
+        "a": 1000,
+        "b": 1000
+      }
+    },
+    {
+      "claims": {
+        "laptop": {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 150000
+        },
+        "phone": {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 300000
+        }
+      },
+      "credited_ms": 1000,
+      "now_wall_ms": 1700000600000,
+      "outstanding_ms": 30000,
+      "paid_total_ms": 300000,
+      "session_start_wall_ms": 1700000000000,
+      "spent": {
+        "laptop": 120000,
+        "phone": 300000
+      },
+      "spent_after": {
+        "laptop": 121000,
+        "phone": 300000
+      }
+    },
+    {
+      "claims": {
+        "laptop": {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 540000
+        },
+        "phone": {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 30000
+        }
+      },
+      "credited_ms": 1000,
+      "now_wall_ms": 1700000600000,
+      "outstanding_ms": 30000,
+      "paid_total_ms": 540000,
+      "session_start_wall_ms": 1700000000000,
+      "spent": {
+        "laptop": 540000,
+        "phone": 0
+      },
+      "spent_after": {
+        "laptop": 540000,
+        "phone": 1000
+      }
+    },
+    {
+      "claims": {
+        "new": {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 1200000
+        }
+      },
+      "credited_ms": 1000,
+      "now_wall_ms": 1700000600000,
+      "outstanding_ms": 0,
+      "paid_total_ms": 2700000,
+      "session_start_wall_ms": 1700000000000,
+      "spent": {},
+      "spent_after": {
+        "new": 1200000
+      }
+    },
+    {
+      "claims": {
+        "new": {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 5000
+        }
+      },
+      "credited_ms": 1000,
+      "now_wall_ms": 1700000600000,
+      "outstanding_ms": 5000,
+      "paid_total_ms": 0,
+      "session_start_wall_ms": 1700000000000,
+      "spent": {},
+      "spent_after": {
+        "new": 1000
+      }
+    },
+    {
+      "claims": {
+        "a": {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 60000
+        },
+        "b": {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000001,
+          "worked_ms": 3600000
+        }
+      },
+      "credited_ms": 1000,
+      "now_wall_ms": 1700000600000,
+      "outstanding_ms": 60000,
+      "paid_total_ms": 0,
+      "session_start_wall_ms": 1700000000000,
+      "spent": {
+        "a": 0,
+        "b": 0
+      },
+      "spent_after": {
+        "a": 1000,
+        "b": 0
+      }
+    },
+    {
+      "claims": {
+        "a": {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 60000
+        },
+        "b": {
+          "fresh": false,
+          "received_wall_ms": 1700000479999,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 3600000
+        }
+      },
+      "credited_ms": 1000,
+      "now_wall_ms": 1700000600000,
+      "outstanding_ms": 60000,
+      "paid_total_ms": 0,
+      "session_start_wall_ms": 1700000000000,
+      "spent": {
+        "a": 0,
+        "b": 0
+      },
+      "spent_after": {
+        "a": 1000,
+        "b": 0
+      }
+    },
+    {
+      "claims": {
+        "a": {
+          "fresh": false,
+          "received_wall_ms": 1700000479999,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 0
+        },
+        "b": {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 540000
+        }
+      },
+      "credited_ms": 1000,
+      "now_wall_ms": 1700000600000,
+      "outstanding_ms": 540000,
+      "paid_total_ms": 0,
+      "session_start_wall_ms": 1700000000000,
+      "spent": {
+        "a": 0,
+        "b": 0
+      },
+      "spent_after": {
+        "a": 0,
+        "b": 1000
+      }
+    },
+    {
+      "claims": {
+        "a": {
+          "fresh": true,
+          "received_wall_ms": 1700000480000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 3600000
+        }
+      },
+      "credited_ms": 1000,
+      "now_wall_ms": 1700000600000,
+      "outstanding_ms": 3600000,
+      "paid_total_ms": 0,
+      "session_start_wall_ms": 1700000000000,
+      "spent": {
+        "a": 0
+      },
+      "spent_after": {
+        "a": 1000
+      }
+    },
+    {
+      "claims": {
+        "a": {
+          "fresh": false,
+          "received_wall_ms": 1700000479999,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 3600000
+        }
+      },
+      "credited_ms": 1000,
+      "now_wall_ms": 1700000600000,
+      "outstanding_ms": 0,
+      "paid_total_ms": 0,
+      "session_start_wall_ms": 1700000000000,
+      "spent": {
+        "a": 0
+      },
+      "spent_after": {
+        "a": 0
+      }
+    },
+    {
+      "claims": {
+        "a": {
+          "fresh": false,
+          "received_wall_ms": 1700000660000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 3600000
+        }
+      },
+      "credited_ms": 1000,
+      "now_wall_ms": 1700000600000,
+      "outstanding_ms": 0,
+      "paid_total_ms": 0,
+      "session_start_wall_ms": 1700000000000,
+      "spent": {
+        "a": 0
+      },
+      "spent_after": {
+        "a": 0
+      }
+    },
+    {
+      "claims": {
+        "a": {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": -3600000
+        }
+      },
+      "credited_ms": 1000,
+      "now_wall_ms": 1700000600000,
+      "outstanding_ms": 0,
+      "paid_total_ms": 0,
+      "session_start_wall_ms": 1700000000000,
+      "spent": {
+        "a": 0
+      },
+      "spent_after": {
+        "a": 0
+      }
+    },
+    {
+      "claims": {
+        "a": {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 0
+        }
+      },
+      "credited_ms": 1000,
+      "now_wall_ms": 1700000600000,
+      "outstanding_ms": 0,
+      "paid_total_ms": 60000,
+      "session_start_wall_ms": 1700000000000,
+      "spent": {
+        "a": 60000
+      },
+      "spent_after": {
+        "a": 60000
+      }
+    },
+    {
+      "claims": {
+        "a": {
+          "fresh": true,
+          "received_wall_ms": 1700000600000,
+          "session_start_wall_ms": 1700000000000,
+          "worked_ms": 5000
+        }
+      },
+      "credited_ms": 1000,
+      "now_wall_ms": 1700000600000,
+      "outstanding_ms": 1000,
+      "paid_total_ms": 5000,
+      "session_start_wall_ms": 1700000000000,
+      "spent": {
+        "a": 4000
+      },
+      "spent_after": {
+        "a": 5000
+      }
+    }
+  ]
 }

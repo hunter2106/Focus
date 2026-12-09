@@ -50,7 +50,7 @@ kernel enforced, and is not part of this.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Iterable, Mapping
+from typing import Any, Mapping
 
 from .activity import REPORT_STALE_MS, focus_elapsed_ms, format_worked
 from .plan import FocusPlan
@@ -141,62 +141,182 @@ class Claim:
         return 0 <= age <= stale_ms
 
 
-def combine(
-    claims: Iterable[Claim],
+def counts(
+    claim: Claim,
+    session_start_wall_ms: int,
+    now_wall_ms: int,
+    stale_ms: int = CLAIM_STALE_MS,
+) -> bool:
+    """
+    Whether a claim is about this session and recent enough to believe.
+
+    Stale and mismatched claims are dropped rather than counted as zero. One
+    dead reporter must not hold the figure down, and one live reporter must
+    not raise it on behalf of a session that is over.
+    """
+    if claim.session_start_wall_ms != session_start_wall_ms:
+        return False
+    return claim.fresh(now_wall_ms, stale_ms)
+
+
+def unspent(claimed_ms: int, spent_ms: int) -> int:
+    """
+    How much of one source's cumulative claim has not been paid out yet.
+
+    Never negative. A reinstalled phone arrives claiming less than it has
+    already been paid for, and the answer to that is to stall rather than to
+    rewind.
+    """
+    return max(0, int(claimed_ms) - int(spent_ms))
+
+
+def baseline(
+    source: str,
+    claim: Claim,
+    spent: Mapping[str, int],
+    paid_total_ms: int,
+) -> int:
+    """
+    How much of this source's cumulative total has already been funded.
+
+    Its own spent figure once it has one. Before that, whatever this session
+    has already paid out in total, capped at what the source claims.
+
+    That default is the only honest reading of a reporter arriving part way
+    through. A phone that joins a session an hour in, or a laptop whose
+    daemon restarted, hands over a total covering work that was very likely
+    credited already, and nothing in the claim says which part. Assuming all
+    of it was is the conservative answer: it costs nothing at the start of a
+    session, where nothing has been paid out and the whole total is new, and
+    it stops a restart mid session from buying the session over again.
+    """
+    if source in spent:
+        return spent[source]
+    return min(max(0, int(claim.worked_ms)), max(0, int(paid_total_ms)))
+
+
+def outstanding(
+    claims: Mapping[str, Claim],
+    spent: Mapping[str, int],
+    paid_total_ms: int,
     session_start_wall_ms: int,
     now_wall_ms: int,
     stale_ms: int = CLAIM_STALE_MS,
 ) -> int:
     """
-    What the sources together say this session has earned, in total.
+    The largest unpaid backlog among the sources worth believing.
 
-    The largest fresh claim, never the sum. Two devices watching one person
-    are overlapping observations of the same minutes, and adding them would
-    let a laptop and a phone on the same desk earn a block twice as fast as
-    either alone. The maximum is the honest reading of "either device counts":
-    whichever saw more of you is believed, and neither is doubled.
+    Each source is netted against **its own** baseline, and the maximum is
+    taken over those differences rather than over the totals themselves.
+    That distinction is the whole of this function and it was got wrong once,
+    in a way no test caught and a live session found in twenty minutes.
 
-    Stale and mismatched claims are dropped rather than being treated as
-    zero, which matters because this is a maximum: one dead reporter must not
-    be able to hold the figure down, and one live one must not be able to
-    raise it on behalf of a session that is over.
+    The totals cannot be compared with each other. Two devices watching one
+    person see overlapping minutes, so the sum would let a laptop and a phone
+    on one desk earn a block twice as fast as either alone; that is why the
+    maximum is right. But the totals are also *not* the same quantity: the
+    phone saw five minutes of a session the laptop saw two of, and the union
+    of those is neither five nor seven. A maximum over totals quietly assumes
+    the larger total contains the smaller one, and the moment it does not,
+    the smaller witness becomes dead weight for the rest of the session: its
+    total sits below everything already paid out, so nothing it ever reports
+    can be worth anything again.
+
+    Read out of the real session that broke it: work five minutes on the
+    phone, then sit down at the laptop, and the laptop's own reporter cannot
+    move the clock until its own total passes the phone's. The block does not
+    end. There is no amount of work at the laptop that ends it sooner than
+    working the phone's whole total over again.
+
+    Netting per source fixes it because an increment is the same quantity
+    wherever it comes from. Two sources both watching you grow by the span,
+    so the maximum of their increments is one span and nothing is doubled.
+    One source watching you while the other sleeps grows alone, so its
+    increment is the span and the work counts. The clamps that bound forgery
+    are untouched: a credit is still capped by the span the daemon timed
+    itself and by the bank.
     """
     best = 0
-    for claim in claims:
-        if claim.session_start_wall_ms != session_start_wall_ms:
+    for source, claim in claims.items():
+        if not counts(claim, session_start_wall_ms, now_wall_ms, stale_ms):
             continue
-        if not claim.fresh(now_wall_ms, stale_ms):
-            continue
-        best = max(best, max(0, claim.worked_ms))
+        best = max(
+            best,
+            unspent(claim.worked_ms, baseline(source, claim, spent, paid_total_ms)),
+        )
     return best
 
 
+def spend(
+    claims: Mapping[str, Claim],
+    spent: Mapping[str, int],
+    paid_total_ms: int,
+    credited_ms: int,
+    session_start_wall_ms: int,
+    now_wall_ms: int,
+    stale_ms: int = CLAIM_STALE_MS,
+) -> dict[str, int]:
+    """
+    The baselines after paying out `credited_ms` against every live source.
+
+    Advanced by the credit rather than up to the claim, which is what keeps a
+    cumulative claim from being thrown away on an interval mismatch. The
+    daemon ticks once a second and a reporter speaks every five or fifteen,
+    so a baseline that jumped to the claim would spend one tick of each
+    report and discard the rest; this spends it a tick at a time until it is
+    gone.
+
+    Capped at the claim, so a source that has stopped growing stops paying,
+    and so a source that funded nothing this tick is not left owing. That cap
+    is what lets the quiet witness come back: its baseline cannot run past
+    its own total while somebody else is paying, so the moment it sees you
+    work again, the growth is worth something.
+
+    And never lowered, which the cap alone does not give. A reporter claiming
+    less than it did before would otherwise have its baseline pulled down to
+    the smaller total and could earn that work a second time, by restarting
+    or by oscillating on purpose. An existing test caught that, which is the
+    only reason this line is here. Holding the baseline is the same answer
+    the clock gives a claim that goes backwards: stall, do not rewind.
+
+    Every live source pays, not only the one whose backlog decided the
+    credit. They are watching the same person, so leaving the others
+    untouched would let two reporters take turns funding the same second.
+    """
+    credit = max(0, int(credited_ms))
+    after = dict(spent)
+    for source, claim in claims.items():
+        if not counts(claim, session_start_wall_ms, now_wall_ms, stale_ms):
+            continue
+        total = max(0, int(claim.worked_ms))
+        was = baseline(source, claim, spent, paid_total_ms)
+        after[source] = max(was, min(total, was + credit))
+    return after
+
+
 def creditable(
-    total_claimed_ms: int,
-    credited_total_ms: int,
+    unspent_ms: int,
     span_ms: int,
     bank_ms: int = CLAIM_BANK_MS,
 ) -> int:
     """
-    How many milliseconds of a claim may be spent on this span.
+    How many milliseconds of a backlog may be spent on this span.
 
     Three clamps, and each one is load bearing:
 
     the span     a claim of an hour arriving inside a one second tick buys
                  one second. This is the floor the whole design rests on.
     the backlog  you cannot spend what has already been spent, which is what
-                 makes a cumulative claim safe to replay.
+                 makes a cumulative claim safe to replay. Netting the claim
+                 against a baseline happens before this, in unspent(),
+                 because which baseline is the right one depends on how many
+                 witnesses there are: see outstanding().
     the bank     and you cannot spend an unbounded backlog all at once, so a
                  reporter that was quiet for an hour, or lied about one, moves
                  the clock by at most the bank before it has to speak again.
-
-    A backlog that has gone backwards credits nothing rather than going
-    negative: a phone reinstalled mid session arrives claiming less than it
-    already spent, and the answer to that is to stall, not to rewind.
     """
     span = max(0, int(span_ms))
-    backlog = max(0, int(total_claimed_ms) - int(credited_total_ms))
-    return min(span, backlog, max(0, int(bank_ms)))
+    return min(span, max(0, int(unspent_ms)), max(0, int(bank_ms)))
 
 
 def advance(
@@ -289,6 +409,15 @@ class EffectiveClock:
 
     session_start_wall_ms: int
     effective_ms: int = 0
+
+    #: Everything that has been paid out of a claim, ever, for this session.
+    #:
+    #: On a device with one witness this is that witness's baseline: its
+    #: cumulative total minus this is exactly what it has left to spend. On a
+    #: device with several, the baselines are per source and live beside the
+    #: claims, and this is the sum of what they bought. It is never the
+    #: baseline of a particular source there, and reading it as one is the
+    #: bug outstanding() describes.
     credited_total_ms: int = 0
     focus_wall_ms: int = 0
     updated_wall_ms: int = 0
@@ -353,11 +482,17 @@ class EffectiveClock:
         now_wall_ms: int,
         now_boot_ms: int,
         boot_id: str,
-        total_claimed_ms: int,
+        unspent_ms: int,
         bank_ms: int = CLAIM_BANK_MS,
     ) -> "EffectiveClock":
         """
         This clock, moved through the span since it was last moved.
+
+        unspent_ms is a backlog, already netted against whatever baseline the
+        caller keeps: credited_total_ms where there is one witness, a
+        per-source baseline where there are several. The netting is the
+        caller's because the right baseline depends on how many witnesses
+        there are, and getting that wrong is the bug outstanding() describes.
 
         Every path out of here either leaves the clock where it was or moves
         it forward. There is no input, no claim and no clock reading that
@@ -365,7 +500,7 @@ class EffectiveClock:
         never going backwards rests on.
         """
         span = self.span_since(now_wall_ms, now_boot_ms, boot_id)
-        credited = creditable(total_claimed_ms, self.credited_total_ms, span, bank_ms)
+        credited = creditable(unspent_ms, span, bank_ms)
         effective, focus_wall = advance(self.effective_ms, plan, span, credited)
         return EffectiveClock(
             session_start_wall_ms=self.session_start_wall_ms,

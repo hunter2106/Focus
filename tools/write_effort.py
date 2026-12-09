@@ -17,8 +17,9 @@ Three kinds of case, because there are three separate calculations:
                worked share can be drawn from
     credit     how much of a cumulative claim may be spent on one span, which
                is the clamp the whole security argument rests on
-    combine    what several reporters together have earned, which is a
-               maximum and never a sum
+    witness    what several reporters together are owed, which is a maximum
+               over each one's unpaid backlog and never over their totals, and
+               what each of them has spent once a credit is paid
     claim_wire the request body a claim travels in, read by the daemon's own
                parser, so the phone's spelling of those two fields is pinned
                to the spelling the daemon accepts rather than to a comment
@@ -51,8 +52,10 @@ from focus.core.effort import (  # noqa: E402
     Claim,
     Effort,
     advance,
-    combine,
     creditable,
+    outstanding,
+    spend,
+    unspent,
 )
 from focus.core.plan import FocusSettings  # noqa: E402
 
@@ -149,34 +152,71 @@ CREDIT_CASES = [
     (HOUR, 0, 10 * MINUTE, HOUR),
 ]
 
-#: (now, [(session start, worked, received)]) against a session begun at START
+#: (now, paid out so far, baselines, [(source, session start, worked, received)])
+#:
+#: Against a session begun at START. The baselines are the point of these:
+#: the arithmetic used to take a maximum over the claimed totals, which is
+#: right only while every reporter has seen the same amount of the session,
+#: and silently freezes the clock for good the moment they have not.
 START = 1_700_000_000_000
 NOW = START + 10 * MINUTE
-COMBINE_CASES = [
+WITNESS_CASES = [
     # Nothing at all.
-    (NOW, []),
-    # One reporter.
-    (NOW, [(START, 5 * MINUTE, NOW)]),
-    # Two that saw the same minutes: the larger wins, they are not added.
-    (NOW, [(START, 5 * MINUTE, NOW), (START, 5 * MINUTE, NOW)]),
-    (NOW, [(START, 3 * MINUTE, NOW), (START, 9 * MINUTE, NOW)]),
-    # Two that each saw half the span. Still a maximum, which is the case a
-    # sum would pass unnoticed because the clamp would hide it.
-    (NOW, [(START, MINUTE, NOW), (START, MINUTE, NOW)]),
+    (NOW, 0, {}, []),
+    # One reporter, seen before, with five minutes nobody has paid for.
+    (NOW, 0, {"a": 0}, [("a", START, 5 * MINUTE, NOW)]),
+    # Two that saw the same minutes: the larger backlog wins, they are not
+    # added together.
+    (NOW, 0, {"a": 0, "b": 0},
+     [("a", START, 5 * MINUTE, NOW), ("b", START, 5 * MINUTE, NOW)]),
+    (NOW, 0, {"a": 0, "b": 0},
+     [("a", START, 3 * MINUTE, NOW), ("b", START, 9 * MINUTE, NOW)]),
+    # The case the whole rewrite is for. The phone saw five minutes and has
+    # been paid for all of it; the laptop saw two and a half and has been paid
+    # for two. A maximum over totals says nothing is owed, for the rest of the
+    # session. A maximum over backlogs says thirty seconds.
+    (NOW, 5 * MINUTE, {"phone": 5 * MINUTE, "laptop": 2 * MINUTE},
+     [("phone", START, 5 * MINUTE, NOW),
+      ("laptop", START, 2 * MINUTE + 30 * SECOND, NOW)]),
+    # The same the other way round. Nothing here is about phones.
+    (NOW, 9 * MINUTE, {"phone": 0, "laptop": 9 * MINUTE},
+     [("phone", START, 30 * SECOND, NOW), ("laptop", START, 9 * MINUTE, NOW)]),
+    # A reporter seen for the first time part way through a session, which is
+    # a phone just paired or a daemon just restarted. Its total is assumed to
+    # have been paid for already, up to what has actually been paid out.
+    (NOW, 45 * MINUTE, {}, [("new", START, 20 * MINUTE, NOW)]),
+    # And the same at the start of a session, where nothing has been paid out
+    # and the whole of a first claim is new. This must cost nothing: it
+    # happens every time a session begins.
+    (NOW, 0, {}, [("new", START, 5 * SECOND, NOW)]),
     # A claim about another session is ignored.
-    (NOW, [(START, MINUTE, NOW), (START + 1, HOUR, NOW)]),
+    (NOW, 0, {"a": 0, "b": 0},
+     [("a", START, MINUTE, NOW), ("b", START + 1, HOUR, NOW)]),
     # A stale claim is ignored, and a dead reporter cannot hold the figure
     # down either, because it is dropped rather than counted as zero.
-    (NOW, [(START, MINUTE, NOW), (START, HOUR, NOW - CLAIM_STALE_MS - 1)]),
-    (NOW, [(START, 0, NOW - CLAIM_STALE_MS - 1), (START, 9 * MINUTE, NOW)]),
+    (NOW, 0, {"a": 0, "b": 0},
+     [("a", START, MINUTE, NOW), ("b", START, HOUR, NOW - CLAIM_STALE_MS - 1)]),
+    (NOW, 0, {"a": 0, "b": 0},
+     [("a", START, 0, NOW - CLAIM_STALE_MS - 1), ("b", START, 9 * MINUTE, NOW)]),
     # Exactly at the edge of fresh, and one millisecond past it.
-    (NOW, [(START, HOUR, NOW - CLAIM_STALE_MS)]),
-    (NOW, [(START, HOUR, NOW - CLAIM_STALE_MS - 1)]),
+    (NOW, 0, {"a": 0}, [("a", START, HOUR, NOW - CLAIM_STALE_MS)]),
+    (NOW, 0, {"a": 0}, [("a", START, HOUR, NOW - CLAIM_STALE_MS - 1)]),
     # A claim from the future is a broken clock, not a very recent one.
-    (NOW, [(START, HOUR, NOW + MINUTE)]),
-    # A negative claim cannot pull the total below zero.
-    (NOW, [(START, -HOUR, NOW)]),
+    (NOW, 0, {"a": 0}, [("a", START, HOUR, NOW + MINUTE)]),
+    # A negative claim cannot pull the figure below zero.
+    (NOW, 0, {"a": 0}, [("a", START, -HOUR, NOW)]),
+    # A reporter claiming less than it has spent stalls rather than rewinding,
+    # and its baseline is held rather than pulled down, or it could earn that
+    # work a second time.
+    (NOW, MINUTE, {"a": MINUTE}, [("a", START, 0, NOW)]),
+    # A source that has stopped growing stops paying: the credit cannot push
+    # its baseline past its own total.
+    (NOW, 5 * SECOND, {"a": 4 * SECOND}, [("a", START, 5 * SECOND, NOW)]),
 ]
+
+#: What a case pays out before the baselines are read back. A second, which is
+#: the daemon's tick, so the baselines move the way they do in production.
+CREDITED = SECOND
 
 #: (elapsed) for the pair a reader falls back to with no clock to read.
 ELAPSED_CASES = [0, -5 * MINUTE, 10 * MINUTE, FOCUS_MS, 28 * MINUTE, 40 * MINUTE,
@@ -209,34 +249,43 @@ def credit_payload():
         {
             "total_claimed_ms": claimed,
             "credited_total_ms": credited,
+            "unspent_ms": unspent(claimed, credited),
             "span_ms": span,
             "bank_ms": bank,
-            "creditable_ms": creditable(claimed, credited, span, bank),
+            "creditable_ms": creditable(unspent(claimed, credited), span, bank),
         }
         for claimed, credited, span, bank in CREDIT_CASES
     ]
 
 
-def combine_payload():
+def witness_payload():
     cases = []
-    for now, claims in COMBINE_CASES:
-        built = [
-            Claim(session_start_wall_ms=start, worked_ms=worked, received_wall_ms=received)
-            for start, worked, received in claims
-        ]
+    for now, paid, spent, claims in WITNESS_CASES:
+        built = {
+            source: Claim(
+                session_start_wall_ms=start,
+                worked_ms=worked,
+                received_wall_ms=received,
+            )
+            for source, start, worked, received in claims
+        }
         cases.append({
             "session_start_wall_ms": START,
             "now_wall_ms": now,
-            "claims": [
-                {
-                    "session_start_wall_ms": start,
-                    "worked_ms": worked,
-                    "received_wall_ms": received,
-                    "fresh": Claim(start, worked, received).fresh(now),
+            "paid_total_ms": paid,
+            "spent": dict(spent),
+            "claims": {
+                source: {
+                    "session_start_wall_ms": claim.session_start_wall_ms,
+                    "worked_ms": claim.worked_ms,
+                    "received_wall_ms": claim.received_wall_ms,
+                    "fresh": claim.fresh(now),
                 }
-                for start, worked, received in claims
-            ],
-            "combined_ms": combine(built, START, now),
+                for source, claim in built.items()
+            },
+            "outstanding_ms": outstanding(built, spent, paid, START, now),
+            "credited_ms": CREDITED,
+            "spent_after": spend(built, spent, paid, CREDITED, START, now),
         })
     return cases
 
@@ -296,14 +345,14 @@ def main() -> int:
         "settings": SETTINGS.to_dict(),
         "advance": advance_payload(),
         "credit": credit_payload(),
-        "combine": combine_payload(),
+        "witness": witness_payload(),
         "elapsed_fallback": elapsed_payload(),
         "claim_wire": claim_wire_payload(),
     }
     FIXTURE.parent.mkdir(parents=True, exist_ok=True)
     FIXTURE.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
     print(f"wrote {FIXTURE.relative_to(ROOT)}")
-    for name in ("advance", "credit", "combine", "elapsed_fallback", "claim_wire"):
+    for name in ("advance", "credit", "witness", "elapsed_fallback", "claim_wire"):
         print(f"  {len(payload[name])} {name} cases")
     return 0
 

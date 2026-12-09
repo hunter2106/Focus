@@ -1431,7 +1431,28 @@ monotonic clock, so the most a captured token buys is the wall clock
 behaviour this app had before any of this existed. It cannot make a block end
 sooner than that. Which bucket a claim lands in is read off the socket it
 arrived on and never off a field in the body, because a sender that could
-name its own bucket could pose as several witnesses and raise the maximum.
+name its own bucket could pose as several witnesses and raise the figure.
+
+**What several witnesses are owed is a maximum over their unpaid backlogs,
+never over their totals.** Each reporter sends a cumulative total for the
+session, and each is netted against a baseline of its own before the largest
+is taken. The distinction is the whole of it and the first version got it
+wrong, in a way every test passed and one live session found in twenty
+minutes: with a single baseline for every source, a device that has seen
+less of the session than another sits below everything already paid out, and
+nothing it reports can be worth anything again. Work five minutes on the
+phone, then sit down at the laptop, and the block never ends. An increment
+is the same quantity wherever it comes from, so netting per source makes work
+on one device additive with later work on the other, while two devices
+watching the same minutes still grow by one span between them and credit one
+span.
+
+A reporter's first claim is assumed to have been paid for already, up to
+whatever the session has actually paid out. A phone paired half way through,
+or a laptop whose daemon restarted, hands over a total covering work that was
+very likely credited and cannot say which part, so the conservative reading is
+that all of it was. At the start of a session nothing has been paid out, so a
+first claim there costs nothing.
 
 A send that fails is dropped without a word. The daemon may be restarting, or
 may be a build that has never heard of the endpoint, and neither is a reason
@@ -1775,7 +1796,7 @@ transcribed wrongly.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 1459 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 1479 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked

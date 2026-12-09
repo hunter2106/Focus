@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.first
 import dev.rakshit.focuslock.core.Effort
 import dev.rakshit.focuslock.core.recordFor
 import dev.rakshit.focuslock.core.startedClock
+import dev.rakshit.focuslock.core.unspent
 import dev.rakshit.focuslock.data.ActiveSession
 import dev.rakshit.focuslock.core.formatSpan
 import dev.rakshit.focuslock.core.mayStart
@@ -428,7 +429,7 @@ class FocusService : Service() {
             plan = session.settings.buildPlan(),
             nowWallMs = nowWallMs,
             nowRealtimeMs = nowRealtimeMs,
-            workedTotalMs = worked,
+            unspentMs = unspent(worked, before.creditedTotalMs),
         )
         store.saveEffortClock(moved)
         return moved.pair
@@ -458,11 +459,14 @@ class FocusService : Service() {
         val plan = session.settings.buildPlan()
         val before = store.effortNow()
             ?: startedClock(session.start.wallMs, nowWallMs, nowRealtimeMs)
+        // Netted against this clock's own paid out total, which is the right
+        // baseline because this phone has one witness. The laptop keeps one
+        // baseline per reporter: see core/Effort.outstanding.
         val moved = before.advanced(
             plan = plan,
             nowWallMs = nowWallMs,
             nowRealtimeMs = nowRealtimeMs,
-            workedTotalMs = witnessedMs,
+            unspentMs = unspent(witnessedMs, before.creditedTotalMs),
         )
         // Written every sample rather than on a throttle of its own. The
         // laptop throttles because it ticks once a second; this ticks once

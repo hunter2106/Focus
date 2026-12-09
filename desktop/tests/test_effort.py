@@ -23,12 +23,15 @@ from focus.core.effort import (
     EffectiveClock,
     Effort,
     advance,
-    combine,
+    baseline,
     creditable,
     decode,
     describe_clock,
     encode,
+    outstanding,
+    spend,
     started,
+    unspent,
 )
 from focus.core.plan import FocusSettings
 
@@ -152,11 +155,19 @@ class WhatAClaimMayBuy(unittest.TestCase):
     """
     The floor. A reporter runs as the user and can say anything; what it
     cannot do is make a focus phase end sooner than the wall clock would.
+
+    creditable() is handed a backlog rather than a claim and a baseline,
+    because which baseline is the right one depends on how many witnesses
+    there are. unspent() does that netting and these call the two together,
+    which is how the daemon calls them.
     """
+
+    def buys(self, claimed_ms, spent_ms, span_ms, bank_ms=CLAIM_BANK_MS):
+        return creditable(unspent(claimed_ms, spent_ms), span_ms, bank_ms)
 
     def test_a_claim_is_clamped_to_the_span_the_daemon_timed(self):
         # An hour claimed inside a one second tick buys one second.
-        self.assertEqual(SECOND, creditable(HOUR, 0, SECOND))
+        self.assertEqual(SECOND, self.buys(HOUR, 0, SECOND))
 
     def test_which_is_the_whole_security_argument(self):
         # Spelt out: a liar's best outcome over any number of ticks is the
@@ -164,32 +175,47 @@ class WhatAClaimMayBuy(unittest.TestCase):
         credited = 0
         spent = 0
         for _ in range(10):
-            step = creditable(HOUR, spent, SECOND)
+            step = self.buys(HOUR, spent, SECOND)
             spent += step
             credited += step
         self.assertEqual(10 * SECOND, credited)
 
     def test_you_cannot_spend_what_has_already_been_spent(self):
-        self.assertEqual(0, creditable(5 * SECOND, 5 * SECOND, MINUTE))
+        self.assertEqual(0, self.buys(5 * SECOND, 5 * SECOND, MINUTE))
 
     def test_a_backlog_is_spendable_up_to_the_bank(self):
-        self.assertEqual(CLAIM_BANK_MS, creditable(10 * MINUTE, 0, MINUTE))
+        self.assertEqual(CLAIM_BANK_MS, self.buys(10 * MINUTE, 0, MINUTE))
 
     def test_and_the_bank_is_the_most_one_quiet_reporter_can_buy(self):
         # A reporter silent for an hour arrives with an hour of backlog. It
         # moves the clock by the bank and then has to speak again.
-        self.assertEqual(CLAIM_BANK_MS, creditable(HOUR, 0, HOUR))
+        self.assertEqual(CLAIM_BANK_MS, self.buys(HOUR, 0, HOUR))
 
     def test_a_claim_that_went_backwards_credits_nothing(self):
         # A phone reinstalled mid session arrives claiming less than it has
         # already spent. The answer is to stall, not to rewind.
-        self.assertEqual(0, creditable(SECOND, 10 * SECOND, MINUTE))
+        self.assertEqual(0, self.buys(SECOND, 10 * SECOND, MINUTE))
 
     def test_a_negative_span_credits_nothing(self):
-        self.assertEqual(0, creditable(HOUR, 0, -SECOND))
+        self.assertEqual(0, self.buys(HOUR, 0, -SECOND))
+
+    def test_a_backlog_cannot_be_negative(self):
+        self.assertEqual(0, unspent(SECOND, HOUR))
+        self.assertEqual(0, unspent(-HOUR, 0))
 
 
 class WhichReporterIsBelieved(unittest.TestCase):
+    """
+    The maximum, and what it is taken over.
+
+    Over each source's unpaid backlog, never over the totals themselves.
+    This class had eight tests that all passed while the daemon credited
+    nothing for the rest of a session the moment two devices had seen
+    different amounts of it, because every one of them used a single
+    baseline for every source. The ones about freshness and identity are
+    unchanged; the ones about two devices are the fix.
+    """
+
     def claim(self, worked_ms, *, session=1_000, received=0):
         return Claim(
             session_start_wall_ms=session,
@@ -197,42 +223,201 @@ class WhichReporterIsBelieved(unittest.TestCase):
             received_wall_ms=received,
         )
 
-    def test_the_largest_fresh_claim_wins(self):
-        claims = [self.claim(3 * MINUTE), self.claim(9 * MINUTE)]
-        self.assertEqual(9 * MINUTE, combine(claims, 1_000, 0))
+    def owed(self, claims, spent=None, paid=0, session=1_000, now=0):
+        return outstanding(claims, spent or {}, paid, session, now)
+
+    def test_the_largest_backlog_wins(self):
+        claims = {"a": self.claim(3 * MINUTE), "b": self.claim(9 * MINUTE)}
+        self.assertEqual(9 * MINUTE, self.owed(claims))
 
     def test_two_devices_are_never_added_together(self):
         # Overlapping observations of one person. Adding them would let a
         # laptop and a phone on the same desk earn a block twice as fast.
-        claims = [self.claim(5 * MINUTE), self.claim(5 * MINUTE)]
-        self.assertEqual(5 * MINUTE, combine(claims, 1_000, 0))
+        claims = {"a": self.claim(5 * MINUTE), "b": self.claim(5 * MINUTE)}
+        self.assertEqual(5 * MINUTE, self.owed(claims))
+
+    def test_a_witness_that_saw_less_is_not_dead_weight(self):
+        """
+        The bug this function was rewritten for, as small as it goes.
+
+        The phone saw five minutes and has been paid for all of it. The
+        laptop saw two and has been paid for all of those. Now the laptop
+        sees thirty seconds more. Under a maximum over totals the laptop's
+        two and a half minutes is below the five already paid out and buys
+        nothing, for the rest of the session. Under a maximum over backlogs
+        the thirty seconds is thirty seconds.
+        """
+        claims = {
+            "phone": self.claim(5 * MINUTE),
+            "laptop": self.claim(2 * MINUTE + 30 * SECOND),
+        }
+        spent = {"phone": 5 * MINUTE, "laptop": 2 * MINUTE}
+        self.assertEqual(30 * SECOND, self.owed(claims, spent, paid=5 * MINUTE))
+
+    def test_and_it_works_the_other_way_round_too(self):
+        # Nothing about this is about phones. Either witness may be the one
+        # that has seen less of the session.
+        claims = {"phone": self.claim(30 * SECOND), "laptop": self.claim(9 * MINUTE)}
+        spent = {"phone": 0, "laptop": 9 * MINUTE}
+        self.assertEqual(30 * SECOND, self.owed(claims, spent, paid=9 * MINUTE))
 
     def test_a_claim_about_another_session_is_ignored(self):
-        claims = [self.claim(MINUTE), self.claim(HOUR, session=2_000)]
-        self.assertEqual(MINUTE, combine(claims, 1_000, 0))
+        claims = {"a": self.claim(MINUTE), "b": self.claim(HOUR, session=2_000)}
+        self.assertEqual(MINUTE, self.owed(claims))
 
     def test_a_stale_claim_is_ignored(self):
-        claims = [
-            self.claim(MINUTE, received=0),
-            self.claim(HOUR, received=-CLAIM_STALE_MS - 1),
-        ]
-        self.assertEqual(MINUTE, combine(claims, 1_000, 0))
+        claims = {
+            "a": self.claim(MINUTE, received=0),
+            "b": self.claim(HOUR, received=-CLAIM_STALE_MS - 1),
+        }
+        self.assertEqual(MINUTE, self.owed(claims))
 
     def test_a_dead_reporter_cannot_hold_the_figure_down(self):
         # Dropped rather than counted as zero, which matters because this is
         # a maximum and a zero would be harmless but a stale large figure
         # would not be.
-        claims = [self.claim(0, received=-CLAIM_STALE_MS - 1), self.claim(9 * MINUTE)]
-        self.assertEqual(9 * MINUTE, combine(claims, 1_000, 0))
+        claims = {
+            "a": self.claim(0, received=-CLAIM_STALE_MS - 1),
+            "b": self.claim(9 * MINUTE),
+        }
+        self.assertEqual(9 * MINUTE, self.owed(claims))
 
     def test_a_claim_from_the_future_is_a_broken_clock_and_is_dropped(self):
-        self.assertEqual(0, combine([self.claim(HOUR, received=MINUTE)], 1_000, 0))
+        self.assertEqual(0, self.owed({"a": self.claim(HOUR, received=MINUTE)}))
 
     def test_no_claims_at_all_is_nothing_earned(self):
-        self.assertEqual(0, combine([], 1_000, 0))
+        self.assertEqual(0, self.owed({}))
 
     def test_a_negative_claim_cannot_pull_the_total_below_zero(self):
-        self.assertEqual(0, combine([self.claim(-HOUR)], 1_000, 0))
+        self.assertEqual(0, self.owed({"a": self.claim(-HOUR)}))
+
+
+class WhereASourcesBaselineComesFrom(unittest.TestCase):
+    """
+    What a reporter is assumed to have been paid for already.
+
+    This is the only place a figure is guessed rather than measured, so it
+    is the place to be careful. The guess is always the one that credits
+    less.
+    """
+
+    def claim(self, worked_ms, *, session=1_000, received=0):
+        return Claim(
+            session_start_wall_ms=session,
+            worked_ms=worked_ms,
+            received_wall_ms=received,
+        )
+
+    def test_a_source_already_seen_is_its_own_spent_figure(self):
+        self.assertEqual(
+            7 * MINUTE,
+            baseline("a", self.claim(9 * MINUTE), {"a": 7 * MINUTE}, 99 * MINUTE),
+        )
+
+    def test_a_new_source_at_the_start_of_a_session_has_nothing_paid_for(self):
+        # Nothing has been paid out, so the whole of its first claim is new
+        # and is credited. This is the ordinary case and it must not cost
+        # anything: it happens at the start of every session.
+        self.assertEqual(0, baseline("a", self.claim(5 * SECOND), {}, 0))
+
+    def test_a_new_source_mid_session_is_assumed_to_have_been_paid(self):
+        # A phone joining an hour in, or a laptop whose daemon restarted.
+        # Its total covers work that was very likely credited already and
+        # nothing in the claim says which part.
+        self.assertEqual(
+            20 * MINUTE,
+            baseline("phone", self.claim(20 * MINUTE), {}, 45 * MINUTE),
+        )
+
+    def test_but_never_more_than_it_claims(self):
+        # Otherwise its baseline would start above its own total and it
+        # would have to work the difference off before counting at all.
+        self.assertEqual(
+            2 * MINUTE, baseline("phone", self.claim(2 * MINUTE), {}, 45 * MINUTE)
+        )
+
+    def test_a_restart_mid_session_does_not_buy_the_session_again(self):
+        # The whole reason for the default. A daemon restarted after an hour
+        # meets a reporter claiming an hour, with an hour already credited.
+        claims = {"local": self.claim(HOUR)}
+        self.assertEqual(0, outstanding(claims, {}, HOUR, 1_000, 0))
+
+
+class PayingTheSourcesDown(unittest.TestCase):
+    def claim(self, worked_ms, *, session=1_000, received=0):
+        return Claim(
+            session_start_wall_ms=session,
+            worked_ms=worked_ms,
+            received_wall_ms=received,
+        )
+
+    def after(self, claims, spent=None, paid=0, credited=0, session=1_000, now=0):
+        return spend(claims, spent or {}, paid, credited, session, now)
+
+    def test_a_baseline_rises_by_what_was_credited(self):
+        claims = {"a": self.claim(MINUTE)}
+        self.assertEqual(
+            {"a": SECOND}, self.after(claims, {"a": 0}, credited=SECOND)
+        )
+
+    def test_not_up_to_the_claim_in_one_step(self):
+        # A baseline that jumped to the claim would spend one tick of each
+        # report and throw the rest away, which is the interval mismatch
+        # cumulative claims exist to survive.
+        claims = {"a": self.claim(15 * SECOND)}
+        self.assertEqual(
+            {"a": SECOND}, self.after(claims, {"a": 0}, credited=SECOND)
+        )
+
+    def test_but_never_past_the_claim(self):
+        # A source that has stopped growing stops paying, and one that
+        # funded nothing this tick is not left owing.
+        claims = {"a": self.claim(5 * SECOND)}
+        self.assertEqual(
+            {"a": 5 * SECOND},
+            self.after(claims, {"a": 4 * SECOND}, credited=10 * SECOND),
+        )
+
+    def test_and_never_backwards(self):
+        # A reporter claiming less than it did could otherwise have its
+        # baseline pulled down and earn that work a second time, by
+        # restarting or by oscillating on purpose.
+        claims = {"a": self.claim(0)}
+        self.assertEqual(
+            {"a": MINUTE}, self.after(claims, {"a": MINUTE}, credited=SECOND)
+        )
+
+    def test_every_live_source_pays_for_the_credit(self):
+        # Not only the one whose backlog decided it. They are watching the
+        # same person, so leaving the others untouched would let two
+        # reporters take turns funding the same second.
+        claims = {"a": self.claim(MINUTE), "b": self.claim(MINUTE)}
+        self.assertEqual(
+            {"a": SECOND, "b": SECOND},
+            self.after(claims, {"a": 0, "b": 0}, credited=SECOND),
+        )
+
+    def test_a_stale_source_is_left_exactly_as_it_was(self):
+        # It did not fund this second and must not be charged for it, or a
+        # reporter that comes back would find its backlog spent by work it
+        # never saw.
+        claims = {
+            "live": self.claim(MINUTE),
+            "gone": self.claim(MINUTE, received=-CLAIM_STALE_MS - 1),
+        }
+        after = self.after(claims, {"live": 0, "gone": 0}, credited=SECOND)
+        self.assertEqual({"live": SECOND, "gone": 0}, after)
+
+    def test_a_source_about_another_session_is_not_touched_either(self):
+        claims = {"other": self.claim(MINUTE, session=2_000)}
+        self.assertEqual({}, self.after(claims, credited=SECOND))
+
+    def test_the_figures_handed_in_are_not_modified(self):
+        # A dict is handed around between the loop and this; sharing one
+        # would make the order of two calls matter.
+        before = {"a": 0}
+        self.after({"a": self.claim(MINUTE)}, before, credited=SECOND)
+        self.assertEqual({"a": 0}, before)
 
 
 class TheSpanTheClockMeasuresForItself(unittest.TestCase):
@@ -284,7 +469,8 @@ class TheSpanTheClockMeasuresForItself(unittest.TestCase):
         fresh = started(1_000, now_wall_ms=1_700_000_000_000, now_boot_ms=500_000, boot_id="abc")
         self.assertEqual(0, fresh.effective_ms)
         moved = fresh.advanced(
-            PLAN, 1_700_000_005_000, 505_000, "abc", total_claimed_ms=5 * SECOND
+            PLAN, 1_700_000_005_000, 505_000, "abc",
+            unspent_ms=unspent(5 * SECOND, fresh.credited_total_ms),
         )
         self.assertEqual(5 * SECOND, moved.effective_ms)
 
@@ -308,12 +494,15 @@ class TheClockOnlyEverGoesForward(unittest.TestCase):
         )
 
     def at(self, clock, seconds, claimed, boot_id="abc", boot=None):
+        # Netted against the clock's own paid out total, which is the right
+        # baseline here because there is one reporter. Where there are
+        # several the daemon keeps one baseline each: see outstanding().
         return clock.advanced(
             PLAN,
             self.EPOCH + seconds * SECOND,
             self.BOOT + seconds * SECOND if boot is None else boot,
             boot_id,
-            total_claimed_ms=claimed,
+            unspent_ms=unspent(claimed, clock.credited_total_ms),
         )
 
     def test_a_claim_arriving_twice_is_credited_once(self):
@@ -330,7 +519,10 @@ class TheClockOnlyEverGoesForward(unittest.TestCase):
 
     def test_a_backwards_wall_clock_does_not_rewind_it(self):
         clock = self.at(self.start(), 10, claimed=10 * SECOND)
-        after = clock.advanced(PLAN, 0, 0, "zzz", total_claimed_ms=HOUR)
+        after = clock.advanced(
+            PLAN, 0, 0, "zzz",
+            unspent_ms=unspent(HOUR, clock.credited_total_ms),
+        )
         self.assertGreaterEqual(after.effective_ms, clock.effective_ms)
 
     def test_a_reboot_does_not_rewind_it(self):
@@ -466,7 +658,7 @@ class WhenTheClockLastMoved(unittest.TestCase):
             from_clock.updated_wall_ms + SECOND,
             from_clock.updated_boot_ms + SECOND,
             "boot",
-            total_claimed_ms=claimed,
+            unspent_ms=unspent(claimed, from_clock.credited_total_ms),
         )
 
     def test_a_fresh_clock_is_stamped_as_having_just_moved(self):
