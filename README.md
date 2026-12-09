@@ -403,8 +403,9 @@ forgiving end of the range it is meant to sit in.
 
 ### The day's tasks, and how its hours divide
 
-A day is a list of tasks in priority order and one number: how long you mean
-to work in total. Every per task figure is derived from those two things.
+A day is a list of tasks in priority order, one number for how long you mean
+to work in total, and whatever you have asked for by hand. Anything you have
+not asked for is worked out from the first two.
 
 Six hours over three tasks is three, two and one. The general rule is a
 straight descent, so with `n` tasks the first gets `n` shares, the second
@@ -421,12 +422,57 @@ A straight descent rather than anything cleverer because it is the only split
 that can be explained in a sentence to the person it is rationing, and a split
 nobody can predict is a split nobody will trust.
 
-**Nothing stores "task two gets two hours."** Storing it would let the total
-and the parts disagree with nothing able to notice, since both would be
-internally consistent. The allocations are a method, not a field, so changing
-the total or reordering the list moves every figure with it. There is only one
-number written down, and that is what makes a day whose bars contradict its
-own total impossible to represent rather than merely unlikely.
+**A task may now ask for hours, and this file used to refuse exactly that.**
+The old rule was that nothing stores "task two gets two hours", because the
+total and the parts could then disagree with nothing able to notice. That was
+right about the danger and wrong about the need: a day where every figure is
+derived cannot be adjusted at all, and "two hours on the thing that matters"
+is the first thing anyone wants to say.
+
+What replaces the refusal is that nothing hands out more than there is. An ask
+is not an allocation. The asks are granted in priority order out of one pool,
+an ask that does not fit is cut to what is left rather than written down
+whole, and the tasks that asked for nothing share the remainder by the descent
+above. A day nobody has adjusted divides exactly as it always did, which the
+original tests still assert unchanged. The parts can therefore still never
+exceed the total, and that is checked by a sweep over totals and asks rather
+than by an example.
+
+Four commands change it, each printing what it did and then the day as it now
+stands, because the point is seeing the consequence. Allotting five of six
+hours to the first task is only a mistake once you can see that the third now
+gets nothing.
+
+```
+focusctl total 300            how long you mean to work today
+focusctl add Reading 45       one more task, lowest priority
+focusctl allot 2 90           hours for one task, or 'auto' for a share
+focusctl drop 3               remove one
+```
+
+Each corner case is a value rather than a surprise, because each one needs a
+sentence:
+
+| what happened | what it says |
+| --- | --- |
+| the asks fill the day and a task is still sharing | all of the day is allotted, so Job gets nothing: take time off another task to make room |
+| the asks exceed the day | asked for 1 h more than the day holds, so the lower priorities were cut |
+| every task asked, and they add up to less | 3 h of the day is unassigned |
+| nothing asked for anything | every minute of the day is accounted for |
+
+Asking for nothing and not asking are different. A task with no figure takes a
+share; a task set to zero is one you are keeping in the list with no time on
+it today, and it is not reported as starved. Junk in the file reads as no ask
+rather than as zero, so a typo costs a share of the day instead of silently
+taking a task's time away. Refused outright, with a reason and a non-zero
+exit: an empty name, a name already in the day in any case, a seventh task, an
+unknown task, and an allocation that is not a number.
+
+Where the figures are adjusted is the laptop, because that is where the file
+is and the laptop is its only writer. The phone reads the asks off the wire
+and divides the day by the same rule, so the bars agree on both devices;
+adjusting them from the phone is not built yet, and it needs a route of its
+own rather than a second writer of one file.
 
 The parts add up exactly, by largest remainder rather than rounding. Rounding
 would give the same answer today: that was checked over all 5586 legal
@@ -453,6 +499,15 @@ is taken as a day of one task, or a `tasks` list, highest priority first.
 Both are accepted by the same reader rather than by a migration, because a
 migration would have to rewrite a file you edit by hand, and the first time it
 did that badly you would lose your allowlist.
+
+The commands above do write it, which is the one thing that reader was built
+to avoid, so they do it the careful way: read the file, replace two keys,
+write it back atomically at 0600. Every other key survives, the freeze list
+and the mirror map included, and so does a key this program has never heard
+of. Editing the single task shape writes the list form, which is the migration
+that file was always going to need, and its sites come with it. A refusal
+leaves the bytes untouched. All of that is tested, because the failure it
+guards against is somebody losing an allowlist they wrote by hand.
 
 ```json
 {
@@ -1792,10 +1847,11 @@ What moved across with it:
   a Compose canvas for the same reason the laptop uses cairo: a five minute
   break beside a twenty five minute block is a width you can only ask for in
   pixels.
-- **The session line.** `1 h 55 min left · ends 10:55`, under the ring. The
-  ring says how long this block has left, which is a different question, and
-  "am I free in twenty minutes or in two hours" had no answer on the phone at
-  all.
+- **The session line.** `1 h 55 min of work left · 10:55 earliest`, under the
+  ring. The ring says how much work this block has left, which is a different
+  question, and "am I free in twenty minutes or in two hours" had no answer on
+  the phone at all. Both figures are amounts of work, so the time is a lower
+  bound and says so.
 - **The task picker, and the refusal.** The same three states, the same
   rows with the priority number and the hours that priority earns, and None
   last and labelled as a choice rather than drawn as the default. Start is
@@ -1841,6 +1897,28 @@ worthless.
 Three things about this are a cost rather than a design, and are worth saying
 plainly:
 
+- **The countdown moves, and the figure it moves by is earned.** The service
+  samples every five seconds, so the phase it writes down steps five seconds
+  at a time. The screen takes one reading four times a second instead, running
+  the ledger's own credit function forward from the clock's stamp with the live
+  idle reading, so what is drawn is the number the next report will contain
+  rather than a guess at it. It is reached and overwritten, never corrected
+  downwards.
+
+  The drawing is for drawing. Everything that decides whether an app is held
+  reads the figure both devices have agreed on, because the drawn one is ahead
+  of it by up to one sampling interval and a block released on a prediction is
+  the one failure this project cannot have. Three tests walk the shipped
+  sources to keep that true: exactly two files may name the prediction, the
+  block screen must name the banked figure, and there may be exactly one place
+  the prediction is computed.
+
+  The clamp stops one millisecond short of each phase boundary, and a sweep
+  over every instant of a plan is what found that: landing exactly on a
+  boundary is landing in the next phase with nothing elapsed in it, so a ring
+  that reached it would have flipped the screen to a break while the apps were
+  still held. A millisecond is invisible, and it leaves the phase index in the
+  hands of the figure both devices share.
 - **It samples, so it ticks.** "You stopped touching the phone ten seconds
   ago" cannot be computed from a start time; the absence of input has to be
   looked at while nothing is happening. So `FocusService` runs a loop for the
