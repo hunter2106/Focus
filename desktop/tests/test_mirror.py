@@ -186,6 +186,7 @@ class SanitisingADayKeepsEveryField(unittest.TestCase):
             domains=("leetcode.com",),
             urls=("https://leetcode.com/problemset/",),
             mirror="https://claude.ai/chat/x",
+            minutes=120,
         )
         kept = Day(tasks=(task,), daily_minutes=360).sanitized().tasks[0]
         for field in dataclasses.fields(Task):
@@ -208,6 +209,7 @@ class SanitisingADayKeepsEveryField(unittest.TestCase):
             domains=("leetcode.com",),
             urls=("https://leetcode.com/problemset/",),
             mirror="https://claude.ai/chat/x",
+            minutes=120,
         )
         for field in dataclasses.fields(Task):
             value = getattr(task, field.name)

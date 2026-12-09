@@ -31,6 +31,7 @@ from focus.core.tasks import (
     may_start,
     progress_for,
     why_not_start,
+    split_ms,
     weights_for,
 )
 
@@ -728,3 +729,318 @@ class ASessionArrivingWithATaskOnIt(unittest.TestCase):
         # about now whatever hour it began in.
         choice = adopt_choice(self._day("SQL"), None, "SQL", 1)
         self.assertEqual(choice, Chosen("SQL", 1))
+
+
+class WhatATaskMayAskFor(unittest.TestCase):
+    """
+    The one field that used to be refused on principle.
+
+    A task may name a number of minutes. The principle was right about the
+    danger and wrong about the need, and what replaces it is that nothing
+    hands out more than the day holds, which divide() enforces in one place.
+    """
+
+    def test_a_task_that_says_nothing_takes_a_share(self):
+        self.assertIsNone(Task(name="DSA").minutes)
+
+    def test_absent_and_zero_are_different_things(self):
+        # Zero is "keep it in the list and give it none of today", which is a
+        # thing you might mean. Absent is "work it out", which is the default.
+        self.assertEqual(0, Task.from_dict({"name": "DSA", "minutes": 0}).minutes)
+        self.assertIsNone(Task.from_dict({"name": "DSA"}).minutes)
+
+    def test_junk_reads_as_no_ask_rather_than_as_none_of_the_day(self):
+        # A typo in a hand edited file should cost a share of the day, not
+        # the whole task's time.
+        for value in ("", "soon", None, [], {}, True, False):
+            self.assertIsNone(
+                Task.from_dict({"name": "DSA", "minutes": value}).minutes, value
+            )
+
+    def test_a_negative_ask_is_none_rather_than_a_refusal(self):
+        self.assertEqual(0, Task.from_dict({"name": "DSA", "minutes": -30}).minutes)
+
+    def test_a_task_with_no_ask_encodes_exactly_as_it_always_did(self):
+        # Byte for byte the same file as before this existed, so a day
+        # written by an older build and one written now are the same thing.
+        self.assertNotIn("minutes", Task(name="DSA").to_dict())
+
+    def test_an_ask_survives_the_round_trip(self):
+        task = Task(name="DSA", domains=("leetcode.com",), minutes=120)
+        self.assertEqual(120, Task.from_dict(task.to_dict()).minutes)
+
+    def test_an_ask_survives_being_stored(self):
+        # sanitized() rebuilds every task, and the page a task is worked on
+        # was lost there once already.
+        day = Day(tasks=(Task(name="DSA", minutes=90),)).sanitized()
+        self.assertEqual(90, day.tasks[0].minutes)
+
+
+class HandingOutTheDay(unittest.TestCase):
+    """
+    Every corner case of the division, as a value rather than as a surprise.
+
+    The invariant underneath all of them: the grants never add up to more
+    than the total, whatever any task asked for.
+    """
+
+    def three(self, *minutes, daily=360):
+        names = ("DSA", "Study", "Job")
+        return Day(
+            tasks=tuple(
+                Task(name=name, minutes=ask) for name, ask in zip(names, minutes)
+            ),
+            daily_minutes=daily,
+        )
+
+    def test_a_day_nobody_has_adjusted_divides_exactly_as_before(self):
+        day = self.three(None, None, None)
+        self.assertEqual((hours(3), hours(2), hours(1)), day.allocations())
+        self.assertEqual(allocations_ms(3, 360), day.allocations())
+
+    def test_one_ask_is_taken_off_the_top_and_the_rest_share(self):
+        # Two hours for DSA leaves four, which Study and Job split two to one.
+        day = self.three(120, None, None)
+        self.assertEqual((hours(2), hours(8 / 3), hours(4 / 3)), day.allocations())
+        self.assertEqual(day.total_ms, sum(day.allocations()))
+
+    def test_every_task_asking_for_something_leaves_the_rest_unassigned(self):
+        day = self.three(60, 60, 60)
+        division = day.divide()
+        self.assertEqual(hours(3), division.unallocated_ms)
+        self.assertEqual((), division.starved)
+        self.assertIn("3 h of the day is unassigned", division.describe())
+
+    def test_a_day_spent_entirely_on_asks_starves_a_task_that_wanted_a_share(self):
+        # The case the feature turns on, and the sentence the user asked for.
+        day = self.three(300, 60, None)
+        division = day.divide()
+        self.assertEqual(0, division.grants[-1].allocated_ms)
+        self.assertEqual(("Job",), division.starved)
+        self.assertIn("all of the day is allotted", division.describe())
+        self.assertIn("take time off another task", division.describe())
+
+    def test_asking_for_zero_is_not_being_starved(self):
+        # You said none today. The screen has nothing to explain.
+        day = self.three(None, None, 0)
+        division = day.divide()
+        self.assertEqual((), division.starved)
+        self.assertEqual(0, division.grants[-1].allocated_ms)
+
+    def test_asks_beyond_the_day_are_cut_from_the_lowest_priority_up(self):
+        # Priority decides who loses, because it is the order already on
+        # screen and the only one that can be predicted.
+        day = self.three(300, 120, 120)
+        division = day.divide()
+        self.assertEqual((hours(5), hours(1), 0), day.allocations())
+        self.assertEqual(hours(3), division.over_asked_ms)
+        self.assertIn("more than the day holds", division.describe())
+
+    def test_the_parts_never_exceed_the_whole_whatever_is_asked_for(self):
+        # The invariant, over a wide sweep rather than an example: every
+        # count, a range of totals, and asks from nothing to absurd.
+        for daily in (30, 45, 360, 377, 960):
+            for asks in (
+                (None, None, None),
+                (0, 0, 0),
+                (960, 960, 960),
+                (None, 960, None),
+                (1, None, 959),
+                (480, None, None),
+                (120, 120, None),
+            ):
+                day = self.three(*asks, daily=daily)
+                division = day.divide()
+                self.assertLessEqual(division.allocated_ms, division.total_ms, (daily, asks))
+                for grant in division.grants:
+                    self.assertGreaterEqual(grant.allocated_ms, 0, (daily, asks))
+
+    def test_an_empty_day_says_so_rather_than_dividing_nothing(self):
+        division = Day().divide()
+        self.assertEqual((), division.grants)
+        self.assertEqual(Day().total_ms, division.unallocated_ms)
+        self.assertIn("no tasks", division.describe())
+
+    def test_a_day_with_a_share_taker_is_never_full(self):
+        # There is always room for one more task while something is taking a
+        # share, because the share shrinks. Full means every minute is
+        # spoken for by a figure somebody typed.
+        self.assertFalse(self.three(300, None, None).divide().full)
+        self.assertTrue(self.three(120, 120, 120).divide().full)
+        self.assertFalse(self.three(60, 60, 60).divide().full)
+
+    def test_the_remainder_is_divided_without_the_days_lower_bound(self):
+        # The bug the split had to be separated for: a remainder of ten
+        # minutes went through the day's own clamp and became half an hour of
+        # time that did not exist.
+        self.assertEqual((10 * MINUTE_MS,), split_ms(1, 10 * MINUTE_MS))
+        day = self.three(350, None, daily=360)
+        self.assertEqual(day.total_ms, sum(day.allocations()))
+
+
+class EditingTheDay(unittest.TestCase):
+    """
+    The four operations, and what each refuses.
+
+    Every one is a pure function from one day to another that says what it
+    did, because the caller is always a screen or a terminal that has to put
+    a sentence on it either way.
+    """
+
+    def setUp(self):
+        self.day = Day(
+            tasks=(Task(name="DSA"), Task(name="Study"), Task(name="Job")),
+            daily_minutes=360,
+        )
+
+    def test_the_total_can_be_changed(self):
+        edit = self.day.with_total(240)
+        self.assertTrue(edit.changed)
+        self.assertEqual(hours(4), edit.day.total_ms)
+        self.assertIn("4 h", edit.note)
+
+    def test_the_total_is_clamped_and_says_which_way(self):
+        low, high = DAILY_RANGE
+        self.assertEqual(low, self.day.with_total(5).day.daily_minutes)
+        self.assertEqual(high, self.day.with_total(5000).day.daily_minutes)
+        self.assertIn("outside", self.day.with_total(5000).note)
+
+    def test_setting_the_total_to_what_it_already_is_changes_nothing(self):
+        edit = self.day.with_total(360)
+        self.assertFalse(edit.changed)
+        self.assertIs(self.day, edit.day)
+
+    def test_junk_as_a_total_becomes_the_default_rather_than_an_error(self):
+        self.assertEqual(
+            DEFAULT_DAILY_MINUTES, Day(daily_minutes=1).with_total("soon").day.daily_minutes
+        )
+
+    def test_lowering_the_total_under_the_asks_says_what_it_cost(self):
+        # Six hours handed out, then the day cut to five. The figures on
+        # screen are no longer the ones that were typed, so that is what the
+        # note leads with rather than the starving that follows from it.
+        asked = self.day.with_allocation("DSA", 300).day.with_allocation("Study", 60).day
+        edit = asked.with_total(300)
+        self.assertTrue(edit.changed)
+        self.assertIn("more than the day holds", edit.note)
+        self.assertEqual(hours(1), edit.day.divide().over_asked_ms)
+
+    def test_a_task_can_be_added(self):
+        edit = self.day.with_task("Reading")
+        self.assertTrue(edit.changed)
+        self.assertEqual(4, len(edit.day.tasks))
+        self.assertEqual("Reading", edit.day.tasks[-1].name)
+        self.assertIn("meant for", edit.note)
+
+    def test_a_new_task_goes_last_rather_than_first(self):
+        # A new task is something you thought of, not something that outranks
+        # what you already decided mattered.
+        edit = self.day.with_task("Reading")
+        self.assertEqual("DSA", edit.day.tasks[0].name)
+
+    def test_a_task_can_be_added_with_its_hours_in_one_go(self):
+        edit = self.day.with_task("Reading", 45)
+        self.assertEqual(45, edit.day.tasks[-1].minutes)
+        self.assertEqual(45 * MINUTE_MS, edit.day.allocation_for("Reading"))
+
+    def test_a_task_needs_a_name(self):
+        for name in ("", "   ", None):
+            edit = self.day.with_task(name)
+            self.assertFalse(edit.changed, name)
+            self.assertIn("needs a name", edit.note)
+
+    def test_the_same_name_twice_is_refused_whatever_its_case(self):
+        # Names are the key today's recorded hours are filed under, and two
+        # bars nobody can tell apart is the bug that would follow.
+        for name in ("Study", "study", " STUDY "):
+            edit = self.day.with_task(name)
+            self.assertFalse(edit.changed, name)
+            self.assertIn("already in the day", edit.note)
+
+    def test_the_task_limit_is_a_refusal_with_a_reason(self):
+        day = self.day
+        for extra in range(MAX_TASKS - len(day.tasks)):
+            day = day.with_task(f"Extra {extra}").day
+        self.assertEqual(MAX_TASKS, len(day.tasks))
+        edit = day.with_task("One more")
+        self.assertFalse(edit.changed)
+        self.assertIn(str(MAX_TASKS), edit.note)
+
+    def test_a_task_can_be_removed_by_name_or_by_position(self):
+        self.assertEqual(2, len(self.day.without_task("Study").day.tasks))
+        self.assertEqual(2, len(self.day.without_task("2").day.tasks))
+        self.assertIsNone(self.day.without_task("2").day.task_named("Study"))
+
+    def test_removing_a_task_says_what_happens_to_its_hours(self):
+        # Time does not disappear when a task does. Its label does.
+        edit = self.day.without_task("Study")
+        self.assertIn("back in the day", edit.note)
+        self.assertIn("lose their own bar", edit.note)
+
+    def test_removing_a_task_that_is_not_there_is_refused(self):
+        edit = self.day.without_task("Gardening")
+        self.assertFalse(edit.changed)
+        self.assertIn("no task called", edit.note)
+
+    def test_an_allocation_can_be_set_and_cleared(self):
+        asked = self.day.with_allocation("DSA", 120)
+        self.assertEqual(120, asked.day.tasks[0].minutes)
+        back = asked.day.with_allocation("DSA", None)
+        self.assertIsNone(back.day.tasks[0].minutes)
+        self.assertIn("takes a share of the day again", back.note)
+
+    def test_an_allocation_is_cut_to_what_the_day_has_left(self):
+        # Four hours of a day with two left is answered with two and a
+        # sentence, rather than with a refusal or a day that adds up to more
+        # than itself.
+        day = self.day.with_allocation("DSA", 240).day
+        edit = day.with_allocation("Study", 240)
+        self.assertEqual(120, edit.day.tasks[1].minutes)
+        self.assertIn("240 min asked for", edit.note)
+        self.assertIn("120 min left", edit.note)
+
+    def test_an_allocation_of_the_whole_day_starves_the_others_out_loud(self):
+        edit = self.day.with_allocation("DSA", 360)
+        self.assertIn("all of the day is allotted", edit.note)
+        self.assertEqual(("Study", "Job"), edit.day.divide().starved)
+
+    def test_a_negative_allocation_is_none_rather_than_an_error(self):
+        self.assertEqual(0, self.day.with_allocation("DSA", -60).day.tasks[0].minutes)
+
+    def test_junk_as_an_allocation_is_refused_rather_than_guessed_at(self):
+        edit = self.day.with_allocation("DSA", "two hours")
+        self.assertFalse(edit.changed)
+        self.assertIn("not a number of minutes", edit.note)
+
+    def test_allotting_to_a_task_that_is_not_there_is_refused(self):
+        edit = self.day.with_allocation("Gardening", 60)
+        self.assertFalse(edit.changed)
+        self.assertIn("no task called", edit.note)
+
+    def test_no_sequence_of_edits_can_overspend_the_day(self):
+        # The invariant, end to end: whatever is typed in whatever order, the
+        # parts add up to at most the total, and nothing is negative.
+        day = self.day
+        script = [
+            ("allot", "DSA", 300),
+            ("allot", "Study", 300),
+            ("total", None, 60),
+            ("add", "Reading", 400),
+            ("allot", "Job", 0),
+            ("total", None, 960),
+            ("allot", "Reading", None),
+            ("remove", "DSA", None),
+        ]
+        for action, name, value in script:
+            if action == "allot":
+                day = day.with_allocation(name, value).day
+            elif action == "total":
+                day = day.with_total(value).day
+            elif action == "add":
+                day = day.with_task(name, value).day
+            else:
+                day = day.without_task(name).day
+            division = day.divide()
+            self.assertLessEqual(division.allocated_ms, division.total_ms, action)
+            for grant in division.grants:
+                self.assertGreaterEqual(grant.allocated_ms, 0, action)
