@@ -30,7 +30,10 @@ from .core.effort import Claim
 #: The laptop's own reporter: the floating timer, over loopback.
 LOCAL = "local"
 
-#: A paired device, over the network. Nothing fills this in yet.
+#: A paired device, over the network, with the token. The phone's own effort
+#: clock arrives here, which is what makes "either device counts" true: the
+#: laptop idle while the work happens on the phone is one witness saying
+#: nothing and another saying plenty, and combine() believes the larger.
 REMOTE = "remote"
 
 

@@ -500,13 +500,59 @@ class TheClaimGetsFromTheSocketToTheLoop(Harness):
         self.assertFalse(payload["effort"])
         self.assertEqual((), self.claims.all())
 
-    def test_a_paired_phone_cannot_put_one_there_yet(self):
-        # The route is loopback only, so nothing of this request reaches the
-        # box, token or no token. Opening it to a paired device is its own
-        # change, and it will arrive in the remote bucket rather than this one.
+    def test_a_paired_phone_lands_in_the_box(self):
         self._start_a_session()
-        status, _ = self._post(60_000, client="192.168.1.28", token=self.token)
-        self.assertEqual(status, 403)
+        status, payload = self._post(60_000, client="192.168.1.28", token=self.token)
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["effort"])
+        self.assertEqual([60_000], [claim.worked_ms for claim in self.claims.all()])
+
+    def test_the_two_devices_do_not_overwrite_each_other(self):
+        # The whole reason the box is keyed at all, and the only way from
+        # out here to see that the key really did come out differently for
+        # the two. One bucket would leave whichever reporter spoke last as
+        # the only one that counted, rather than whichever saw more of you.
+        self._start_a_session()
+        self._post(30_000)
+        self._post(90_000, client="192.168.1.28", token=self.token)
+        self.assertEqual(
+            {30_000, 90_000}, {claim.worked_ms for claim in self.claims.all()},
+        )
+
+    def test_the_bucket_comes_from_the_socket_and_not_from_the_body(self):
+        # A sender that could name its own bucket could pose as several
+        # witnesses and raise the maximum combine() takes, which is the one
+        # number the whole clamp exists to protect. Three different names in
+        # three bodies from one address are still one witness.
+        self._start_a_session()
+        for pose in ("alpha", "bravo", "delta"):
+            body = json.dumps({
+                "source": pose,
+                "effort": {
+                    "session_start_wall_ms": self.started_at,
+                    "worked_ms": 60_000,
+                    "source": pose,
+                },
+            }).encode()
+            self.server.respond_to(Request(
+                "POST", "/progress", token=self.token, body=body,
+                client="192.168.1.28",
+            ))
+        self.assertEqual(1, len(self.claims.all()))
+
+    def test_a_phone_cannot_report_the_days_figures(self):
+        from focus.tracking import day_start_wall_ms
+
+        self._start_a_session()
+        body = json.dumps({
+            "day_start_wall_ms": day_start_wall_ms(now_wall_ms()),
+            "worked_ms": 6 * 60 * 60_000,
+        }).encode()
+        status, _ = self.server.respond_to(Request(
+            "POST", "/progress", token=self.token, body=body,
+            client="192.168.1.28",
+        ))
+        self.assertEqual(403, status)
         self.assertEqual((), self.claims.all())
 
     def test_a_server_built_without_a_box_still_answers(self):

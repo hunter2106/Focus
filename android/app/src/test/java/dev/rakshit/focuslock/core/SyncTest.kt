@@ -1307,3 +1307,93 @@ class ProgressChosenTest {
         assertEquals(kept, progressFromJson(progressToJson(kept)))
     }
 }
+
+/**
+ * When this phone tells the laptop what it has watched you do.
+ *
+ * Small arithmetic with two failures that would never be reported. Sending
+ * too often costs the radio and nothing says so. Sending an unchanged total
+ * keeps this phone's claim fresh, which holds up the laptop's maximum on
+ * behalf of a phone lying face down on the desk, and nothing says that
+ * either: the laptop would simply go on earning a focus block from a device
+ * that had stopped watching.
+ */
+class ClaimingTest {
+
+    private val start = 1_700_000_000_000L
+
+    private fun fresh() = Claiming().forSession(start)
+
+    @Test
+    fun `the first claim of a session goes at once`() {
+        // Including at zero, which is a real total rather than nothing: a
+        // session that begins paired says so on its first sample instead of
+        // waiting to have earned something.
+        assertTrue(fresh().worthSending(witnessedMs = 0L, nowRealtimeMs = 1_000L))
+    }
+
+    @Test
+    fun `an unchanged total is not sent again`() {
+        val told = fresh().attempted(1_000L).took(60_000L)
+        assertFalse(told.worthSending(60_000L, 1_000L + CLAIM_EVERY_MS))
+    }
+
+    @Test
+    fun `a smaller total is not sent either`() {
+        // A ledger that lost a day's records and started again. The laptop
+        // would drop it anyway, since the clock there never goes backwards,
+        // so there is nothing to spend a request on.
+        val told = fresh().attempted(1_000L).took(60_000L)
+        assertFalse(told.worthSending(10_000L, 1_000L + CLAIM_EVERY_MS))
+    }
+
+    @Test
+    fun `a grown total waits for the interval`() {
+        val told = fresh().attempted(1_000L).took(60_000L)
+        assertFalse(told.worthSending(90_000L, 1_000L + CLAIM_EVERY_MS - 1))
+        assertTrue(told.worthSending(90_000L, 1_000L + CLAIM_EVERY_MS))
+    }
+
+    @Test
+    fun `an attempt that failed still costs the interval`() {
+        // Recorded before the request rather than after it. A laptop that is
+        // switched off is asked again at the interval rather than on every
+        // sample, and the claim being cumulative is what makes that free.
+        val tried = fresh().attempted(1_000L)
+        assertFalse(tried.worthSending(90_000L, 1_000L + CLAIM_EVERY_MS - 1))
+        assertTrue(tried.worthSending(90_000L, 1_000L + CLAIM_EVERY_MS))
+    }
+
+    @Test
+    fun `a new session starts over`() {
+        // Without this a long first session would hold the next one back
+        // until it had earned more than the last one did.
+        val told = fresh().attempted(1_000L).took(2 * 60 * 60_000L)
+        val next = told.forSession(start + 3 * 60 * 60_000L)
+        assertTrue(next.worthSending(0L, 1_000L))
+    }
+
+    @Test
+    fun `the same session is not reset by being asked about`() {
+        val told = fresh().attempted(1_000L).took(60_000L)
+        assertEquals(told, told.forSession(start))
+    }
+
+    @Test
+    fun `being told cannot lower what the laptop has`() {
+        // Two claims in flight at once is not supposed to happen, and this
+        // is what it would cost if it did: nothing. The later word is the
+        // larger one rather than whichever reply arrived last.
+        val told = fresh().took(90_000L).took(60_000L)
+        assertFalse(told.worthSending(90_000L, 10_000_000L))
+    }
+
+    @Test
+    fun `the interval is a few samples rather than every one`() {
+        // Pinned because the cost of getting it wrong is a radio wake every
+        // five seconds for the length of a session, which is invisible in a
+        // test and obvious on a battery.
+        assertTrue(CLAIM_EVERY_MS >= 10_000L)
+        assertTrue(CLAIM_EVERY_MS < CLAIM_STALE_MS)
+    }
+}

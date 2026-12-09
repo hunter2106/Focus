@@ -658,3 +658,84 @@ class TheClockThisPhoneKeeps {
         assertNull(parseClock(json.toString()))
     }
 }
+
+/**
+ * The request body a claim travels in.
+ *
+ * Two field names and a clamp, which sounds too small to test until you ask
+ * what happens when one of them is misspelled: the daemon reads no effort
+ * block, answers the phone a refusal it does not look at, and the phone goes
+ * on working while the laptop credits nothing. Nothing crashes and nothing
+ * says anything. So the spelling comes out of effort.json, where it was
+ * written by the daemon's own parser reading the daemon's own route.
+ */
+class TheClaimOnTheWire {
+
+    private fun fixture(): JSONObject {
+        val stream = javaClass.classLoader!!.getResourceAsStream("effort.json")
+        assertNotNull(
+            "effort.json is missing. Generate it with tools/write_effort.py",
+            stream,
+        )
+        return JSONObject(stream!!.bufferedReader().use { it.readText() })
+    }
+
+    @Test
+    fun `the daemon reads out of this phone's body what it reads out of its own`() {
+        val cases = fixture().getJSONArray("claim_wire")
+        assertTrue("the fixture is suspiciously small", cases.length() > 4)
+        for (i in 0 until cases.length()) {
+            val case = cases.getJSONObject(i)
+            val mine = JSONObject(
+                effortClaimBody(
+                    sessionStartWallMs = case.getLong("session_start_wall_ms"),
+                    workedMs = case.getLong("worked_ms"),
+                ),
+            ).getJSONObject("effort")
+            assertEquals(
+                "session start, case $i",
+                case.getLong("read_session_start_wall_ms"),
+                mine.getLong("session_start_wall_ms"),
+            )
+            assertEquals(
+                "worked, case $i",
+                case.getLong("read_worked_ms"),
+                mine.getLong("worked_ms"),
+            )
+        }
+    }
+
+    @Test
+    fun `it carries the effort block and nothing else`() {
+        // The route also takes the day's figures, and the daemon refuses
+        // those from anything but its own machine. Sending them would be
+        // sending something certain to be thrown away, and a phone that sent
+        // them would be refused outright rather than partly believed.
+        val body = JSONObject(effortClaimBody(1_700_000_000_000L, 60_000L))
+        assertEquals(setOf("effort"), body.keys().asSequence().toSet())
+        assertEquals(
+            setOf("session_start_wall_ms", "worked_ms"),
+            body.getJSONObject("effort").keys().asSequence().toSet(),
+        )
+    }
+
+    @Test
+    fun `a negative total is zero rather than a smaller claim`() {
+        val body = JSONObject(effortClaimBody(1_000L, -90_000L))
+        assertEquals(0L, body.getJSONObject("effort").getLong("worked_ms"))
+    }
+
+    @Test
+    fun `the session it is about is sent as given, whatever it is`() {
+        // Not clamped and not checked. Whether a claim is about the running
+        // session is the daemon's question, and it has the session start and
+        // the time to answer it with; this phone would only be guessing.
+        for (start in listOf(0L, 1L, -5L, 1_700_000_000_000L)) {
+            assertEquals(
+                start,
+                JSONObject(effortClaimBody(start, 1_000L))
+                    .getJSONObject("effort").getLong("session_start_wall_ms"),
+            )
+        }
+    }
+}

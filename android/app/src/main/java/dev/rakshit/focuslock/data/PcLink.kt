@@ -81,3 +81,35 @@ suspend fun historyFromPc(pairing: Pairing, nowWallMs: Long): HistoryReport? {
         FocusApi(endpoint.host, endpoint.port, pairing.token).history(nowWallMs)
     }?.value
 }
+
+/**
+ * Tells the PC what this phone has watched you work. True when it took it.
+ *
+ * This is the request that makes "either device counts" true rather than a
+ * promise. Without it the laptop credits only what its own reporter saw, so
+ * an afternoon of reading on the phone with the laptop idle earned nothing
+ * there, and the two devices sat in different phases until one of them was
+ * restarted.
+ *
+ * Raced over every address like everything else, and the cable matters here
+ * more than anywhere: the phone on the desk with the laptop asleep on wifi
+ * is exactly the case where the forwarded port is the only path that works.
+ *
+ * False for not paired, nothing to try, nothing answering and a refused
+ * token alike. The caller is not expected to tell them apart: the claim is
+ * cumulative, so the next one says the same total, and a claim that never
+ * arrives costs a longer focus phase rather than a wrong one.
+ */
+suspend fun claimEffortOnPc(
+    pairing: Pairing,
+    sessionStartWallMs: Long,
+    workedMs: Long,
+): Boolean {
+    if (!pairing.isPaired) return false
+    val endpoints = pairing.endpoints()
+    if (endpoints.isEmpty()) return false
+    return raceToAnswer(endpoints, { it }) { endpoint ->
+        FocusApi(endpoint.host, endpoint.port, pairing.token)
+            .claimEffort(sessionStartWallMs, workedMs)
+    }?.value ?: false
+}

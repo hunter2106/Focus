@@ -5,6 +5,7 @@ import dev.rakshit.focuslock.core.Day
 import dev.rakshit.focuslock.core.FocusSettings
 import dev.rakshit.focuslock.core.HistoryReport
 import dev.rakshit.focuslock.core.parseHistoryReport
+import dev.rakshit.focuslock.core.effortClaimBody
 import dev.rakshit.focuslock.core.readSessionResponse
 import dev.rakshit.focuslock.core.startRequestBody
 import java.io.IOException
@@ -164,6 +165,43 @@ class FocusApi(
             readSessionResponse(connection.responseCode, connection.readBody())
         } catch (error: Exception) {
             ApiResult.Failed(describe(error))
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /**
+     * Tells the PC how much of this session this phone has watched you work.
+     *
+     * True only when the daemon took it. False covers every way it can come
+     * to nothing, and the caller treats them all alike on purpose: the claim
+     * is cumulative, so the next one says the same total and nothing is
+     * lost by a request that failed. There is no retry here for that reason.
+     *
+     * A boolean rather than a session payload, because the reply says
+     * nothing this phone does not already know. What the claim is worth is
+     * decided on the laptop, against a span it timed itself, and the phone
+     * learns the result on the next poll like any other reader.
+     */
+    suspend fun claimEffort(
+        sessionStartWallMs: Long,
+        workedMs: Long,
+    ): Boolean = withContext(Dispatchers.IO) {
+        val body = effortClaimBody(sessionStartWallMs, workedMs).toByteArray()
+        val connection = try {
+            open("/progress", "POST").apply {
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+                setFixedLengthStreamingMode(body.size)
+            }
+        } catch (error: Exception) {
+            return@withContext false
+        }
+        try {
+            connection.outputStream.use { it.write(body) }
+            connection.responseCode in 200..299
+        } catch (error: Exception) {
+            false
         } finally {
             connection.disconnect()
         }

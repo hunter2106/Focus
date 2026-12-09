@@ -193,6 +193,50 @@
   ],
   "claim_bank_ms": 30000,
   "claim_stale_ms": 120000,
+  "claim_wire": [
+    {
+      "body": "{\"effort\": {\"session_start_wall_ms\": 1700000000000, \"worked_ms\": 0}}",
+      "read_session_start_wall_ms": 1700000000000,
+      "read_worked_ms": 0,
+      "session_start_wall_ms": 1700000000000,
+      "worked_ms": 0
+    },
+    {
+      "body": "{\"effort\": {\"session_start_wall_ms\": 1700000000000, \"worked_ms\": 42000}}",
+      "read_session_start_wall_ms": 1700000000000,
+      "read_worked_ms": 42000,
+      "session_start_wall_ms": 1700000000000,
+      "worked_ms": 42000
+    },
+    {
+      "body": "{\"effort\": {\"session_start_wall_ms\": 1700000000000, \"worked_ms\": 1500000}}",
+      "read_session_start_wall_ms": 1700000000000,
+      "read_worked_ms": 1500000,
+      "session_start_wall_ms": 1700000000000,
+      "worked_ms": 1500000
+    },
+    {
+      "body": "{\"effort\": {\"session_start_wall_ms\": 1700000000000, \"worked_ms\": 11820000}}",
+      "read_session_start_wall_ms": 1700000000000,
+      "read_worked_ms": 11820000,
+      "session_start_wall_ms": 1700000000000,
+      "worked_ms": 11820000
+    },
+    {
+      "body": "{\"effort\": {\"session_start_wall_ms\": 1700000000000, \"worked_ms\": -90000}}",
+      "read_session_start_wall_ms": 1700000000000,
+      "read_worked_ms": 0,
+      "session_start_wall_ms": 1700000000000,
+      "worked_ms": -90000
+    },
+    {
+      "body": "{\"effort\": {\"session_start_wall_ms\": 1, \"worked_ms\": 1}}",
+      "read_session_start_wall_ms": 1,
+      "read_worked_ms": 1,
+      "session_start_wall_ms": 1,
+      "worked_ms": 1
+    }
+  ],
   "combine": [
     {
       "claims": [],

@@ -637,6 +637,118 @@ fun looksLikeNoSession(body: String): Boolean {
     return root.has("session") && root.isNull("session")
 }
 
+/**
+ * How often this phone tells the laptop what it has watched you do.
+ *
+ * Fifteen seconds, three samples apart, because every one of these is a radio
+ * wake on a phone in your pocket and the sample itself is not. Nothing is
+ * lost by the wider interval: the claim is the total since the session began,
+ * so sending it less often sends the same number later rather than a smaller
+ * one. What it costs is the laptop's copy of the clock trailing the phone's
+ * by up to this much, which shows as a block boundary reached on the laptop a
+ * few seconds after the phone reached it.
+ */
+const val CLAIM_EVERY_MS = 15_000L
+
+/**
+ * What this phone has told the laptop about this session so far.
+ *
+ * A value rather than three fields on the service, because the decision it
+ * carries is the whole of the sending policy and every part of it is wrong in
+ * a way nothing would report. Sending too often costs the radio. Sending an
+ * unchanged total does something worse than waste a request: it keeps this
+ * phone's claim fresh, and freshness is how the laptop tells a device that is
+ * watching you from one you put face down on the desk. A phone that has seen
+ * nothing for two minutes is supposed to drop out of the maximum rather than
+ * hold it up.
+ *
+ * [claimedMs] starts below zero on purpose. Zero is a real total, the one a
+ * session has before you have touched anything, and a session that starts
+ * paired should say so once rather than waiting to have earned something.
+ */
+data class Claiming(
+    val sessionStartWallMs: Long = 0L,
+    val claimedMs: Long = -1L,
+    val attemptedAtMs: Long = 0L,
+) {
+
+    /**
+     * This, or a clean one when the session is not the one it is about.
+     *
+     * Without the reset a new session would be held back until it had earned
+     * more than the last one did, which for a long first session is most of
+     * an afternoon.
+     */
+    fun forSession(sessionStartWallMs: Long): Claiming =
+        if (sessionStartWallMs == this.sessionStartWallMs) this
+        else Claiming(sessionStartWallMs = sessionStartWallMs)
+
+    /**
+     * Whether there is anything worth sending, this long after booting.
+     *
+     * [nowRealtimeMs] is elapsedRealtime, so the interval is measured on a
+     * clock that cannot be wound. The first claim of a session goes at once:
+     * nothing has been attempted, so there is no interval to be inside yet.
+     */
+    fun worthSending(
+        witnessedMs: Long,
+        nowRealtimeMs: Long,
+        everyMs: Long = CLAIM_EVERY_MS,
+    ): Boolean {
+        if (witnessedMs <= claimedMs) return false
+        if (attemptedAtMs == 0L) return true
+        return nowRealtimeMs - attemptedAtMs >= everyMs
+    }
+
+    /**
+     * Attempted, whether or not it lands.
+     *
+     * Recorded before the request rather than after it, so a laptop that is
+     * switched off is asked again at the interval rather than on every
+     * sample. Retrying every five seconds through an afternoon of no laptop
+     * is the radio bill with none of the benefit, and the claim being
+     * cumulative is what makes the wait free.
+     */
+    fun attempted(nowRealtimeMs: Long): Claiming = copy(attemptedAtMs = nowRealtimeMs)
+
+    /** Taken by the laptop, so this total need not be sent again. */
+    fun took(witnessedMs: Long): Claiming = copy(claimedMs = maxOf(claimedMs, witnessedMs))
+}
+
+/**
+ * The body to send when telling the PC what this phone has watched you do.
+ *
+ * One block and nothing else. The route it goes to also takes the day's
+ * figures, and the daemon refuses those from anything but its own machine, so
+ * sending them would be sending something certain to be thrown away. What
+ * this carries is the narrow thing a phone is genuinely the authority on:
+ * what happened on the phone.
+ *
+ * Cumulative since the session began, never a figure for the last window.
+ * The daemon subtracts what it has already credited, so a request that is
+ * dropped, duplicated or delivered out of order costs nothing: the next one
+ * says the same total and the arithmetic lands in the same place. A
+ * per-window figure would need every window to arrive exactly once, which is
+ * not a promise a phone on wifi can keep.
+ *
+ * Keyed by the session's start time, which is identity on both devices. A
+ * claim about a session the PC is not running is dropped there rather than
+ * being argued about here.
+ *
+ * Clamped at zero because a negative total is not a smaller claim, it is a
+ * broken one, and the clamp is cheaper than reasoning about what the daemon
+ * would do with it. The daemon clamps too, and has to: it does not trust
+ * this phone, and this is not where that trust is established.
+ */
+fun effortClaimBody(sessionStartWallMs: Long, workedMs: Long): String = JSONObject()
+    .put(
+        "effort",
+        JSONObject()
+            .put("session_start_wall_ms", sessionStartWallMs)
+            .put("worked_ms", maxOf(0L, workedMs)),
+    )
+    .toString()
+
 /** The body to send when offering this phone's session to the PC. */
 fun startRequestBody(
     settings: FocusSettings,

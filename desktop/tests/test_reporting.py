@@ -10,7 +10,7 @@ import unittest
 
 from focus.core.activity import Record, ReportedProgress
 from focus.core.allowlist import Allowlist
-from focus.core.api import Request, handle
+from focus.core.api import Request, handle, parse_claim
 from focus.core.history import HistoryReport, MONTH_DAYS, window
 from focus.core.plan import MINUTE_MS, FocusSettings, Session, SessionStart
 from focus.core.state import StoredState
@@ -368,15 +368,158 @@ class TheClaimThatRidesAlong(unittest.TestCase):
         self.assertIsNone(out.start)
         self.assertFalse(out.stop)
 
-    def test_a_paired_phone_cannot_claim_yet_either(self):
-        # The route is loopback only, so the claim on it is too. Opening
-        # this to a paired device is its own change, with its own bucket.
-        out = self._post(
-            self._figures(effort={"session_start_wall_ms": 1000, "worked_ms": 1}),
-            client="192.168.1.28", token="secret",
+
+class TheBodyBothSendersWrite(unittest.TestCase):
+    """
+    The fixture the phone's claim is spelled against, checked against this
+    parser rather than against the last time somebody ran the generator.
+
+    effort.json is written by tools/write_effort.py and read by the phone's
+    tests, so the phone's two field names are pinned to what this daemon
+    accepts. That pin only holds while the file is current: a rename here
+    with the generator unrun would leave the phone agreeing to the millisecond
+    with a spelling nothing reads, and the only symptom would be a laptop
+    crediting nothing while the phone worked.
+    """
+
+    def _cases(self):
+        import json
+        import pathlib
+
+        fixture = (
+            pathlib.Path(__file__).resolve().parent.parent.parent
+            / "android" / "app" / "src" / "test" / "resources" / "effort.json"
         )
-        self.assertEqual(out.status, 403)
+        self.assertTrue(
+            fixture.exists(),
+            "effort.json is missing. Generate it with tools/write_effort.py",
+        )
+        return json.loads(fixture.read_text())["claim_wire"]
+
+    def test_every_body_in_the_fixture_still_reads_as_a_claim(self):
+        cases = self._cases()
+        self.assertGreater(len(cases), 4)
+        for case in cases:
+            with self.subTest(body=case["body"]):
+                claim = parse_claim(case["body"].encode(), 1_234)
+                self.assertIsNotNone(
+                    claim,
+                    "the fixture is stale. Run tools/write_effort.py",
+                )
+                self.assertEqual(
+                    case["read_session_start_wall_ms"],
+                    claim.session_start_wall_ms,
+                )
+                self.assertEqual(case["read_worked_ms"], claim.worked_ms)
+
+
+class WhatAPairedDeviceMayReport(unittest.TestCase):
+    """
+    The one half of /progress a phone may set, and the half it may not.
+
+    This is the route where "either device counts" is either true or a
+    slogan. The laptop idle while the work happens on the phone has to reach
+    the laptop's clock somehow, and this is the somehow. What the relaxation
+    is careful about is its width: the effort block and nothing else, so a
+    phone still cannot tell this daemon how long its owner worked today, and
+    there is no path from a remote request to the day's bars.
+    """
+
+    def setUp(self):
+        self.state = StoredState(
+            session=Session(FocusSettings(), SessionStart(wall_ms=1000, boot_ms=0)),
+            allowlist=Allowlist(task="x"),
+            day=Day(tasks=(Task("prep"),), daily_minutes=360),
+        )
+
+    def _post(self, body, client="192.168.1.28", token="secret",
+              now=10_000, method="POST"):
+        import json
+
+        return handle(
+            Request(method, "/progress", token=token,
+                    body=json.dumps(body).encode(), client=client),
+            self.state, now, 0, None, "secret",
+        )
+
+    def _claim(self, worked_ms=42_000, start=1000):
+        return {"effort": {"session_start_wall_ms": start, "worked_ms": worked_ms}}
+
+    def test_a_phone_with_the_token_may_claim(self):
+        out = self._post(self._claim())
+        self.assertEqual(200, out.status)
+        self.assertIsNotNone(out.claim)
+        self.assertEqual(42_000, out.claim.worked_ms)
+        self.assertTrue(out.payload["effort"])
+
+    def test_the_figures_in_the_same_body_are_not_read_at_all(self):
+        # The body is a whole progress report with a claim riding on it, as
+        # the laptop's own reporter sends. From a phone only the claim is
+        # taken: there is no path from here to the bars.
+        out = self._post(dict(
+            self._claim(), day_start_wall_ms=500, worked_ms=6 * 60 * 60_000,
+        ))
+        self.assertEqual(200, out.status)
+        self.assertIsNotNone(out.claim)
+        self.assertIsNone(out.report)
+
+    def test_without_the_token_it_is_unauthorised(self):
+        out = self._post(self._claim(), token=None)
+        self.assertEqual(401, out.status)
         self.assertIsNone(out.claim)
+
+    def test_with_the_wrong_token_it_is_unauthorised(self):
+        out = self._post(self._claim(), token="guess")
+        self.assertEqual(401, out.status)
+        self.assertIsNone(out.claim)
+
+    def test_a_body_with_no_effort_block_is_still_refused(self):
+        # Which is the old rule, kept: this is a phone reporting progress,
+        # and that was never its business.
+        out = self._post({"day_start_wall_ms": 500, "worked_ms": 60_000})
+        self.assertEqual(403, out.status)
+        self.assertIsNone(out.claim)
+        self.assertIsNone(out.report)
+
+    def test_an_unreadable_effort_block_is_refused_rather_than_dropped(self):
+        # The other way round from loopback, and on purpose. A local request
+        # has figures worth keeping even when the claim is junk; a remote one
+        # has nothing else in it, so there is nothing to protect by
+        # answering 200, and saying so plainly is what makes a phone with a
+        # bug in it visible rather than silently uncounted.
+        for broken in ({}, {"worked_ms": 5}, {"session_start_wall_ms": "soon"},
+                       "not a block", 7, None):
+            with self.subTest(effort=broken):
+                out = self._post({"effort": broken})
+                self.assertEqual(403, out.status)
+                self.assertIsNone(out.claim)
+
+    def test_the_claim_is_stamped_here_as_it_is_from_loopback(self):
+        out = self._post(
+            {"effort": {"session_start_wall_ms": 1000, "worked_ms": 1,
+                        "received_wall_ms": 999_999_999}},
+            now=777_000,
+        )
+        self.assertEqual(777_000, out.claim.received_wall_ms)
+
+    def test_a_claim_for_another_session_is_taken_and_decided_later(self):
+        # Not refused here. Whether a claim is about the running session is
+        # combine()'s question, and it has the session start and the time to
+        # answer it with; this only has the body.
+        out = self._post(self._claim(start=999_999))
+        self.assertEqual(200, out.status)
+        self.assertEqual(999_999, out.claim.session_start_wall_ms)
+
+    def test_another_verb_is_not_allowed(self):
+        out = self._post(self._claim(), method="GET")
+        self.assertEqual(405, out.status)
+        self.assertIsNone(out.claim)
+
+    def test_handle_still_only_hands_the_claim_back(self):
+        out = self._post(self._claim(worked_ms=10 * 60_000))
+        self.assertIsNone(out.start)
+        self.assertFalse(out.stop)
+        self.assertIsNone(out.tabs)
 
 
 class WhatThePhoneIsTold(unittest.TestCase):

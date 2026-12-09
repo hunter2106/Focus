@@ -36,6 +36,14 @@ on this machine can end a session without sudo any more than before. The cost
 is worth saying plainly: a paired phone is now a second stop button, and
 there is no password on it.
 
+A paired device may set the effort block on /progress and nothing else. The
+rule it relaxes is "only this machine reports progress", and the reasoning
+behind that rule genuinely stops applying for one half of the body: the phone
+has nothing to say about how long you worked today, and everything to say
+about what you just did on the phone. The daemon decides which of the two it
+is from the socket, never from a field, and the clamps in core/effort.py
+decide what the claim is worth.
+
 Authentication happens before routing. With routing first, an unauthenticated
 caller can map which paths exist by watching 404 against 401, so everything
 except /health answers 401 instead.
@@ -471,16 +479,44 @@ def handle(
         return Outcome(401, {"error": "a valid token is required"})
 
     if path == "/progress":
-        # Loopback only, whatever token is presented. The figures are the
-        # user's own hours, which anything on this machine can already read
-        # out of the activity file, so a token buys nothing here; but there
-        # is no reason for a paired phone to be able to tell this daemon how
-        # long its owner has worked, so it is refused rather than merely
+        # Two senders with two different rights, on one route.
+        #
+        # The day's figures stay loopback only. They are the user's own
+        # hours, which anything on this machine can already read out of the
+        # activity file, so a token buys nothing here; and there is no reason
+        # for a paired phone to be able to tell this daemon how long its
+        # owner has worked, so it is refused rather than merely
         # unauthenticated.
-        if not request.from_loopback:
-            return Outcome(403, {"error": "only this machine may report progress"})
+        #
+        # The effort block is open to a paired device, with the token. That
+        # is the narrow relaxation the effort clock needs and it is not the
+        # same decision as the one above, because the reasoning changes: "the
+        # phone has nothing to say about your hours" is true, and "the phone
+        # has nothing to say about what you did on the phone" is not. Either
+        # device counts was a promise this route is the only place to keep.
+        #
+        # What the relaxation costs is bounded by the clamps rather than by
+        # trust. A claim buys min(span, bank) on a clock the daemon times
+        # itself, so the most a captured token buys is the wall clock
+        # behaviour this app had before any of this existed. It cannot make a
+        # block end sooner than that, which is the one failure that matters.
         if request.method != "POST":
             return Outcome(405, {"error": "method not allowed", "allowed": ["POST"]})
+        # Parsed first, because it is the half both senders may set, and
+        # read with no regard to where the request came from. Where it came
+        # from decides what is done with it, and the server decides which
+        # bucket it lands in from the socket it arrived on.
+        claimed = parse_claim(request.body, now_wall_ms)
+        if not request.from_loopback:
+            if claimed is None:
+                return Outcome(
+                    403, {"error": "a paired device may report only effort"}
+                )
+            # The rest of the body is not read at all, rather than read and
+            # discarded. A phone that sent the day's figures along with its
+            # claim gets the claim taken and the figures ignored, and there
+            # is no path from here to the bars.
+            return Outcome(200, {"accepted": True, "effort": True}, claim=claimed)
         reported = parse_report(request.body, now_wall_ms)
         if reported is None:
             return Outcome(400, {"error": "could not read the reported progress"})
@@ -488,7 +524,6 @@ def handle(
         # its own, because one sender saying both in one request is the only
         # arrangement where the hours on the bar and the effort on the clock
         # cannot be two different moments.
-        claimed = parse_claim(request.body, now_wall_ms)
         return Outcome(
             200,
             {"accepted": True, "effort": claimed is not None},

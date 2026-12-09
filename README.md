@@ -147,10 +147,12 @@ replace it with a plan whose first phase is a break.
 
 #### What it says, and what it keeps quiet about
 
-The daemon used to log every request it answered. The floating timer posts
-today's figures every fifteen seconds and a phone with the PC tab open asks
-every ten, so that was four to ten lines a minute, for ever, every one of them
-reporting that something routine had gone exactly as expected.
+The daemon used to log every request it answered. The floating timer posted
+today's figures every fifteen seconds then and a phone with the PC tab open
+asked every ten, so that was four to ten lines a minute, for ever, every one
+of them reporting that something routine had gone exactly as expected. The
+timer reports every five seconds now, and the phone claims its effort on top
+of that, so the same policy is worth more than it was.
 
 The cost was not disk. It was that the journal stopped being readable. In one
 boot, 9,495 of 14,165 lines were this. When the machine locked up hard, the
@@ -1314,7 +1316,7 @@ clone builds without touching any shell profile:
 
 ```
 cd android
-./gw :app:testDebugUnitTest     # 547 unit tests
+./gw :app:testDebugUnitTest     # 560 unit tests
 ./gw :app:assembleDebug         # app/build/outputs/apk/debug/app-debug.apk
 ./gw :app:lintDebug
 ```
@@ -1341,7 +1343,7 @@ Two things worth remembering about this combination:
 ### The phone
 
 `core/` is pure Kotlin with no Android imports, so it is tested on the JVM with
-no device and no emulator. 547 tests cover the plan shape, phase boundaries,
+no device and no emulator. 560 tests cover the plan shape, phase boundaries,
 clock tampering, settings clamping, the lockout case, time formatting, what the
 block screen should do before anything has loaded, how the timer screen sizes
 itself, the day's task split, the three states a task choice can be in, the
@@ -1393,8 +1395,8 @@ an older session still runs.
 The hours live in `~/.local/state/focus/activity.json`. The daemon runs as
 root from boot and has no business reading there, and the phone cannot reach
 the file at all. So the process that owns them says them out loud: the
-floating timer posts today's figures to `POST /progress` every fifteen
-seconds, the daemon keeps them **in memory**, and serves them on `/session`.
+floating timer posts today's figures to `POST /progress` every five seconds,
+the daemon keeps them **in memory**, and serves them on `/session`.
 
 In memory and nowhere else, deliberately. Writing a root owned copy would
 make two answers to one question, and the root owned one would be the stale
@@ -1407,16 +1409,37 @@ minutes is simply not sent on, because a bar drawn from an hour ago with no
 way to tell is worse than no bar. The day boundary travels too, so the phone
 can tell today's figures from yesterday's.
 
-`/progress` is loopback only, whatever token is presented. The figures are
-the user's own hours, which anything on this machine can already read out of
-the activity file, so a token buys nothing; but there is no reason for a
-paired phone to tell this daemon how long its owner has worked, so it is
-refused with 403 rather than merely unauthenticated.
+The day's figures on `/progress` are loopback only, whatever token is
+presented. They are the user's own hours, which anything on this machine can
+already read out of the activity file, so a token buys nothing; but there is
+no reason for a paired phone to tell this daemon how long its owner has
+worked, so it is refused with 403 rather than merely unauthenticated.
+
+The `effort` block on the same route is open to a paired device, with the
+token. That is one route carrying two things with two different rules, which
+is worth stating plainly rather than leaving to be discovered. The rule it
+relaxes is the one above, and the reasoning behind that rule stops applying
+for this half of the body: the phone has nothing to say about how long you
+worked today, and everything to say about what you just did on the phone.
+Without the relaxation, "either device counts" is a promise with nothing
+keeping it, and an afternoon of reading on the phone with the laptop idle
+earns no block there.
+
+What the relaxation costs is bounded by the clamps rather than by trust. A
+claim buys `min(span, bank)` against a span the daemon timed on its own
+monotonic clock, so the most a captured token buys is the wall clock
+behaviour this app had before any of this existed. It cannot make a block end
+sooner than that. Which bucket a claim lands in is read off the socket it
+arrived on and never off a field in the body, because a sender that could
+name its own bucket could pose as several witnesses and raise the maximum.
 
 A send that fails is dropped without a word. The daemon may be restarting, or
 may be a build that has never heard of the endpoint, and neither is a reason
 to interrupt a countdown. Only one send is ever in flight, so a wedged daemon
-cannot collect a thread every fifteen seconds.
+cannot collect a thread every five seconds. The phone's claim works the same
+way and waits its whole interval after a failure rather than retrying on the
+next sample: a laptop that is switched off stays switched off, and the claim
+is cumulative, so the next one says the same total.
 
 #### Reaching the PC, and why it need not stay reached
 
@@ -1600,7 +1623,7 @@ It does know which task the hours are going to. That travels with the figures
 rather than with the session, because the daemon cannot know it: the choice is
 a file in your home, the daemon runs as root from boot, and the phone cannot
 reach the file at all. The floating timer owns the file and is already saying
-the figures out loud every fifteen seconds, so it says this too, and both
+the figures out loud every five seconds, so it says this too, and both
 screens mark the same bar.
 
 #### The same screen on both devices
@@ -1752,7 +1775,7 @@ transcribed wrongly.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 1446 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 1459 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked

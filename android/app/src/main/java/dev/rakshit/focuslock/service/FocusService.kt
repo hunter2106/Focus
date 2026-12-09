@@ -17,6 +17,7 @@ import dev.rakshit.focuslock.core.LocalSession
 import dev.rakshit.focuslock.core.PhaseKind
 import dev.rakshit.focuslock.core.PhaseSnapshot
 import dev.rakshit.focuslock.core.SessionStart
+import dev.rakshit.focuslock.core.Claiming
 import dev.rakshit.focuslock.core.buildPlan
 import dev.rakshit.focuslock.core.choiceState
 import dev.rakshit.focuslock.core.chosenTask
@@ -34,6 +35,7 @@ import dev.rakshit.focuslock.core.formatSpan
 import dev.rakshit.focuslock.core.mayStart
 import dev.rakshit.focuslock.data.FocusStore
 import dev.rakshit.focuslock.data.Graph
+import dev.rakshit.focuslock.data.claimEffortOnPc
 import dev.rakshit.focuslock.data.endOnPc
 import dev.rakshit.focuslock.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
@@ -169,6 +171,23 @@ class FocusService : Service() {
      * one would hand the same spans to the ledger twice.
      */
     private var tracking: Job? = null
+
+    /**
+     * The claim in flight, so there is at most one.
+     *
+     * A claim can take a connect timeout to fail, which is longer than the
+     * sampling interval, so without this a laptop that is off would collect
+     * a queue of attempts behind the first one. One at a time loses nothing:
+     * each claim is the whole total, so the one after a skipped one says
+     * everything the skipped one would have.
+     */
+    private var claiming: Job? = null
+
+    /**
+     * What the laptop has been told, and when. The policy is in core/Sync.kt;
+     * what is here is the one copy of it that a session advances.
+     */
+    private var claimed = Claiming()
 
     override fun onCreate() {
         super.onCreate()
@@ -336,11 +355,24 @@ class FocusService : Service() {
                     val nowWallMs = System.currentTimeMillis()
                     val nowRealtimeMs = SystemClock.elapsedRealtime()
                     val task = creditedTo(nowWallMs)
+                    // What this phone has watched you work in this session,
+                    // in total. It is both what the clock advances on and
+                    // what the laptop is told, and it is deliberately the
+                    // same number in both places: a claim built from the
+                    // clock instead would be this phone repeating back
+                    // whatever the laptop last told it, dressed up as its
+                    // own observation.
+                    val witnessed = session?.let {
+                        recordFor(ledger.records, it.start.wallMs)?.workedMs
+                    } ?: 0L
                     // The clock moves first, and the sample is taken against
                     // where it moved to. The other order would credit this
                     // span to the phase the last one ended in, which at a
                     // boundary is the wrong side of it.
-                    val effort = advanceTheClock(ledger, session, nowWallMs, nowRealtimeMs)
+                    val effort = advanceTheClock(session, witnessed, nowWallMs, nowRealtimeMs)
+                    if (session != null) {
+                        tellTheLaptop(session.start.wallMs, witnessed, nowRealtimeMs)
+                    }
                     ledger.sample(
                         session = session?.let { LocalSession(it.start, it.settings) },
                         nowWallMs = nowWallMs,
@@ -405,10 +437,11 @@ class FocusService : Service() {
     /**
      * Moves this phone's effort clock on, writes it down, and returns it.
      *
-     * The claim is the ledger's own cumulative figure for this session: how
-     * much of it this phone has watched you work, in total. Cumulative for
-     * the same reason it is cumulative on the wire, which is that it can then
-     * be replayed, dropped or duplicated without costing anything.
+     * What it advances on is [witnessedMs], the ledger's own cumulative
+     * figure for this session: how much of it this phone has watched you
+     * work, in total. Cumulative for the same reason it is cumulative on the
+     * wire, which is that it can then be replayed, dropped or duplicated
+     * without costing anything.
      *
      * Every clamp is the same one the daemon applies, from the same file, and
      * the span is measured on elapsedRealtime, which counts sleep and cannot
@@ -416,8 +449,8 @@ class FocusService : Service() {
      * any more than a reporter can hand the laptop one.
      */
     private suspend fun advanceTheClock(
-        ledger: ActivityLedger,
         session: ActiveSession?,
+        witnessedMs: Long,
         nowWallMs: Long,
         nowRealtimeMs: Long,
     ): Effort {
@@ -425,12 +458,11 @@ class FocusService : Service() {
         val plan = session.settings.buildPlan()
         val before = store.effortNow()
             ?: startedClock(session.start.wallMs, nowWallMs, nowRealtimeMs)
-        val worked = recordFor(ledger.records, session.start.wallMs)?.workedMs ?: 0L
         val moved = before.advanced(
             plan = plan,
             nowWallMs = nowWallMs,
             nowRealtimeMs = nowRealtimeMs,
-            workedTotalMs = worked,
+            workedTotalMs = witnessedMs,
         )
         // Written every sample rather than on a throttle of its own. The
         // laptop throttles because it ticks once a second; this ticks once
@@ -438,6 +470,48 @@ class FocusService : Service() {
         // because the blocker reads it from there and nothing else tells it.
         store.saveEffortClock(moved)
         return moved.pair
+    }
+
+    /**
+     * Tells the laptop what this phone has watched you work, now and then.
+     *
+     * This is the half of "either device counts" that had been missing. The
+     * laptop reads its own keyboard and mouse and nothing else, so an
+     * afternoon of reading on the phone with the laptop idle earned nothing
+     * there: the phone's clock moved, the laptop's stalled, and the two sat
+     * in different phases until something restarted one of them.
+     *
+     * Whether there is anything worth sending is [Claiming]'s question and
+     * is answered there, as values, because every part of that answer is
+     * wrong in a way nothing would report. What is left here is the one gate
+     * that cannot be a value: at most one claim in flight, because a claim
+     * can take a connect timeout to fail and that is longer than the
+     * interval between samples.
+     *
+     * It launches rather than suspends, so a laptop that is off cannot hold
+     * up the sampling loop behind a connect timeout. Nothing waits on the
+     * answer: what the claim is worth is decided on the laptop, against a
+     * span it timed itself, and this phone learns the result on its next
+     * poll like any other reader.
+     */
+    private fun tellTheLaptop(
+        sessionStartWallMs: Long,
+        witnessedMs: Long,
+        nowRealtimeMs: Long,
+    ) {
+        if (claiming?.isActive == true) return
+        claimed = claimed.forSession(sessionStartWallMs)
+        if (!claimed.worthSending(witnessedMs, nowRealtimeMs)) return
+        claimed = claimed.attempted(nowRealtimeMs)
+        claiming = scope.launch {
+            val pairing = store.pairingNow()
+            if (!pairing.isPaired) return@launch
+            // Only a laptop that took it counts as told. A failure leaves
+            // the figure unrecorded, so the next attempt sends it again.
+            if (claimEffortOnPc(pairing, sessionStartWallMs, witnessedMs)) {
+                claimed = claimed.took(witnessedMs)
+            }
+        }
     }
 
     /**
