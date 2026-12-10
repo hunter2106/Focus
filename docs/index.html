@@ -133,7 +133,11 @@
   .copy:hover { color: var(--amber); border-color: var(--amber); }
 
   .shot-inline { margin-top: 18px; border: 1px solid var(--hair); border-radius: 8px; overflow: hidden; background: #0a0d12; }
-  .shot-inline img { display: block; width: 262px; max-width: 100%; }
+    /* The render is 640 px wide for a 320 px window, so capping the display
+     width at 360 keeps it near 1.8 device pixels per logical one. Letting it
+     fill the card would put it at about 1x, which is where the old screen
+     capture looked soft. */
+  .shot-inline img { display: block; width: 100%; max-width: 360px; margin: 0 auto; }
   .shot-inline .cap { padding: 8px 12px; border-top: 1px solid var(--hair); font-size: 11px; color: var(--faint); }
 
   .notes { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -262,8 +266,8 @@ sudo systemctl enable --now focus-daemon</pre></div>
             </li>
           </ol>
           <div class="shot-inline">
-            <img src="img/laptop-timer.png" alt="The floating timer on Linux, showing today's hours and each task's share">
-            <div class="cap">What you get: 344 px wide, always on top.</div>
+            <img src="img/laptop-timer.png" alt="The floating timer on Linux during a focus block: 17:48 of work left, the day's hours, and each task's share" loading="lazy">
+            <div class="cap">mid block · 344 px wide · always on top</div>
           </div>
         </div>
 
