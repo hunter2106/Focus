@@ -1658,10 +1658,27 @@ threaded client and names itself when it is missing. Both were two lines at the
 top of `overlay.py` and both were bypassed, because `details.py` reaches `gi`
 on its own and the test that opens the history window gets there first. Every
 module that reaches Gtk or Gdk now imports the preamble above its own `gi`
-import, and a test walks the package to keep that true. The remaining honesty:
-this took the suite's abort rate from about two runs in ten to one in twelve
-rather than to zero. Running the display tests in a process of their own is
-the fix for the rest, and it is not done.
+import, and a test walks the package to keep that true. That took the suite's
+abort rate from about two runs in ten to one in twelve rather than to zero,
+and the rest is now done: `tests/run.py` gives every module a process of its
+own.
+
+There were two causes left, not one. The first was the AT-SPI accessibility
+bridge, which GTK loads into any process that opens a window and which
+corrupts its own registry when a suite builds and destroys windows as fast as
+it can; `tests/__init__.py` turns it off for the suite and leaves it on
+everywhere else, because the real window should be reachable by a screen
+reader. The second is GTK's own global CSS node cache, which a test cannot
+clean up after itself because destroying the window does not empty it. A
+process per module is the only reliable answer to that one, and it also means
+a module that does crash takes its own process down rather than the run.
+
+Every module, not a list of the ones that draw. A list would be a second place
+to record which modules open a window, it would be wrong the first time
+somebody added a window test to a module that had none, and nothing would say
+so. Measured over eight runs of the whole suite: clean every time, against two
+aborts in six with everything in one interpreter. It costs about three
+seconds.
 
 The timer keeps a log of its own problems at
 `~/.local/state/focus/overlay.log`, deduplicated and capped. It had nowhere to
@@ -2059,7 +2076,7 @@ transcribed wrongly.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 1681 tests, no dependencies
+python3 tests/run.py                         # 1681 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked
@@ -2079,9 +2096,11 @@ about what it costs. The runner has no PyGObject and no display, so anything
 that opens a Gtk window cannot run. They used to error there instead, twenty
 two of them, which is a build reporting failures for tests it never had the
 means to attempt. Installing the toolkit and a virtual display in CI would run
-them, and would also bring the toolkit abort that still takes about one suite
-run in twelve into the build that gates a release. Running the display tests
-in a process of their own is the answer to both, and it is not done.
+them, and used to mean bringing the toolkit's aborts into the build that gates
+a release. `tests/run.py` is the answer to that half: a crash is one module's
+process rather than the whole run, and the suite has been clean across eight
+runs since. Installing PyGObject and Xvfb on the runner is the other half, and
+it is not done.
 
 Every guard in the freezing and holding code has been checked by putting its
 bug back and watching the suite go red. That found three guards with no test
