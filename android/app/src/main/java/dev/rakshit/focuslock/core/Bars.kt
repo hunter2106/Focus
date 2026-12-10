@@ -14,7 +14,7 @@ package dev.rakshit.focuslock.core
  */
 
 /** What a bar is doing, named rather than coloured, so the theme owns the palette. */
-enum class BarState { DAY, CURRENT, DONE, NEXT, OPEN, UNKNOWN }
+enum class BarState { DAY, CURRENT, DONE, NEXT, OPEN, UNKNOWN, STARVED }
 
 /** One progress bar: a name, the figures around it, and how full it is. */
 data class BarRow(
@@ -36,6 +36,16 @@ data class BarRow(
 
     val leftPercent: String
         get() = if (measured) "%.2f%%".format((1 - fraction) * 100) else "?"
+
+    /**
+     * False for a task with no time in the day, which has no percentage.
+     *
+     * Not the same as [measured]. Unknown means a figure exists and nothing
+     * reported it, so "?" is the honest mark. This means there is no figure
+     * to report: nothing divided by nothing is not a percentage, and the
+     * screen should draw the space rather than fill it with a number.
+     */
+    val showsPercent: Boolean get() = state != BarState.STARVED
 }
 
 /**
@@ -115,6 +125,23 @@ fun barsFor(
                 fraction = 0.0,
                 state = BarState.UNKNOWN,
                 measured = false,
+            )
+            // Crowded out by the tasks above it, and tested before everything
+            // else that the PC's report could colour. A task with no time in
+            // the day is not finished and not in progress, and the blue "this
+            // is where the next second goes" beside "0s / 0s" was the exact
+            // nonsense this is here to stop. It sits below the unknown branch
+            // only because that branch means the report itself is missing,
+            // which the laptop's mirror of this has no equivalent of.
+            row.starved -> BarRow(
+                label = row.name,
+                detail = if (row.workedMs <= 0L) {
+                    "no time in the day"
+                } else {
+                    "${formatWorked(row.workedMs)}, not in the day"
+                },
+                fraction = 0.0,
+                state = BarState.STARVED,
             )
             // Where the next second is going. It beats both "done" and the
             // suggestion, because what is actually happening is more use than

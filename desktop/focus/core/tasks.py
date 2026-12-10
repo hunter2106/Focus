@@ -976,6 +976,19 @@ class Progress:
         return self.allocated_ms > 0 and self.worked_ms >= self.allocated_ms
 
     @property
+    def starved(self) -> bool:
+        """
+        No time in the day at all, because the tasks above used it up.
+
+        Distinct from done, and from a task that has simply not been started.
+        A bar drawn for this read "0s / 0s, 0.00%, 0s left", which says there
+        is nothing left to do when what is true is that there was never
+        anything to do: the task was crowded out. Those are opposite facts and
+        the same four figures were being used for both.
+        """
+        return self.allocated_ms <= 0
+
+    @property
     def overrun_ms(self) -> int:
         """
         Time past the allocation, kept rather than clipped.

@@ -205,6 +205,7 @@ BAR_CURRENT = "current"
 BAR_NEXT = "next"
 BAR_OPEN = "open"
 BAR_UNKNOWN = "unknown"
+BAR_STARVED = "starved"
 
 
 @dataclass(frozen=True)
@@ -223,6 +224,18 @@ class BarRow:
     #: 0.00%. Zero and unknown are different claims and a bar that showed
     #: 0.00% for both would be making the wrong one.
     measured: bool = True
+
+    @property
+    def shows_percent(self) -> bool:
+        """
+        False for a task with no time in the day, which has no percentage.
+
+        Not the same as measured. Unknown means a figure exists and nothing
+        reported it, so "?" is the honest mark. This means there is no figure
+        to report: nothing divided by nothing is not a percentage, and the
+        window should draw the space rather than fill it with a number.
+        """
+        return self.state != BAR_STARVED
 
     @property
     def done_percent(self) -> str:
@@ -334,7 +347,20 @@ def bars_for(day: Day, live: Live) -> BarBoard:
 
     bars = []
     for row in rows:
-        if row.name == live.chosen:
+        if row.starved:
+            # Crowded out by the tasks above it, and tested before everything
+            # else including the current task. A task with no time in the day
+            # is not finished and not in progress, and the blue "this is where
+            # the next second goes" beside "0s / 0s" was the exact nonsense
+            # this is here to stop. If the task you are on has no time in the
+            # day, that is the thing worth seeing, not the highlight.
+            state = BAR_STARVED
+            detail = (
+                "no time in the day"
+                if row.worked_ms <= 0
+                else f"{format_worked(row.worked_ms)}, not in the day"
+            )
+        elif row.name == live.chosen:
             # Where the next second is going. It beats both "done" and the
             # suggestion, because what is actually happening is more use than
             # what was planned, and seeing it is how you catch having left the
@@ -366,11 +392,11 @@ def bars_for(day: Day, live: Live) -> BarBoard:
             BarRow(
                 label=row.name,
                 detail=detail,
-                fraction=row.fraction,
+                fraction=0.0 if state == BAR_STARVED else row.fraction,
                 state=state,
                 remaining=(
                     ""
-                    if state == BAR_UNKNOWN
+                    if state in (BAR_UNKNOWN, BAR_STARVED)
                     else ("done" if row.done else f"{format_worked(row.remaining_ms)} left")
                 ),
                 measured=state != BAR_UNKNOWN,

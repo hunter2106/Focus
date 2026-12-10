@@ -465,6 +465,15 @@ sentence:
 | every task asked, and they add up to less | 3 h of the day is unassigned |
 | nothing asked for anything | every minute of the day is accounted for |
 
+A task crowded out of the day gets no bar at all, on either device. It used to
+draw `0s / 0s`, 0.00% done, 100.00% left and `0s left`, which reads as a task
+you have not started yet; the truth is the opposite, that there was never
+anything to start. The row says `no time in the day`, or `40 min, not in the
+day` if you worked on it anyway, and the percentages are absent rather than
+`?`, because `?` means a figure exists and nothing reported it. That beats
+even the current task: if the thing you are working on has no time in the day,
+that is the fact worth seeing, not the highlight.
+
 Asking for nothing and not asking are different. A task with no figure takes a
 share; a task set to zero is one you are keeping in the list with no time on
 it today, and it is not reported as starved. Junk in the file reads as no ask
@@ -2013,7 +2022,7 @@ transcribed wrongly.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 1614 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 1621 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked

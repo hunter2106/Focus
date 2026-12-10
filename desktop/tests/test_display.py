@@ -842,6 +842,8 @@ class TheBarWordingBothDevicesShare(unittest.TestCase):
             "done_percent": bar.done_percent,
             "left_percent": bar.left_percent,
             "measured": bar.measured,
+            "state": bar.state,
+            "shows_percent": bar.shows_percent,
         }
 
     def test_every_case_matches_what_this_file_says(self):
@@ -851,8 +853,13 @@ class TheBarWordingBothDevicesShare(unittest.TestCase):
         data = self._fixture()
         self.assertGreater(len(data["cases"]), 8)
         for case in data["cases"]:
+            # Each entry is a name and, when it asked for one, a figure. The
+            # asks are what make a task starve, so the fixture carries them.
             day = Day(
-                tasks=tuple(Task(n) for n in case["tasks"]),
+                tasks=tuple(
+                    Task(entry["name"], minutes=entry["minutes"])
+                    for entry in case["tasks"]
+                ),
                 daily_minutes=case["daily_minutes"],
             )
             board = bars_for(day, self._live(case))
@@ -876,6 +883,12 @@ class TheBarWordingBothDevicesShare(unittest.TestCase):
         self.assertTrue(any(d == "done" for d in details), "no finished task")
         self.assertTrue(any(d.startswith("? /") for d in details), "no unknown task")
         self.assertTrue(any("min /" in d for d in details), "no part way task")
+        self.assertTrue(
+            any(d == "no time in the day" for d in details), "no crowded out task"
+        )
+        states = [r["state"] for c in data["cases"] for r in c["rows"]]
+        for wanted in ("current", "done", "next", "open", "unknown", "starved"):
+            self.assertIn(wanted, states, f"no {wanted} bar in the fixture")
 
 
 class ThePlanAsBlocks(unittest.TestCase):
@@ -1113,3 +1126,93 @@ class TheBlockStripBothDevicesShare(unittest.TestCase):
                 self.assertEqual(len(widths), len(case["widths"]))
                 for got, want in zip(widths, case["widths"]):
                     self.assertAlmostEqual(got, want, places=9)
+
+
+class ATaskCrowdedOutOfTheDay(unittest.TestCase):
+    """
+    What a bar says when its task was allotted nothing.
+
+    It used to say "0s / 0s", 0.00% done, 100.00% left and "0s left", which
+    reads as a task you have not started. The truth is the opposite: there was
+    never anything to start, because the tasks above it took the whole day.
+    The same four figures were being used for two opposite facts.
+    """
+
+    def _day(self, *, total=480):
+        from focus.core.tasks import Day, Task
+
+        # big asks for four hours and mid for nearly seven, so mid is cut to
+        # what is left and everything below it gets nothing at all.
+        return Day(
+            tasks=(
+                Task("big", minutes=240),
+                Task("mid", minutes=400),
+                Task("rest"),
+                Task("last", minutes=45),
+            ),
+            daily_minutes=total,
+        )
+
+    def _live(self, worked_today_ms=0, by_task=(), chosen=""):
+        from focus.core.activity import Live
+
+        return Live(
+            tracking=True, working=True, studied=None,
+            worked_today_ms=worked_today_ms, today_by_task=tuple(sorted(by_task)),
+            chosen=chosen,
+        )
+
+    def _rows(self, **kwargs):
+        from focus.core.display import bars_for
+
+        return {row.label: row for row in bars_for(self._day(), self._live(**kwargs)).tasks}
+
+    def test_it_says_there_was_no_time_rather_than_none_left(self):
+        from focus.core.display import BAR_STARVED
+
+        row = self._rows()["rest"]
+        self.assertEqual(BAR_STARVED, row.state)
+        self.assertEqual("no time in the day", row.detail)
+        self.assertEqual("", row.remaining)
+
+    def test_it_has_no_percentage_at_all(self):
+        # Not "?", which would mean a figure exists and nothing reported it.
+        # Nothing divided by nothing is not a percentage.
+        row = self._rows()["rest"]
+        self.assertFalse(row.shows_percent)
+        self.assertEqual(0.0, row.fraction)
+
+    def test_a_measured_task_still_shows_its_percentage(self):
+        self.assertTrue(self._rows()["big"].shows_percent)
+
+    def test_every_task_below_the_line_is_starved_not_just_the_first(self):
+        from focus.core.display import BAR_STARVED
+
+        rows = self._rows()
+        self.assertEqual(BAR_STARVED, rows["rest"].state)
+        self.assertEqual(BAR_STARVED, rows["last"].state)
+
+    def test_time_worked_on_it_anyway_is_not_thrown_away(self):
+        from focus.core.display import BAR_STARVED
+
+        row = self._rows(worked_today_ms=40 * MINUTE_MS,
+                         by_task=(("rest", 40 * MINUTE_MS),))["rest"]
+        self.assertEqual(BAR_STARVED, row.state)
+        self.assertIn("40 min", row.detail)
+        self.assertIn("not in the day", row.detail)
+
+    def test_being_the_task_you_are_on_does_not_hide_it(self):
+        # The blue "this is where the next second is going" beside "0s / 0s"
+        # was the exact nonsense this exists to stop. If the task you are on
+        # has no time in the day, that is the thing worth seeing.
+        from focus.core.display import BAR_STARVED
+
+        self.assertEqual(BAR_STARVED, self._rows(chosen="rest")["rest"].state)
+
+    def test_a_day_nobody_crowded_has_no_starved_rows(self):
+        from focus.core.display import BAR_STARVED, bars_for
+        from focus.core.tasks import Day, Task
+
+        day = Day(tasks=(Task("a"), Task("b")), daily_minutes=360)
+        board = bars_for(day, self._live())
+        self.assertNotIn(BAR_STARVED, [row.state for row in board.tasks])

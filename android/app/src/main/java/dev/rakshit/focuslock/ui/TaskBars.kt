@@ -42,6 +42,9 @@ private fun barColour(state: BarState): Color = when (state) {
     BarState.OPEN -> MaterialTheme.colorScheme.outline
     // Washed out, so an unknown figure can never be mistaken for a real zero.
     BarState.UNKNOWN -> MaterialTheme.colorScheme.outlineVariant
+    // Never drawn, because a starved row has no bar. Here so that the when
+    // stays exhaustive and a future state cannot be added without a colour.
+    BarState.STARVED -> MaterialTheme.colorScheme.error
 }
 
 @Composable
@@ -62,30 +65,40 @@ fun TaskBar(row: BarRow, modifier: Modifier = Modifier) {
             Text(
                 text = row.detail,
                 style = MaterialTheme.typography.bodySmall,
+                color = if (row.state == BarState.STARVED) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    Color.Unspecified
+                },
                 modifier = Modifier.padding(start = 8.dp),
             )
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(
-                text = row.donePercent,
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.width(56.dp),
-            )
-            LinearProgressIndicator(
-                progress = { row.fraction.toFloat() },
-                color = barColour(row.state),
-                modifier = Modifier.weight(1f, fill = true),
-            )
-            Text(
-                text = row.leftPercent,
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.width(56.dp),
-            )
+        // No bar and no percentages for a task with no time in the day:
+        // nothing divided by nothing. An empty trough reads as "none of it
+        // done" when the truth is "there was never any of it to do".
+        if (row.showsPercent) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = row.donePercent,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.width(56.dp),
+                )
+                LinearProgressIndicator(
+                    progress = { row.fraction.toFloat() },
+                    color = barColour(row.state),
+                    modifier = Modifier.weight(1f, fill = true),
+                )
+                Text(
+                    text = row.leftPercent,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.width(56.dp),
+                )
+            }
         }
 
         if (row.remaining.isNotBlank()) {

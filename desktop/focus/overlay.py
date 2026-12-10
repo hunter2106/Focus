@@ -220,6 +220,8 @@ progressbar.bar-done progress    { background-color: #22c55e; }
 progressbar.bar-next progress    { background-color: #f59e0b; }
 progressbar.bar-open progress    { background-color: rgba(250, 250, 250, 0.35); }
 progressbar.bar-unknown progress { background-color: rgba(250, 250, 250, 0.15); }
+progressbar.bar-starved progress { background-color: rgba(250, 250, 250, 0.08); }
+.focus-task-starved { color: #f87171; }
 
 .focus-holding { font-size: 10px; color: rgba(250, 250, 250, 0.45); }
 .focus-note { font-size: 10px; color: rgba(250, 250, 250, 0.55); }
@@ -393,7 +395,7 @@ NOTE_WIDTH_CHARS = 38
 
 
 BAR_CLASSES = ("bar-day", "bar-desk", "bar-current", "bar-done", "bar-next", "bar-open",
-               "bar-unknown")
+               "bar-unknown", "bar-starved")
 
 
 class BarStrip:
@@ -440,6 +442,11 @@ class BarStrip:
         middle.pack_start(self.done, False, False, 0)
         middle.pack_start(self.bar, True, True, 0)
         middle.pack_end(self.left, False, False, 0)
+        # Kept, because a task with no time in the day has no percentage and
+        # no bar to draw: nothing divided by nothing. The whole row goes
+        # rather than drawing an empty trough, which reads as "none of it
+        # done" when the truth is "there was never any of it to do".
+        self.middle = middle
 
         self.remaining = Gtk.Label(xalign=1)
         self.remaining.get_style_context().add_class("focus-task-figure")
@@ -458,6 +465,13 @@ class BarStrip:
         self.remaining.set_text(row.remaining)
         self.remaining.set_visible(bool(row.remaining))
         self.bar.set_fraction(max(0.0, min(1.0, row.fraction)))
+        self.middle.set_visible(row.shows_percent)
+        self.middle.set_no_show_all(not row.shows_percent)
+        figure_style = self.figure.get_style_context()
+        if row.shows_percent:
+            figure_style.remove_class("focus-task-starved")
+        else:
+            figure_style.add_class("focus-task-starved")
         wanted = f"bar-{row.state}"
         if wanted != self._state:
             # Swapped, not added. A bar that had been every state would

@@ -66,7 +66,30 @@ SCENARIOS = [
     (["only"], 30, 29 * MINUTE, {"only": 29 * MINUTE}, ""),
     (["only"], 30, 31 * MINUTE, {"only": 31 * MINUTE}, "only"),
     (["x"], 360, 30_000, {"x": 30_000}, ""),
+    # Crowded out. A task with no time in the day drew "0s / 0s, 0.00%, 0s
+    # left", which says there is nothing left to do when the truth is that
+    # there was never anything to do. Four cases, because the state has to
+    # beat every other one: plain, chosen, already worked on anyway, and two
+    # starved in a row.
+    ([("big", 300), ("rest", None)], 300, 0, {}, ""),
+    ([("big", 300), ("rest", None)], 300, 0, {}, "rest"),
+    ([("big", 300), ("rest", None)], 300, 40 * MINUTE, {"rest": 40 * MINUTE}, ""),
+    ([("big", 240), ("mid", 400), ("rest", None), ("last", 45)], 480, 0, {}, ""),
+    ([("big", 240), ("mid", 400), ("rest", None), ("last", 45)], 480,
+     2 * HOUR, {"big": 2 * HOUR}, "big"),
 ]
+
+
+def tasks_of(names) -> tuple[Task, ...]:
+    """A scenario's task list, where an entry is a name or a name and an ask."""
+    made = []
+    for entry in names:
+        if isinstance(entry, str):
+            made.append(Task(entry))
+        else:
+            name, minutes = entry
+            made.append(Task(name, minutes=minutes))
+    return tuple(made)
 
 
 def row(bar) -> dict:
@@ -77,13 +100,16 @@ def row(bar) -> dict:
         "done_percent": bar.done_percent,
         "left_percent": bar.left_percent,
         "measured": bar.measured,
+        "state": bar.state,
+        "shows_percent": bar.shows_percent,
     }
 
 
 def build() -> dict:
     cases = []
     for names, minutes, worked, by_task, chosen in SCENARIOS:
-        day = Day(tasks=tuple(Task(n) for n in names), daily_minutes=minutes)
+        tasks = tasks_of(names)
+        day = Day(tasks=tasks, daily_minutes=minutes)
         live = Live(
             tracking=True, working=True, studied=None,
             worked_today_ms=worked,
@@ -92,7 +118,9 @@ def build() -> dict:
         )
         board = bars_for(day, live)
         cases.append({
-            "tasks": names,
+            "tasks": [
+                {"name": task.name, "minutes": task.minutes} for task in tasks
+            ],
             "daily_minutes": minutes,
             "worked_ms": worked,
             "by_task": by_task,

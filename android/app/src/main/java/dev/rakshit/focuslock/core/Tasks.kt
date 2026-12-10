@@ -425,6 +425,17 @@ data class Progress(
     val done: Boolean get() = allocatedMs > 0L && workedMs >= allocatedMs
 
     /**
+     * No time in the day at all, because the tasks above used it up.
+     *
+     * Distinct from [done], and from a task that has simply not been started.
+     * A bar drawn for this read "0s / 0s, 0.00%, 0s left", which says there is
+     * nothing left to do when what is true is that there was never anything to
+     * do: the task was crowded out. Those are opposite facts and the same four
+     * figures were being used for both.
+     */
+    val starved: Boolean get() = allocatedMs <= 0L
+
+    /**
      * Time past the allocation, kept rather than clipped.
      *
      * The bar stops at full, but the figure does not, because four hours on

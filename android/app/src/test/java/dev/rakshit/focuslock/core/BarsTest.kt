@@ -42,6 +42,16 @@ class BarsTest {
         assertEquals("$where done %", wanted.getString("done_percent"), row.donePercent)
         assertEquals("$where left %", wanted.getString("left_percent"), row.leftPercent)
         assertEquals("$where measured", wanted.getBoolean("measured"), row.measured)
+        assertEquals(
+            "$where state",
+            wanted.getString("state"),
+            row.state.name.lowercase(),
+        )
+        assertEquals(
+            "$where shows percent",
+            wanted.getBoolean("shows_percent"),
+            row.showsPercent,
+        )
     }
 
     @Test
@@ -52,7 +62,20 @@ class BarsTest {
             val case = cases.getJSONObject(i)
             val names = case.getJSONArray("tasks")
             val day = Day(
-                tasks = (0 until names.length()).map { Task(names.getString(it)) },
+                // Each entry is a name and, when it asked for one, a figure.
+                // The asks are what make a task starve, so the fixture has to
+                // carry them or the crowded out cases cannot be built here.
+                tasks = (0 until names.length()).map {
+                    val entry = names.getJSONObject(it)
+                    Task(
+                        name = entry.getString("name"),
+                        minutes = if (entry.isNull("minutes")) {
+                            null
+                        } else {
+                            entry.getInt("minutes")
+                        },
+                    )
+                },
                 dailyMinutes = case.getInt("daily_minutes"),
             )
             val byTask = mutableMapOf<String, Long>()
