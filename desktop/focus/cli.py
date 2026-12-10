@@ -39,8 +39,8 @@ from .core.tasks import (
 )
 from .daemon import now_boot_ms, now_wall_ms
 from .effortread import clock_now, effective_now, effort_now
-from .store import EffectiveStore, SessionStore, TokenStore, write_atomically
-from .tracking import ChoiceStore, day_start_wall_ms
+from .store import EffectiveStore, SessionStore, TokenStore
+from .tracking import ChoiceStore, day_start_wall_ms, save_day
 
 # The apps actually installed on this machine, read off it rather than guessed:
 # all four are snaps. Thunderbird is deliberately not here, because email
@@ -185,26 +185,16 @@ def _read_day(args) -> Day:
 
 def _write_day(args, day: Day) -> int:
     """
-    Put the day back into the user's own file, keeping everything else in it.
+    Put the day back into the user's own file, and say so if that failed.
 
-    The file is hand written and holds more than the day: the apps to freeze,
-    the pages a task mirrors, and whatever shape it was in before the tasks
-    list existed. So this is a read, two keys replaced, and an atomic write,
-    rather than a dump of what this process happens to know. Anything else
-    would mean the first edit through a command silently dropped the freeze
-    list, which is the failure day_from_config's docstring warns about.
-
-    Mode 0600, the same as everything else of the user's that this program
-    writes, and atomic for the same reason the session file is: a process
-    killed mid write must leave the old file rather than half a new one.
+    The writing itself is tracking.save_day, shared with the floating timer so
+    that there is one answer to what an edit keeps and what it drops. All this
+    adds is the exit status and the sentence on stderr, which belong to a
+    command and not to a window.
     """
-    raw, path = _read_config(args)
-    stored = day.sanitized()
-    merged = dict(raw)
-    merged["daily_minutes"] = stored.daily_minutes
-    merged["tasks"] = [task.to_dict() for task in stored.tasks]
+    path = _config_path(args)
     try:
-        write_atomically(path, json.dumps(merged, indent=2) + "\n", 0o600)
+        save_day(day, path)
     except OSError as error:
         print(f"Could not write {path}: {error}", file=sys.stderr)
         return 1

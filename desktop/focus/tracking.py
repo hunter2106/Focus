@@ -172,6 +172,40 @@ def load_day(path: pathlib.Path | str | None = None) -> Day:
         return Day()
 
 
+def save_day(day: Day, path: pathlib.Path | str | None = None) -> None:
+    """
+    Put the day back into the user's file, keeping everything else in it.
+
+    The file is hand written and holds more than the day: the apps to freeze,
+    the pages a task mirrors, and whatever shape it was in before the tasks
+    list existed. So this is a read, two keys replaced, and an atomic write,
+    rather than a dump of what this process happens to know. Anything else
+    would mean the first edit silently dropped the freeze list, which is the
+    failure day_from_config's docstring warns about.
+
+    It lives here rather than in cli.py because there are two editors now, the
+    command line and the floating timer, and a second copy of this would be a
+    second answer to "what does an edit keep". One writer, one answer. It is
+    not a store class because there is no state to hold: DayCache above is the
+    reader, and it notices a write by the file's modification time, so an edit
+    from either editor shows up in the other on the next tick with nothing
+    told to anybody.
+
+    Mode 0600, the same as everything else of the user's that this program
+    writes, and atomic for the same reason the session file is: a process
+    killed mid write must leave the old file rather than half a new one.
+
+    Raises OSError if the file cannot be written. Callers decide what to say
+    about that, because a command prints to stderr and a window cannot.
+    """
+    target = pathlib.Path(path) if path is not None else config_path()
+    stored = day.sanitized()
+    merged = dict(load_config(target))
+    merged["daily_minutes"] = stored.daily_minutes
+    merged["tasks"] = [task.to_dict() for task in stored.tasks]
+    write_atomically(target, json.dumps(merged, indent=2) + "\n", 0o600)
+
+
 def choice_path() -> pathlib.Path:
     """Where the task you picked is remembered, beside your hours."""
     return state_dir() / "current.json"

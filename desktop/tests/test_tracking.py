@@ -16,11 +16,15 @@ from focus.core.activity import IDLE_THRESHOLD_MS, Record
 from focus.core.effort import Effort
 from focus.core.plan import MINUTE_MS, FocusSettings, Session, SessionStart
 from focus.idle import IdleUnavailable
+from focus.core.tasks import Day, Task
 from focus.tracking import (
     ActivityStore,
+    DayCache,
     Tracker,
     day_start_wall_ms,
+    load_day,
     read_only_live,
+    save_day,
     state_dir,
 )
 
@@ -472,6 +476,110 @@ class WhereItLives(unittest.TestCase):
         # ended without a password. Recording your own hours must never need
         # one, so this must not drift into living there.
         self.assertNotIn("/etc/", str(state_dir()))
+
+
+class SavingTheDay(unittest.TestCase):
+    """
+    The one writer both editors use.
+
+    These used to be covered only through focusctl, which was enough while
+    the command line was the only thing that could edit a day. The floating
+    timer edits one now, and it calls this directly, so what an edit keeps is
+    tested here rather than only through a command that happens to call it.
+    """
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.path = pathlib.Path(self.directory.name) / "allowlist.json"
+
+    def _write(self, raw: dict) -> None:
+        self.path.write_text(json.dumps(raw))
+
+    def _read(self) -> dict:
+        return json.loads(self.path.read_text())
+
+    def _hand_written(self) -> None:
+        self._write({
+            "freeze": ["discord", "vlc"],
+            "mirror": {"claude-desktop": "https://claude.ai"},
+            "written_by_hand": 42,
+            "daily_minutes": 360,
+            "tasks": [
+                {"name": "DSA", "sites": {"domains": ["leetcode.com"], "urls": []}},
+                {"name": "Study"},
+            ],
+        })
+
+    def test_it_keeps_everything_it_was_not_asked_to_change(self):
+        self._hand_written()
+        save_day(Day(tasks=(Task(name="DSA"),), daily_minutes=300), self.path)
+        after = self._read()
+        self.assertEqual(["discord", "vlc"], after["freeze"])
+        self.assertEqual({"claude-desktop": "https://claude.ai"}, after["mirror"])
+        self.assertEqual(42, after["written_by_hand"])
+
+    def test_it_writes_the_day_it_was_given(self):
+        self._hand_written()
+        save_day(
+            Day(tasks=(Task(name="DSA", minutes=120), Task(name="Gym")), daily_minutes=480),
+            self.path,
+        )
+        after = self._read()
+        self.assertEqual(480, after["daily_minutes"])
+        self.assertEqual(["DSA", "Gym"], [task["name"] for task in after["tasks"]])
+        self.assertEqual(120, after["tasks"][0]["minutes"])
+        self.assertNotIn("minutes", after["tasks"][1])
+
+    def test_editing_a_day_that_was_read_keeps_its_sites(self):
+        # The window edits hours and never touches domains. The hours it
+        # changes come from Day.with_allocation on the day it read, so the
+        # sites ride along on the Task objects. If they did not, the browser
+        # half would stop unblocking anything, which is a failure you would
+        # not see until you were already in a session.
+        self._hand_written()
+        edit = load_day(self.path).with_allocation("DSA", 90)
+        self.assertTrue(edit.changed)
+        save_day(edit.day, self.path)
+        after = self._read()
+        self.assertEqual(["leetcode.com"], after["tasks"][0]["sites"]["domains"])
+        self.assertEqual(90, after["tasks"][0]["minutes"])
+
+    def test_saving_a_day_built_from_nothing_does_drop_them(self):
+        # The other side of the line above, written down so that it is a
+        # decision rather than a surprise. save_day writes the day it is
+        # given and nothing more, so an editor must edit the day it read and
+        # never assemble one out of names and numbers it happens to hold.
+        self._hand_written()
+        save_day(Day(tasks=(Task(name="DSA", minutes=90),), daily_minutes=360), self.path)
+        self.assertEqual([], self._read()["tasks"][0].get("sites", {}).get("domains", []))
+
+    def test_the_file_is_written_for_the_user_alone(self):
+        self._hand_written()
+        save_day(Day(daily_minutes=300), self.path)
+        self.assertEqual(0o600, self.path.stat().st_mode & 0o777)
+
+    def test_it_writes_a_file_that_was_not_there(self):
+        save_day(Day(tasks=(Task(name="DSA"),), daily_minutes=300), self.path)
+        self.assertEqual(300, self._read()["daily_minutes"])
+
+    def test_a_broken_file_is_not_a_reason_to_lose_the_day(self):
+        # Not a reason to refuse either. The unknown keys are gone because
+        # they could not be read, which is the most that can be kept.
+        self.path.write_text("{ not json")
+        save_day(Day(tasks=(Task(name="DSA"),), daily_minutes=300), self.path)
+        self.assertEqual(["DSA"], [task["name"] for task in self._read()["tasks"]])
+
+    def test_the_reader_sees_the_write_without_being_told(self):
+        # The whole reason the window needs no plumbing: DayCache is keyed on
+        # the file's modification time, so an edit from either editor turns up
+        # in the other on its next tick. If this ever stops holding, the two
+        # halves have to start talking to each other.
+        self._hand_written()
+        cache = DayCache(self.path)
+        self.assertEqual(360, cache.get().daily_minutes)
+        save_day(Day(tasks=(Task(name="DSA"),), daily_minutes=480), self.path)
+        self.assertEqual(480, cache.get().daily_minutes)
 
 
 if __name__ == "__main__":
