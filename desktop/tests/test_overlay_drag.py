@@ -268,16 +268,17 @@ class HoverControls(unittest.TestCase):
         # no label to compare.
         self.assertNotIn(self.window.close_button, self.window.controls.get_children())
 
-    def test_the_title_stays_centred_despite_the_button(self):
-        # A spacer the width of the button on the other side, which is what
-        # a titlebar does. Without it the title sits off centre by half a
-        # button and looks like a mistake.
-        from focus.overlay import CLOSE_SIZE
+    def test_the_title_stays_centred_whatever_sits_beside_it(self):
+        # It was a spacer the width of the close button, which only centres
+        # the title while both sides are the same width. The left side is the
+        # effort badge now and it says "8 min" or "1 h 12 min", so the centre
+        # is declared rather than balanced.
+        self.assertIs(self.window.label, self.window.header.get_center_widget())
 
-        spacer = self.window.header.get_children()[0]
-        self.assertIsNot(spacer, self.window.label)
-        self.assertEqual(CLOSE_SIZE, spacer.get_size_request().width)
-        self.assertEqual(CLOSE_SIZE, self.window.close_button.get_size_request().width)
+    def test_the_effort_badge_is_in_the_top_left(self):
+        children = self.window.header.get_children()
+        self.assertIs(self.window.studied, children[0])
+        self.assertIs(self.window.close_button, children[-1])
 
     def test_the_close_button_uses_the_desktop_icon(self):
         # Rather than a cross typed as text, which sits on the text baseline
@@ -543,7 +544,10 @@ class TheTrackedTimeOnTheTimer(unittest.TestCase):
                                  worked_today_ms=0)
         self.window.tick()
         self.assertEqual(self.window.studied.get_text(), "")
-        self.assertIn(self.window.studied, self.window.card.get_children())
+        # Still on screen with nothing to say, so the header does not change
+        # height when the tracker stops and starts.
+        self.assertIn(self.window.studied, self.window.header.get_children())
+        self.assertIn(self.window.header, self.window.card.get_children())
 
 
 class OnlyOneProcessCountsTheTime(unittest.TestCase):
@@ -1530,7 +1534,7 @@ class TheWindowIsInSections(TheSettingsPanel):
         # what today came to, which outlives the session. Then the tasks it
         # divides into, then what is being held.
         order = [
-            window.segments.box, rules[0], window.studied, window.day_strip.box,
+            window.segments.box, rules[0], window.day_strip.box,
             window.desk_strip.box, rules[1], window.task_box,
             rules[2], window.holding,
         ]

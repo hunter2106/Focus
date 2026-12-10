@@ -803,8 +803,9 @@ class Overlay(Gtk.Window):
         self.clock.get_style_context().add_class("focus-clock")
         self.detail = Gtk.Label(label="")
         self.detail.get_style_context().add_class("focus-detail")
-        # Left aligned with the bars under it rather than centred. It is a
-        # figure in a column of figures, and the only one that floated.
+        # Top left, in the header beside the title. It is a status light:
+        # whether anything is counting your work right now. It sat in the
+        # middle of the figures, where it read as one more of them.
         self.studied = Gtk.Label(label="", xalign=0)
         self.studied.get_style_context().add_class("focus-studied")
 
@@ -836,14 +837,13 @@ class Overlay(Gtk.Window):
         # corner, and a floating window with no titlebar has to borrow that
         # convention rather than invent its own.
         #
-        # The spacer is the same width as the button, so the title stays
-        # centred over the whole card rather than being pushed off centre by
-        # the thing beside it. It is what a titlebar does.
+        # set_center_widget rather than a spacer matching the close button.
+        # The title is centred over the whole card whatever sits either side
+        # of it, which a spacer could only manage while both sides were the
+        # same width, and the badge is not: it says "8 min" or "1 h 12 min".
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
-        spacer = Gtk.Box()
-        spacer.set_size_request(CLOSE_SIZE, -1)
-        header.pack_start(spacer, False, False, 0)
-        header.pack_start(self.label, True, True, 0)
+        header.pack_start(self.studied, False, False, 0)
+        header.set_center_widget(self.label)
         header.pack_end(self.close_button, False, False, 0)
         self.header = header
 
@@ -887,7 +887,6 @@ class Overlay(Gtk.Window):
         box.pack_start(self.bar, False, False, 0)
         box.pack_start(self.segments.box, False, False, 0)
         box.pack_start(hairline(), False, False, 0)
-        box.pack_start(self.studied, False, False, 0)
         box.pack_start(self.day_strip.box, False, False, 0)
 
         # One bar per task, under the day's, in the shrunk view. The point of
