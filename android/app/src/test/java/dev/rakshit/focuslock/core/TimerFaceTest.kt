@@ -79,7 +79,7 @@ class TimerFaceTest {
 
     @Test
     fun `the line says both, worded as the laptop words it`() {
-        assertEquals("1 h 55 min of work left · 10:55 earliest", faceAt(0L).remainder)
+        assertEquals("1:55:00 of work left · 10:55 earliest", faceAt(0L).remainder)
     }
 
     @Test
@@ -100,6 +100,6 @@ class TimerFaceTest {
     fun `a one block plan ends when its only block does`() {
         val face = faceAt(0L, FocusSettings(focusMinutes = 30, focusBlocksPerSet = 1))
         assertEquals(30L * MINUTE_MS, face.sessionRemainingMs)
-        assertEquals("30 min of work left · 09:30 earliest", face.remainder)
+        assertEquals("30:00 of work left · 09:30 earliest", face.remainder)
     }
 }

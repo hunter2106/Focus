@@ -262,6 +262,11 @@ button.focus-step:hover { color: #fafafa; }
 label.focus-division-starved { color: #f87171; }
 .focus-settings button { font-size: 11px; padding: 1px 6px; }
 .focus-sep { background: rgba(255, 255, 255, 0.12); min-height: 1px; }
+/* Between one task and the next, inside the section the stronger rule
+   already fenced off. A third of the strength, because a divider as
+   loud as the one around the group would say the tasks are five groups
+   rather than five rows of one. */
+.focus-sep-faint { background: rgba(255, 255, 255, 0.04); min-height: 1px; }
 
 .focus-control {
   background: rgba(255, 255, 255, 0.08);
@@ -443,7 +448,7 @@ BAR_CLASSES = ("bar-day", "bar-desk", "bar-current", "bar-done", "bar-next", "ba
 TASK_STEP_MINUTES = 15
 
 
-def hairline(top: int = 6, bottom: int = 4) -> Gtk.Box:
+def hairline(top: int = 6, bottom: int = 4, faint: bool = False) -> Gtk.Box:
     """
     A faint rule between two groups of figures.
 
@@ -451,9 +456,14 @@ def hairline(top: int = 6, bottom: int = 4) -> Gtk.Box:
     edge with nothing saying where one idea stopped and the next began, which
     read as one block of numbers. The rule is barely there on purpose: it has
     to separate without becoming another thing to look at.
+
+    faint is the one inside a group, between one task and the next. It has to
+    be weaker than the rule around the group or the hierarchy inverts: equal
+    rules everywhere would make the five tasks read as five sections and the
+    three sections as nothing in particular.
     """
     line = Gtk.Box()
-    line.get_style_context().add_class("focus-sep")
+    line.get_style_context().add_class("focus-sep-faint" if faint else "focus-sep")
     line.set_margin_top(top)
     line.set_margin_bottom(bottom)
     return line
@@ -499,8 +509,8 @@ class BarStrip:
         #
         # The percentage remaining is the one that goes, because the bar
         # already draws it: the empty part of the trough is 99.19% of it. The
-        # time remaining stays, because minutes are what you act on and no
-        # bar can show them.
+        # time remaining stays, because a figure of time left is what you
+        # act on and no bar can show it.
         middle = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         middle.set_margin_top(2)
         self.done = Gtk.Label(xalign=0)
@@ -1874,10 +1884,20 @@ class Overlay(Gtk.Window):
         """
         labels = tuple(row.label for row in board.tasks)
         if labels != self._task_labels:
-            for strip in self.task_strips:
-                self.task_box.remove(strip.box)
+            # Every child, not just the strips: the rules between them are
+            # children too, and removing only the strips would leave a stack
+            # of orphaned lines behind every rename.
+            for child in self.task_box.get_children():
+                self.task_box.remove(child)
             self.task_strips = [BarStrip() for _ in labels]
-            for strip in self.task_strips:
+            for index, strip in enumerate(self.task_strips):
+                # Between, not under. A rule after the last task would be a
+                # line with nothing below it, and the section already has a
+                # stronger one there.
+                if index:
+                    self.task_box.pack_start(
+                        hairline(top=0, bottom=5, faint=True), False, False, 0
+                    )
                 self.task_box.pack_start(strip.box, False, False, 0)
             self._task_labels = labels
             if self.task_strips:

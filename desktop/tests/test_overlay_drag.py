@@ -807,6 +807,45 @@ class TheOneWindow(unittest.TestCase):
         self.window.apply_tasks(bars_for(three, Live(True, True, None, 0)))
         self.assertEqual(len(self.window.task_strips), 3)
 
+    def test_the_tasks_are_divided_from_each_other_by_a_fainter_rule(self):
+        """
+        One rule between each pair, and nothing at the ends.
+
+        Fainter than the rule around the section, because the hierarchy is
+        the whole point: equal rules everywhere would make five tasks read as
+        five sections.
+        """
+        from focus.core.activity import Live
+        from focus.core.display import bars_for
+        from focus.core.tasks import Day, Task
+
+        day = Day(tasks=(Task("prep"), Task("guide"), Task("ref")), daily_minutes=360)
+        self.window.apply_tasks(bars_for(day, Live(True, True, None, 0)))
+        children = self.window.task_box.get_children()
+        strips = [s.box for s in self.window.task_strips]
+        rules = [c for c in children if c not in strips]
+        self.assertEqual(len(rules), 2)
+        for rule in rules:
+            context = rule.get_style_context()
+            self.assertTrue(context.has_class("focus-sep-faint"))
+            self.assertFalse(context.has_class("focus-sep"))
+        # Between, so the first and last child are tasks rather than lines.
+        self.assertIs(children[0], strips[0])
+        self.assertIs(children[-1], strips[-1])
+
+    def test_rebuilding_the_list_takes_the_old_rules_with_it(self):
+        # The strips were removed by name once, which left a line behind for
+        # every task that had ever been in the list.
+        from focus.core.activity import Live
+        from focus.core.display import bars_for
+        from focus.core.tasks import Day, Task
+
+        three = Day(tasks=(Task("prep"), Task("guide"), Task("ref")), daily_minutes=360)
+        two = Day(tasks=(Task("prep"), Task("guide")), daily_minutes=360)
+        self.window.apply_tasks(bars_for(three, Live(True, True, None, 0)))
+        self.window.apply_tasks(bars_for(two, Live(True, True, None, 0)))
+        self.assertEqual(len(self.window.task_box.get_children()), 3)
+
     def test_the_note_is_hidden_when_there_is_nothing_to_say(self):
         from focus.core.activity import Live
         from focus.core.display import bars_for

@@ -140,7 +140,7 @@ class BarsTest {
         val day = Day(listOf(Task("a")), 360)
         val board = barsFor(day, progress(sixHours, mapOf("a" to sixHours)), chosen = "a")
         assertEquals(BarState.CURRENT, board.tasks.first().state)
-        assertEquals("6 h / 6 h", board.tasks.first().detail)
+        assertEquals("6:00:00 / 6:00:00", board.tasks.first().detail)
         assertEquals("done", board.tasks.first().remaining)
     }
 
