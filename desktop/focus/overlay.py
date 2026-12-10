@@ -416,6 +416,22 @@ BAR_CLASSES = ("bar-day", "bar-desk", "bar-current", "bar-done", "bar-next", "ba
 TASK_STEP_MINUTES = 15
 
 
+def hairline(top: int = 6, bottom: int = 4) -> Gtk.Box:
+    """
+    A faint rule between two groups of figures.
+
+    The window had five bars, a badge, a note and a held list stacked edge to
+    edge with nothing saying where one idea stopped and the next began, which
+    read as one block of numbers. The rule is barely there on purpose: it has
+    to separate without becoming another thing to look at.
+    """
+    line = Gtk.Box()
+    line.get_style_context().add_class("focus-sep")
+    line.set_margin_top(top)
+    line.set_margin_bottom(bottom)
+    return line
+
+
 class BarStrip:
     """
     One task's label and bar, reused rather than rebuilt.
@@ -444,34 +460,50 @@ class BarStrip:
         top.pack_start(self.label, True, True, 0)
         top.pack_end(self.figure, False, False, 0)
 
-        # The bar between its two percentages: done on the left, left to do on
-        # the right, which is the order they are read in.
-        middle = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
-        middle.set_margin_top(3)
-        middle.set_margin_bottom(1)
+        # The bar, with how much is done on its left and how long is left on
+        # its right. Two lines a bar rather than three.
+        #
+        # The third line was the time remaining on its own, and the right
+        # hand figure was the percentage remaining. Four figures for two
+        # facts: "2 min / 6 h" and "0.81%" are one fact in two units, and
+        # "99.19%" and "5 h 57 min left" are the other in two units. Five
+        # bars at three lines each, with nothing between them, is what made
+        # the window unreadable.
+        #
+        # The percentage remaining is the one that goes, because the bar
+        # already draws it: the empty part of the trough is 99.19% of it. The
+        # time remaining stays, because minutes are what you act on and no
+        # bar can show them.
+        middle = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        middle.set_margin_top(2)
         self.done = Gtk.Label(xalign=0)
         self.done.get_style_context().add_class("focus-pct")
-        self.left = Gtk.Label(xalign=1)
-        self.left.get_style_context().add_class("focus-pct-left")
+        # Fixed widths on both sides, so every bar starts and ends at the
+        # same place however long its figures are. Bars of different lengths
+        # cannot be compared at a glance, which is the only thing a column of
+        # bars is for.
+        self.done.set_width_chars(6)
+        self.remaining = Gtk.Label(xalign=1)
+        self.remaining.get_style_context().add_class("focus-pct-left")
+        self.remaining.set_width_chars(13)
         self.bar = Gtk.ProgressBar()
         self.bar.set_show_text(False)
         self.bar.set_valign(Gtk.Align.CENTER)
         self.bar.get_style_context().add_class("focus-strip")
         middle.pack_start(self.done, False, False, 0)
         middle.pack_start(self.bar, True, True, 0)
-        middle.pack_end(self.left, False, False, 0)
+        middle.pack_end(self.remaining, False, False, 0)
         # Kept, because a task with no time in the day has no percentage and
         # no bar to draw: nothing divided by nothing. The whole row goes
         # rather than drawing an empty trough, which reads as "none of it
         # done" when the truth is "there was never any of it to do".
         self.middle = middle
 
-        self.remaining = Gtk.Label(xalign=1)
-        self.remaining.get_style_context().add_class("focus-task-figure")
-
         self.box.pack_start(top, False, False, 0)
         self.box.pack_start(middle, False, False, 0)
-        self.box.pack_start(self.remaining, False, False, 0)
+        # Air under each bar. They were stacked edge to edge, so five of them
+        # read as one block of figures rather than as five things.
+        self.box.set_margin_bottom(5)
         self._state = ""
 
     def apply(self, row) -> None:
@@ -479,9 +511,7 @@ class BarStrip:
         self.label.set_tooltip_text(row.label)
         self.figure.set_text(row.detail)
         self.done.set_text(row.done_percent)
-        self.left.set_text(row.left_percent)
         self.remaining.set_text(row.remaining)
-        self.remaining.set_visible(bool(row.remaining))
         self.bar.set_fraction(max(0.0, min(1.0, row.fraction)))
         self.middle.set_visible(row.shows_percent)
         self.middle.set_no_show_all(not row.shows_percent)
@@ -850,8 +880,13 @@ class Overlay(Gtk.Window):
 
         # Progress, from coarse to fine: the whole plan, then its blocks,
         # then what the tracker made of your time.
+        #
+        # Three groups, ruled off from each other: this session, then today,
+        # then the tasks today is divided into. They answer different
+        # questions and used to run together into one column of figures.
         box.pack_start(self.bar, False, False, 0)
         box.pack_start(self.segments.box, False, False, 0)
+        box.pack_start(hairline(), False, False, 0)
         box.pack_start(self.studied, False, False, 0)
         box.pack_start(self.day_strip.box, False, False, 0)
 
@@ -862,10 +897,12 @@ class Overlay(Gtk.Window):
         self.desk_strip = BarStrip()
         box.pack_start(self.desk_strip.box, False, False, 0)
 
-        self.task_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        box.pack_start(hairline(), False, False, 0)
+
+        self.task_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.task_strips: list[BarStrip] = []
         self._task_labels: tuple[str, ...] = ()
-        box.pack_start(self.task_box, False, False, 2)
+        box.pack_start(self.task_box, False, False, 0)
 
         self.note = Gtk.Label(label="", xalign=0, wrap=True)
         self.note.get_style_context().add_class("focus-note")
@@ -881,6 +918,8 @@ class Overlay(Gtk.Window):
         # What is actually being held, in the window rather than only in the
         # tooltip. "Is it working" is the question this app exists to answer
         # and it was hidden behind a hover.
+        box.pack_start(hairline(), False, False, 0)
+
         self.holding = Gtk.Label(label="", xalign=0)
         self.holding.get_style_context().add_class("focus-holding")
         self.holding.set_ellipsize(Pango.EllipsizeMode.END)

@@ -193,24 +193,41 @@ memory both use the second one and an alias costs four lines of shell.
 
 It carries the countdown, play, stop, the history button, close, the session
 bar, the block strip, and a strip for the day and for each task. A strip is
-three rows:
+two rows:
 
 ```
 DSA: segment trees and ra…           1 min / 6 h
-  0.34% [==============================] 99.66%
-                                  5 h 58 min left
+ 0.34% [=============================]  5 h 58 min left
 ```
 
 The name shrinks and nothing else does; the whole name is on the tooltip. It
 was one line once, `DSA: segment trees and range queries of 6 h, not re...`,
 where the ellipsis ate the only part that changes.
 
+It was three rows until recently, with the percentage remaining on the right
+of the bar and the time remaining alone underneath. That is two facts in four
+figures: `1 min / 6 h` and `0.34%` are one of them in two units, `99.66%` and
+`5 h 58 min left` are the other. Five strips of three rows, stacked edge to
+edge, read as one wall of numbers. The figure that went is the percentage
+remaining, because the bar already draws it: the empty part of the trough is
+99.66% of it. The minutes stayed, because minutes are what you act on and no
+bar can show them. `BarRow.left_percent` is still there and the phone still
+draws it, since the phone has the width for it.
+
+The figures either side of the bar are fixed width columns, so every bar in
+the window starts and ends in the same place whatever its figures say. Bars of
+different lengths cannot be compared at a glance, which is the only thing a
+column of bars is for.
+
+Three groups, ruled off from each other with a hairline: this session, then
+today, then the tasks today divides into. They answer different questions and
+used to run together.
+
 The percentages are derived from the fraction rather than stored beside it,
-so they cannot disagree with the bar or with each other. Two decimals because
-one percent of a six hour day is three and a half minutes, and a whole number
-would sit still for minutes at a time and look stuck. An unreported figure
-shows `?` on both sides rather than `0.00%`, since zero and unknown are
-different claims.
+so they cannot disagree with the bar. Two decimals because one percent of a
+six hour day is three and a half minutes, and a whole number would sit still
+for minutes at a time and look stuck. An unreported figure shows `?` rather
+than `0.00%`, since zero and unknown are different claims.
 
 The day is drawn with the same strip as a task. It used to be a bare 2px bar
 with no figures at all, which made the one bar that matters most the only one
@@ -1855,8 +1872,9 @@ quietly break the thing that fixture exists to protect.
 The phone still knows less than the laptop, and its bars say so rather than
 guessing. There is no "at the desk" row, because that row is about one machine
 and these figures may have come from either; when nothing has been reported and
-nothing measured here, every bar is drawn washed out with `?` for both
-percentages rather than `0.00%`.
+nothing measured here, every bar is drawn washed out with `?` for both its
+percentages rather than `0.00%`. The phone still draws both, because it has
+the width the laptop's 344 pixel window does not.
 
 It does know which task the hours are going to. That travels with the figures
 rather than with the session, because the daemon cannot know it: the choice is
@@ -2041,7 +2059,7 @@ transcribed wrongly.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 1657 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 1681 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked

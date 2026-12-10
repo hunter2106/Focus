@@ -1179,27 +1179,58 @@ class TheStripPutsItsFiguresOnScreen(unittest.TestCase):
         strip.apply(dataclasses.replace(row, **extra))
         return strip
 
-    def test_both_percentages_reach_the_screen(self):
+    def test_the_done_percentage_and_the_time_left_reach_the_screen(self):
         strip = self._applied()
         self.assertEqual(strip.done.get_text(), "33.33%")
-        self.assertEqual(strip.left.get_text(), "66.67%")
+        self.assertEqual(strip.remaining.get_text(), "2 h left")
 
-    def test_the_time_left_reaches_the_screen(self):
-        self.assertEqual(self._applied().remaining.get_text(), "2 h left")
+    def test_the_percentage_remaining_is_not_drawn_twice(self):
+        """
+        The bar is the percentage remaining.
 
-    def test_an_empty_time_left_hides_its_label(self):
+        The window used to draw "33.33%", a bar a third full, "66.67%" and
+        "2 h left": two facts in four figures, five bars at a time, which is
+        what made the thing unreadable. The figure that goes is the one the
+        bar already draws. BarRow still carries left_percent, because the
+        phone draws it and the shared fixture pins its wording; this is about
+        what the laptop's window puts on screen, not about what the figure is.
+        """
+        strip = self.overlay_module.BarStrip()
+        self.assertFalse(hasattr(strip, "left"))
+
+    def test_an_empty_time_left_leaves_its_column_alone(self):
+        # It no longer hides. The two figures beside the bar are fixed width
+        # columns so that every bar starts and ends in the same place, and a
+        # label that vanished would let the bar on that row grow longer than
+        # the ones above and below it. Bars of different lengths cannot be
+        # compared at a glance, which is the only thing a column of bars is
+        # for.
         strip = self._applied(remaining="")
-        self.assertFalse(strip.remaining.get_visible())
+        self.assertEqual(strip.remaining.get_text(), "")
+
+    def test_every_bar_starts_and_ends_in_the_same_place(self):
+        short = self._applied(remaining="2 h left")
+        long = self._applied(remaining="5 h 57 min left")
+        self.assertEqual(short.done.get_width_chars(), long.done.get_width_chars())
+        self.assertEqual(
+            short.remaining.get_width_chars(), long.remaining.get_width_chars()
+        )
 
     def test_an_unreported_row_shows_question_marks_not_zeroes(self):
         strip = self._applied(state="unknown", measured=False, remaining="")
         self.assertEqual(strip.done.get_text(), "?")
-        self.assertEqual(strip.left.get_text(), "?")
+
+    def test_each_bar_has_air_under_it(self):
+        # Five bars stacked edge to edge read as one block of figures rather
+        # than as five things, which is half of what "too cluttered" meant.
+        strip = self.overlay_module.BarStrip()
+        self.assertGreater(strip.box.get_margin_bottom(), 0)
 
     def test_the_bar_is_not_pressed_against_the_text(self):
         """
         The row holding the bar carries the gap, not the labels, so the bar
-        and both percentages move together and cannot drift apart.
+        and the figures either side of it move together and cannot drift
+        apart.
         """
         strip = self.overlay_module.BarStrip()
         middle = strip.bar.get_parent()
@@ -1468,3 +1499,54 @@ def read_only_live_stub():
 
     return Live(tracking=True, working=True, studied=None,
                 worked_today_ms=0, today_by_task=(), chosen="")
+
+
+class TheWindowIsInSections(TheSettingsPanel):
+    """
+    Rules between the groups of figures, because without them it is one wall.
+
+    The window stacked a plan bar, a block strip, a badge, five progress bars,
+    a note and a held list edge to edge. Every one of them is a different
+    question and nothing on screen said so.
+
+    Two tests rather than six, each building a real window. GTK keeps a
+    process wide cache keyed on style nodes, and a suite that builds and
+    destroys windows as fast as it can trips an assertion in it; see
+    tests/__init__.py. Fewer windows for the same coverage is not a tidying
+    preference here, it is the difference between a suite that finishes and
+    one that sometimes does not.
+    """
+
+    def test_the_stack_is_ruled_into_session_today_tasks_and_held(self):
+        window = self.window
+        stack = window.get_child().get_children()
+        rules = [
+            child for child in stack
+            if child.get_style_context().has_class("focus-sep")
+        ]
+        self.assertGreaterEqual(len(rules), 3)
+        at = stack.index
+        # Above the first rule: this session's plan and its blocks. Below it:
+        # what today came to, which outlives the session. Then the tasks it
+        # divides into, then what is being held.
+        order = [
+            window.segments.box, rules[0], window.studied, window.day_strip.box,
+            window.desk_strip.box, rules[1], window.task_box,
+            rules[2], window.holding,
+        ]
+        self.assertEqual(
+            [at(widget) for widget in order],
+            sorted(at(widget) for widget in order),
+        )
+
+    def test_a_rule_is_thin_and_has_air_on_both_sides(self):
+        # It has to separate without becoming another thing to look at. A
+        # rule with no margins is just a sixth line of the block it was meant
+        # to break up.
+        rules = [
+            child for child in self.window.get_child().get_children()
+            if child.get_style_context().has_class("focus-sep")
+        ]
+        for rule in rules[:3]:
+            self.assertGreater(rule.get_margin_top(), 0)
+            self.assertGreater(rule.get_margin_bottom(), 0)
