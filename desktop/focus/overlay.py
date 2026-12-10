@@ -116,9 +116,33 @@ GLib.set_prgname("focus-overlay")
 GLib.set_application_name("Focus timer")
 Gdk.set_program_class("Focus")
 
-POSITION_PATH = pathlib.Path.home() / ".config" / "focus" / "overlay.json"
+def position_path() -> pathlib.Path:
+    """
+    Where the window remembers how it was left, beside the task list.
 
-STYLE = b"""
+    A function rather than a constant computed from Path.home() at import
+    time. The constant was read once when the module loaded, so it ignored
+    XDG_CONFIG_HOME and, worse, no test could point it anywhere else: a test
+    asserting the panel starts open read the developer's own saved state and
+    went red the day he folded the panel. That is the failure isolation.py
+    was written about, and a module level constant is how it got back in.
+    """
+    return config_path().with_name("overlay.json")
+
+#: The card's glow, as one pair of numbers.
+#:
+#: A box-shadow reaches blur + spread beyond the border box. If the window
+#: does not leave at least that much room around the card, the compositor
+#: clips the blur at a straight line and the soft glow gets four hard corners
+#: and four hard edges, which is exactly what it is there not to look like.
+#: The margin is derived from these rather than typed again beside them, so
+#: the two cannot drift apart: that is how it broke, with an 18px glow inside
+#: an 8px margin.
+GLOW_BLUR = 16
+GLOW_SPREAD = 2
+GLOW_ROOM = GLOW_BLUR + GLOW_SPREAD
+
+_STYLE = """
 /*
  * Dark, but coloured by what is happening, so it reads at a glance from
  * across the room rather than needing to be looked at. The whole card takes
@@ -146,12 +170,12 @@ STYLE = b"""
 .card-focus {
   border-color: rgba(249, 115, 22, 0.55);
   background-image: linear-gradient(to bottom, #2e1d10, #17151a);
-  box-shadow: 0 0 16px 2px rgba(249, 115, 22, 0.22);
+  box-shadow: 0 0 @GLOW@ rgba(249, 115, 22, 0.22);
 }
 .card-break {
   border-color: rgba(34, 197, 94, 0.55);
   background-image: linear-gradient(to bottom, #11291b, #15181a);
-  box-shadow: 0 0 16px 2px rgba(34, 197, 94, 0.20);
+  box-shadow: 0 0 @GLOW@ rgba(34, 197, 94, 0.20);
 }
 .card-idle {
   border-color: rgba(255, 255, 255, 0.14);
@@ -346,11 +370,13 @@ progressbar progress { min-height: 7px; border-radius: 2px; }
 }
 """
 
+STYLE = _STYLE.replace("@GLOW@", f"{GLOW_BLUR}px {GLOW_SPREAD}px").encode()
+
 
 def _load_layout() -> dict:
     """Whatever was saved about the window last time. Never raises."""
     try:
-        raw = json.loads(POSITION_PATH.read_text())
+        raw = json.loads(position_path().read_text())
         return raw if isinstance(raw, dict) else {}
     except (OSError, ValueError, TypeError):
         return {}
@@ -378,8 +404,9 @@ def _save_layout(x: int, y: int, collapsed: bool) -> None:
     path, with the loser silently dropping the other's field.
     """
     try:
-        POSITION_PATH.parent.mkdir(parents=True, exist_ok=True)
-        POSITION_PATH.write_text(
+        path = position_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
             json.dumps({"x": int(x), "y": int(y), "collapsed": bool(collapsed)}) + "\n"
         )
     except OSError:
@@ -780,11 +807,15 @@ class Overlay(Gtk.Window):
             screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
 
+        # The room the glow needs, on every side, derived from the glow
+        # itself. It was 8 above and below and 12 either side against an 18px
+        # shadow, so the compositor cut the blur off at four straight lines
+        # and the soft glow had corners.
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
-        box.set_margin_top(8)
-        box.set_margin_bottom(8)
-        box.set_margin_start(12)
-        box.set_margin_end(12)
+        box.set_margin_top(GLOW_ROOM)
+        box.set_margin_bottom(GLOW_ROOM)
+        box.set_margin_start(GLOW_ROOM)
+        box.set_margin_end(GLOW_ROOM)
         box.get_style_context().add_class("focus-overlay")
 
         self.card = box

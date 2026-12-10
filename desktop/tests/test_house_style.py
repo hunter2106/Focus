@@ -80,3 +80,58 @@ class HouseStyle(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AWindowTestNeverReadsTheRealHome(unittest.TestCase):
+    """
+    A window test that reads the developer's own state is not a test.
+
+    overlay.py kept the saved position and fold state in a module level
+    constant built from Path.home() at import, so no test could point it
+    anywhere else. The test asserting the settings panel starts open passed
+    for weeks and went red the day the panel was folded in the real app,
+    without a line of code changing. isolation.py was written about exactly
+    this and a constant is how it got back in.
+
+    Structural rather than a list of classes to remember, for the usual
+    reason: a list is wrong the first time somebody adds a window test and
+    nothing says so.
+    """
+
+    def _sources(self):
+        root = repo_root() / "desktop" / "tests"
+        return sorted(path for path in root.glob("test_*.py"))
+
+    def test_every_setup_that_builds_a_window_isolates_the_home(self):
+        offenders = []
+        for path in self._sources():
+            lines = path.read_text().splitlines()
+            for number, line in enumerate(lines):
+                if line.strip() != "def setUp(self):":
+                    continue
+                block = "\n".join(lines[number:number + 40])
+                if "Overlay(" in block and "isolate_home(self)" not in block:
+                    offenders.append(f"{path.name}:{number + 1}")
+        self.assertEqual(
+            offenders, [],
+            "These build a window without isolate_home, so they read the "
+            "real ~/.config/focus and their result depends on how the app "
+            "was last left:\n" + "\n".join(offenders),
+        )
+
+    def test_the_window_remembers_itself_under_the_config_directory(self):
+        # Not Path.home() read at import. A function, so XDG_CONFIG_HOME is
+        # honoured and a test can put it somewhere harmless.
+        import os
+        from unittest import mock
+
+        from tests.isolation import have_gtk
+
+        if not have_gtk():
+            self.skipTest("no GTK here, as on CI")
+        from focus.overlay import position_path
+
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": "/tmp/nowhere"}):
+            self.assertEqual(
+                pathlib.Path("/tmp/nowhere/focus/overlay.json"), position_path()
+            )

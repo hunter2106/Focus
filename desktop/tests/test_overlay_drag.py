@@ -610,6 +610,7 @@ class TheOneWindow(unittest.TestCase):
         cls.overlay_module = overlay
 
     def setUp(self):
+        isolate_home(self)
         import tempfile
         from pathlib import Path
 
@@ -843,6 +844,7 @@ class TheCardFitsItsText(unittest.TestCase):
         cls.overlay_module = overlay
 
     def setUp(self):
+        isolate_home(self)
         import tempfile
         from pathlib import Path
 
@@ -923,6 +925,7 @@ class TheSettingsPanel(unittest.TestCase):
         cls.overlay_module = overlay
 
     def setUp(self):
+        isolate_home(self)
         import json
         import os
         import tempfile
@@ -1264,6 +1267,7 @@ class TheWindowShowsTheNewDetail(unittest.TestCase):
         cls.overlay_module = overlay
 
     def setUp(self):
+        isolate_home(self)
         import tempfile
         from pathlib import Path
 
