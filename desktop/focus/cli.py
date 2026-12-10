@@ -14,6 +14,7 @@ import datetime
 import json
 import os
 import pathlib
+import re
 import sys
 
 from . import cgroups, selftest
@@ -154,6 +155,73 @@ def _settings_from(args) -> FocusSettings:
     return base
 
 
+SPAN_PART = re.compile(r"(\d+(?:\.\d+)?)\s*([a-z]*)")
+
+
+def minutes_from_text(text: str) -> int:
+    """
+    A typed duration as whole minutes: 90, 2h, 1h30, 1.5h, 2:30, 45 min.
+
+    The inverse of format_span, near enough. format_span prints "1 h 30 min"
+    and until now the only thing this program would read back was "90", which
+    is the sort of asymmetry that is obvious to whoever wrote it and annoying
+    to everybody else every day after.
+
+    It lives here and not in core/format.py because core/format.py is a
+    deliberate mirror of Format.kt, and the phone has no typed durations to
+    read: its half of this will be a stepper, the same as the window's. If
+    that ever stops being true this moves there and gets a Kotlin twin in the
+    same commit, which is what that file's docstring asks for.
+
+    Raises ValueError, with a sentence rather than a regex, for anything else.
+    """
+    cleaned = str(text).strip().lower().replace(" ", "")
+    if not cleaned:
+        raise ValueError("no number given")
+    if ":" in cleaned:
+        hours, _, rest = cleaned.partition(":")
+        if not hours.isdigit() or not rest.isdigit() or len(rest) != 2:
+            raise ValueError(f"{text!r} is not a time like 2:30")
+        if int(rest) > 59:
+            raise ValueError(f"{text!r} has more than fifty nine minutes in it")
+        return int(hours) * 60 + int(rest)
+    total, seen, place = 0.0, False, 0
+    while place < len(cleaned):
+        match = SPAN_PART.match(cleaned, place)
+        if match is None:
+            raise ValueError(f"{text!r} is not a number of minutes")
+        amount, unit = float(match.group(1)), match.group(2)
+        if unit in ("h", "hr", "hrs", "hour", "hours"):
+            total += amount * 60
+        elif unit in ("", "m", "min", "mins", "minute", "minutes"):
+            total += amount
+        else:
+            raise ValueError(f"{unit!r} is not hours or minutes")
+        seen, place = True, match.end()
+    if not seen:
+        raise ValueError(f"{text!r} is not a number of minutes")
+    if total < 0:
+        raise ValueError("a length cannot be negative")
+    # Round rather than truncate, so 1.51h is 91 minutes and not 90. Nothing
+    # here is precise enough for half a minute to mean anything.
+    return int(round(total))
+
+
+def _minutes_or_complain(text: str) -> int | None:
+    """
+    The typed figure, or None after saying why it was no good.
+
+    On stdout, with the rest of what these commands say. A refused figure is
+    part of the conversation, the same as "all of the day is allotted", and
+    not a failure of the program, which is what stderr is for here.
+    """
+    try:
+        return minutes_from_text(text)
+    except ValueError as error:
+        print(f"{error}. Try 90, 2h, 1h30 or 2:30.")
+        return None
+
+
 def _config_path(args) -> pathlib.Path:
     return pathlib.Path(args.allowlist) if args.allowlist else user_allowlist_path()
 
@@ -220,7 +288,10 @@ def cmd_total(args) -> int:
         print(f"day          {format_span(day.total_ms)}")
         print(f"             {day.divide().describe()}")
         return 0
-    edit = day.with_total(args.minutes)
+    minutes = _minutes_or_complain(args.minutes)
+    if minutes is None:
+        return 1
+    edit = day.with_total(minutes)
     print(edit.note)
     if not edit.changed:
         return 0
@@ -233,7 +304,12 @@ def cmd_total(args) -> int:
 def cmd_add(args) -> int:
     """Add a task at the lowest priority, with hours or with a share."""
     day = _read_day(args)
-    edit = day.with_task(args.name, args.minutes)
+    minutes = None
+    if args.minutes is not None:
+        minutes = _minutes_or_complain(args.minutes)
+        if minutes is None:
+            return 1
+    edit = day.with_task(args.name, minutes)
     print(edit.note)
     if not edit.changed:
         return 1
@@ -269,11 +345,10 @@ def cmd_allot(args) -> int:
     if wanted in ("auto", "share", "none"):
         edit = day.with_allocation(args.task, None)
     else:
-        try:
-            edit = day.with_allocation(args.task, int(wanted))
-        except ValueError:
-            print(f"{args.minutes!r} is not a number of minutes, nor 'auto'")
+        minutes = _minutes_or_complain(wanted)
+        if minutes is None:
             return 1
+        edit = day.with_allocation(args.task, minutes)
     print(edit.note)
     if not edit.changed:
         return 1
@@ -844,20 +919,21 @@ def main(argv: list[str] | None = None) -> int:
             )
         if name == "total":
             command.add_argument(
-                "minutes", nargs="?", type=int,
-                help=f"minutes, {DAILY_RANGE[0]} to {DAILY_RANGE[1]}; omit to show the total",
+                "minutes", nargs="?",
+                help=f"how long: 90, 2h, 1h30 or 2:30, {DAILY_RANGE[0]} to "
+                     f"{DAILY_RANGE[1]} minutes; omit to show the total",
             )
         if name == "add":
             command.add_argument("name", help="what to call the task")
             command.add_argument(
-                "minutes", nargs="?", type=int,
-                help="minutes for it; omit to let it take a share of the day",
+                "minutes", nargs="?",
+                help="how long: 90, 2h, 1h30; omit to let it take a share of the day",
             )
         if name == "drop":
             command.add_argument("task", help="task number or name")
         if name == "allot":
             command.add_argument("task", help="task number or name")
-            command.add_argument("minutes", help="minutes, or 'auto' for a share")
+            command.add_argument("minutes", help="how long: 90, 2h, 1h30, or 'auto' for a share")
         if name == "selftest":
             command.add_argument(
                 "--selftest-holder", default=selftest.SELFTEST_HOLDER,

@@ -444,11 +444,16 @@ hours to the first task is only a mistake once you can see that the third now
 gets nothing.
 
 ```
-focusctl total 300            how long you mean to work today
-focusctl add Reading 45       one more task, lowest priority
-focusctl allot 2 90           hours for one task, or 'auto' for a share
+focusctl total 5h             how long you mean to work today
+focusctl add Reading 45m      one more task, lowest priority
+focusctl allot 2 1h30         hours for one task, or 'auto' for a share
 focusctl drop 3               remove one
 ```
+
+A length is read the way it is printed: `90`, `90m`, `2h`, `1h30`, `1.5h` and
+`2:30` all mean what they look like. The program printed `1 h 30 min` and for
+a while would read back only `90`, which is obvious to whoever wrote it and
+annoying to everybody else every day after.
 
 Each corner case is a value rather than a surprise, because each one needs a
 sentence:
@@ -2008,7 +2013,7 @@ transcribed wrongly.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 1591 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 1614 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked

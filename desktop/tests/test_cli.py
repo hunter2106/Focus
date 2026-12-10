@@ -1036,3 +1036,88 @@ class EditingTheDayFromTheCommandLine(unittest.TestCase):
             _, out, _ = self._run(*argv)
             self.assertIn("day  ", out, argv)
             self.assertIn("meant for", out, argv)
+
+
+class ReadingATypedLength(unittest.TestCase):
+    """
+    minutes_from_text, which is the inverse of format_span near enough.
+
+    The program printed "1 h 30 min" and would read back only "90", so the
+    first thing anybody tries after seeing the output was refused with an
+    argparse error rather than a sentence.
+    """
+
+    def test_a_bare_number_is_minutes(self):
+        self.assertEqual(90, cli.minutes_from_text("90"))
+        self.assertEqual(0, cli.minutes_from_text("0"))
+
+    def test_hours_in_every_spelling(self):
+        for text in ("2h", "2 h", "2hr", "2hrs", "2 hours", "2HOURS"):
+            self.assertEqual(120, cli.minutes_from_text(text), text)
+
+    def test_minutes_in_every_spelling(self):
+        for text in ("45m", "45 min", "45mins", "45 minutes"):
+            self.assertEqual(45, cli.minutes_from_text(text), text)
+
+    def test_the_two_together(self):
+        for text in ("1h30", "1h30m", "1 h 30 min", "1hr30mins"):
+            self.assertEqual(90, cli.minutes_from_text(text), text)
+
+    def test_a_clock_face(self):
+        self.assertEqual(150, cli.minutes_from_text("2:30"))
+        self.assertEqual(120, cli.minutes_from_text("2:00"))
+
+    def test_half_an_hour_written_as_a_fraction(self):
+        self.assertEqual(90, cli.minutes_from_text("1.5h"))
+        # Rounded rather than truncated, because nothing here is precise
+        # enough for half a minute to mean anything.
+        self.assertEqual(91, cli.minutes_from_text("1.51h"))
+
+    def test_what_it_refuses(self):
+        for text in ("", "   ", "abc", "two hours", "2x", "1:70", "1:5", "-5", "h"):
+            with self.assertRaises(ValueError, msg=text):
+                cli.minutes_from_text(text)
+
+    def test_it_says_something_a_person_can_act_on(self):
+        with self.assertRaises(ValueError) as caught:
+            cli.minutes_from_text("2x")
+        self.assertIn("hours or minutes", str(caught.exception))
+
+
+class TypingALengthAtTheCommands(EditingTheDayFromTheCommandLine):
+    """The three commands that take a length all read it the same way."""
+
+    def test_the_total_takes_hours(self):
+        self._three()
+        code, out, _ = self._run("total", "8h")
+        self.assertEqual(0, code)
+        self.assertIn("8 h", out)
+        self.assertEqual(480, self._read()["daily_minutes"])
+
+    def test_an_allotment_takes_hours_and_minutes(self):
+        self._three()
+        code, _, _ = self._run("allot", "1", "1h30")
+        self.assertEqual(0, code)
+        self.assertEqual(90, self._read()["tasks"][0]["minutes"])
+
+    def test_a_new_task_takes_hours(self):
+        self._three()
+        code, _, _ = self._run("add", "Gym", "45m")
+        self.assertEqual(0, code)
+        self.assertEqual(45, self._read()["tasks"][-1]["minutes"])
+
+    def test_auto_still_means_a_share(self):
+        self._three()
+        self._run("allot", "1", "2h")
+        code, out, _ = self._run("allot", "1", "auto")
+        self.assertEqual(0, code)
+        self.assertIn("takes a share", out)
+
+    def test_a_length_it_cannot_read_changes_nothing(self):
+        self._three()
+        before = self.config.read_text()
+        for argv in (("total", "lots"), ("add", "Gym", "soon"), ("allot", "1", "2x")):
+            code, out, _ = self._run(*argv)
+            self.assertEqual(1, code, argv)
+            self.assertIn("Try 90, 2h", out, argv)
+            self.assertEqual(before, self.config.read_text(), argv)
