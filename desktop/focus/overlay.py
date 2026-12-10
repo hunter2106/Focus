@@ -63,11 +63,12 @@ from .core.display import (  # noqa: E402
     tick_interval,
 )
 from .core.geometry import Drag, Rect, clamp_to_monitors  # noqa: E402
-from .core.plan import FocusSettings  # noqa: E402
+from .core.plan import MINUTE_MS, FocusSettings  # noqa: E402
 from .core.tasks import (  # noqa: E402
     CHOICE_NONE,
     CHOICE_NOTHING,
     CHOICE_TASK,
+    DAILY_RANGE,
     Chosen,
     adopt_choice,
     choice_state,
@@ -102,6 +103,7 @@ from .tracking import (  # noqa: E402
     config_path,
     load_config,
     day_start_wall_ms,
+    save_day,
     state_dir,
     Tracker,
     read_only_live,
@@ -222,10 +224,18 @@ progressbar.bar-open progress    { background-color: rgba(250, 250, 250, 0.35); 
 progressbar.bar-unknown progress { background-color: rgba(250, 250, 250, 0.15); }
 progressbar.bar-starved progress { background-color: rgba(250, 250, 250, 0.08); }
 .focus-task-starved { color: #f87171; }
+button.focus-step {
+  min-width: 20px; min-height: 18px; padding: 0 2px;
+  color: rgba(250, 250, 250, 0.75);
+}
+button.focus-step:hover { color: #fafafa; }
 
 .focus-holding { font-size: 10px; color: rgba(250, 250, 250, 0.45); }
 .focus-note { font-size: 10px; color: rgba(250, 250, 250, 0.55); }
 .focus-settings-label { font-size: 11px; color: rgba(250, 250, 250, 0.8); }
+/* After the label rule, and more specific than it, or the label's own
+   colour wins and the warning is drawn in the ordinary grey. */
+label.focus-division-starved { color: #f87171; }
 .focus-settings button { font-size: 11px; padding: 1px 6px; }
 .focus-sep { background: rgba(255, 255, 255, 0.12); min-height: 1px; }
 
@@ -396,6 +406,14 @@ NOTE_WIDTH_CHARS = 38
 
 BAR_CLASSES = ("bar-day", "bar-desk", "bar-current", "bar-done", "bar-next", "bar-open",
                "bar-unknown", "bar-starved")
+
+#: How much one press of a task's plus or minus is worth.
+#:
+#: A quarter of an hour, because the figures it moves are hours. One minute a
+#: press would mean ninety presses to give a task an hour and a half, and
+#: nobody plans a day to the minute. Typing an exact figure is what focusctl
+#: allot is for.
+TASK_STEP_MINUTES = 15
 
 
 class BarStrip:
@@ -1078,6 +1096,38 @@ class Overlay(Gtk.Window):
         self.plan_label.get_style_context().add_class("focus-settings-label")
         self.settings.pack_start(self.plan_label, False, False, 0)
 
+        # The day, which is a different thing from the session above it and
+        # has to look like one. Everything above this line is "what am I
+        # doing in the next two hours"; everything below it is "what does
+        # today consist of", which outlives the session and lives in a file.
+        day_sep = Gtk.Box()
+        day_sep.get_style_context().add_class("focus-sep")
+        day_sep.set_margin_top(4)
+        self.settings.pack_start(day_sep, False, False, 0)
+
+        # Set while this code is filling the control from the file, so the
+        # handler can tell a real press from the echo of its own work. The
+        # same trick the target buttons and the picker use, and for the same
+        # reason: without it, refreshing the panel writes the file.
+        self._setting_day = False
+
+        day_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        day_caption = Gtk.Label(label="Today")
+        day_caption.get_style_context().add_class("focus-settings-label")
+        day_row.pack_start(day_caption, False, False, 0)
+        self.daily_minutes = Gtk.SpinButton.new_with_range(
+            DAILY_RANGE[0], DAILY_RANGE[1], TASK_STEP_MINUTES
+        )
+        self.daily_minutes.connect("value-changed", self._on_daily_minutes)
+        day_row.pack_start(self.daily_minutes, False, False, 0)
+        day_min = Gtk.Label(label="min")
+        day_min.get_style_context().add_class("focus-settings-label")
+        day_row.pack_start(day_min, False, False, 0)
+        self.daily_span = Gtk.Label(label="", xalign=1)
+        self.daily_span.get_style_context().add_class("focus-task-figure")
+        day_row.pack_end(self.daily_span, False, False, 0)
+        self.settings.pack_start(day_row, False, False, 0)
+
         # Which task you are on, one row each, named.
         #
         # They were numbered buttons in a horizontal strip, which fitted but
@@ -1091,6 +1141,38 @@ class Overlay(Gtk.Window):
         self._task_button_names: tuple[str, ...] = ()
         self._setting_task = False
         self.settings.pack_start(self.task_row, False, False, 0)
+
+        # One more task, at the bottom because that is where it goes: a new
+        # task is the lowest priority until you say otherwise.
+        #
+        # A name and nothing else. A task is a name and a list of sites, and
+        # the sites are the blocking rule, so one added here starts with none
+        # and unblocks nothing on its own. The row below says so rather than
+        # letting you find out mid session, which is the worst possible
+        # moment to find out.
+        self.add_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.add_entry = Gtk.Entry()
+        self.add_entry.set_placeholder_text("One more task")
+        self.add_entry.set_width_chars(10)
+        self.add_entry.connect("activate", lambda _e: self._on_add_task())
+        add_button = Gtk.Button(label="Add")
+        add_button.set_relief(Gtk.ReliefStyle.NONE)
+        add_button.get_style_context().add_class("focus-task-pick")
+        add_button.connect("clicked", lambda _b: self._on_add_task())
+        self.add_row.pack_start(self.add_entry, True, True, 0)
+        self.add_row.pack_end(add_button, False, False, 0)
+        self.settings.pack_start(self.add_row, False, False, 0)
+
+        # What the division came to, in the window rather than only in the
+        # terminal. This is the whole point of editing here: in focusctl you
+        # see "all of the day is allotted, so Job gets nothing" after you
+        # type a command, and here you watch Job fall to nothing as you press
+        # the button that does it.
+        self.division_label = Gtk.Label(label="", xalign=0, wrap=True)
+        self.division_label.get_style_context().add_class("focus-settings-label")
+        self.division_label.set_max_width_chars(NOTE_WIDTH_CHARS)
+        self.division_label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.settings.pack_start(self.division_label, False, False, 0)
 
         self.task_hint = Gtk.Label(label="", xalign=0, wrap=True)
         self.task_hint.get_style_context().add_class("focus-settings-label")
@@ -1109,10 +1191,11 @@ class Overlay(Gtk.Window):
         """
         The task picker, rebuilt only when the list of names changes.
 
-        Selecting is here; adding is not. A task is a name and a list of sites,
-        and the sites are the blocking rule, so editing them in a window this
-        size would be worse than editing the file. The hint says where the
-        file is rather than pretending otherwise.
+        Selecting, adding, dropping and the hours each task gets. Not the
+        sites: a task is a name and a list of domains, the domains are the
+        blocking rule, and editing a list of urls in a window this size would
+        be worse than editing the file. So a task added here has none, and
+        says so, which is the honest half of the compromise.
         """
         day = self.days.get()
         names = tuple(task.name for task in day.tasks)
@@ -1128,13 +1211,21 @@ class Overlay(Gtk.Window):
                 caption.get_style_context().add_class("focus-settings-label")
                 caption.set_margin_top(2)
                 self.task_row.pack_start(caption, False, False, 0)
-                allocations = day.allocations()
+                grants = day.divide().grants
                 for index, name in enumerate(names, start=1):
+                    grant = grants[index - 1]
                     button = self._task_button(
-                        name, f"{index}.", name, format_span(allocations[index - 1])
+                        name, f"{index}.", name, format_span(grant.allocated_ms)
                     )
                     self.task_buttons[name] = button
-                    self.task_row.pack_start(button, False, False, 0)
+                    # The picker and the two steppers side by side, rather
+                    # than steppers inside the toggle, or every press of plus
+                    # would also change which task you are on.
+                    line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=1)
+                    line.pack_start(button, True, True, 0)
+                    line.pack_end(self._step_button("+", name, 1), False, False, 0)
+                    line.pack_end(self._step_button("\u2212", name, -1), False, False, 0)
+                    self.task_row.pack_start(line, False, False, 0)
                 # No marker, because None has no priority. A glyph in that
                 # column was either an em dash, which the house style forbids
                 # and which was only passing the check by being written as an
@@ -1155,9 +1246,13 @@ class Overlay(Gtk.Window):
             self.task_row.show_all()
 
         self.task_hint.set_text(
-            "" if names else f"No tasks yet. Add them to {config_path()}"
+            "" if names
+            else "No tasks yet. Name one below, or write the file by hand at "
+                 f"{config_path()} to give it sites as well."
         )
         self.task_hint.set_visible(not names)
+
+        self._refresh_day(day)
 
         stored = self.choices.load()
         day_start = day_start_wall_ms(now_wall_ms())
@@ -1177,6 +1272,138 @@ class Overlay(Gtk.Window):
             # start button says so.
             self.none_button.set_active(state == CHOICE_NONE)
         self._setting_task = False
+
+    def _step_button(self, glyph: str, name: str, direction: int) -> Gtk.Button:
+        """
+        One nudge of a task's hours, a quarter of an hour at a time.
+
+        It starts from what the task is getting, not from what it asked for,
+        so the first press on a task that was taking a share turns that share
+        into a figure a quarter of an hour either side of it. That is what
+        anybody pressing it means: not "stop sharing and start from nothing",
+        but "a bit more than it has now".
+        """
+        button = Gtk.Button(label=glyph)
+        button.set_relief(Gtk.ReliefStyle.NONE)
+        button.get_style_context().add_class("focus-step")
+        button.set_tooltip_text(
+            f"{'More' if direction > 0 else 'Less'} time for this task. "
+            "Right click the name for a share of the day, or to remove it."
+        )
+        button.connect("clicked", lambda _b: self._on_task_step(name, direction))
+        return button
+
+    def _apply_edit(self, edit) -> None:
+        """
+        Put an edit on disk and say what it did, or say why it could not.
+
+        Every edit the panel makes goes through here, because every one of
+        them has the same three parts: a sentence, a write that can fail, and
+        a redraw. Day.with_* already decided whether anything changed and
+        what to say about it, so this adds no rules of its own.
+        """
+        self.message.set_text(edit.note)
+        self.message.set_visible(bool(edit.note))
+        if not edit.changed:
+            return
+        try:
+            save_day(edit.day)
+        except OSError as error:
+            # The note would otherwise say the edit happened when it did not,
+            # which is the one thing a window must never do about a file.
+            self.message.set_text(f"Could not save the day: {error}")
+            return
+        # The picker rebuilds only when the names change, and most of these
+        # edits change the figures beside unchanged names. Forgetting the
+        # names forces the rebuild, which is cheap because an edit is a
+        # deliberate press rather than something that happens on a tick.
+        self._task_button_names = ()
+        self.refresh_tasks()
+
+    def _refresh_day(self, day) -> None:
+        """The day's own controls, filled from the file rather than from memory."""
+        division = day.divide()
+        # Guarded, because setting the value fires value-changed, and the
+        # handler for that writes the file. Without this, drawing the panel
+        # would be an edit.
+        self._setting_day = True
+        self.daily_minutes.set_value(day.daily_minutes)
+        self._setting_day = False
+        self.daily_span.set_text(format_span(day.total_ms))
+
+        self.division_label.set_text(division.describe())
+        self.division_label.set_visible(bool(day.tasks))
+        style = self.division_label.get_style_context()
+        # Red only when a task has been left with nothing, which is the one
+        # outcome you would want to undo. "3 h unassigned" is a fact, not a
+        # fault, and colouring it would cry wolf.
+        if division.starved:
+            style.add_class("focus-division-starved")
+        else:
+            style.remove_class("focus-division-starved")
+
+    def _on_daily_minutes(self, spin) -> None:
+        if self._setting_day:
+            return
+        self._apply_edit(self.days.get().with_total(int(spin.get_value())))
+
+    def _on_task_step(self, name: str, direction: int) -> None:
+        day = self.days.get()
+        granted = {
+            grant.task.name: grant.allocated_ms for grant in day.divide().grants
+        }
+        if name not in granted:
+            return
+        minutes = granted[name] // MINUTE_MS + direction * TASK_STEP_MINUTES
+        self._apply_edit(day.with_allocation(name, max(0, minutes)))
+
+    def _on_task_menu(self, _button, event, name: str) -> bool:
+        """
+        Right click on a task: hand it back to the share, or remove it.
+
+        A menu rather than two more buttons on the row, because the row is
+        already a name, a figure and two steppers in a window 344 pixels
+        wide. It also stops a right click reaching the window underneath,
+        which closes it: a menu where there used to be an accidental
+        dismissal is a straight improvement whatever is on it.
+        """
+        if event.button != Gdk.BUTTON_SECONDARY:
+            return False
+        menu = Gtk.Menu()
+        share = Gtk.MenuItem(label="Give it a share of the day")
+        share.connect("activate", lambda _i: self.hand_back_task(name))
+        menu.append(share)
+        remove = Gtk.MenuItem(label=f"Remove {name}")
+        remove.connect("activate", lambda _i: self.remove_task(name))
+        menu.append(remove)
+        menu.show_all()
+        menu.popup_at_pointer(event)
+        return True
+
+    def hand_back_task(self, name: str) -> None:
+        """Stop asking for a figure, and take a share of the day instead."""
+        self._apply_edit(self.days.get().with_allocation(name, None))
+
+    def remove_task(self, name: str) -> None:
+        """
+        Drop a task, and with it the bar it had.
+
+        Hours already recorded against the name keep counting towards the
+        day: they were worked. They simply stop having a bar of their own,
+        which is what Day.without_task's note says.
+        """
+        self._apply_edit(self.days.get().without_task(name))
+
+    def _on_add_task(self) -> None:
+        name = self.add_entry.get_text().strip()
+        if not name:
+            # Not a refusal from the core, because the core never sees it.
+            # An empty entry is the window's own business.
+            self.message.set_text("Name the task first.")
+            self.message.set_visible(True)
+            return
+        self.add_entry.set_text("")
+        self._apply_edit(self.days.get().with_task(name))
 
     def _task_button(self, name: str, lead: str, title: str, trail: str):
         """
@@ -1207,6 +1434,11 @@ class Overlay(Gtk.Window):
 
         button.set_tooltip_text(title)
         button.connect("toggled", self._on_task, name)
+        if name:
+            # Only a real task. The None row is a choice, not a thing with
+            # hours, so there is nothing to hand back and nothing to remove.
+            button.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+            button.connect("button-press-event", self._on_task_menu, name)
         return button
 
     def _on_task(self, button, name) -> None:

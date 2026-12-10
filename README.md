@@ -482,6 +482,25 @@ taking a task's time away. Refused outright, with a reason and a non-zero
 exit: an empty name, a name already in the day in any case, a seventh task, an
 unknown task, and an allocation that is not a number.
 
+Two things on the laptop edit the day: `focusctl` and the floating timer's
+own panel. The panel has the day's total, a quarter hour either way on each
+task, a name field for one more, and a right click on a task to hand it back
+to a share or remove it. Under the list is whatever the division came to,
+live and in red when a task has been left with nothing, which is the point of
+editing it there rather than in a terminal: in `focusctl` you read the warning
+after typing the command, and in the window you watch the third task fall to
+nothing as you press the button that does it.
+
+Not the sites. A task is a name and a list of domains, the domains are the
+blocking rule, and editing a list of urls in a window 344 pixels wide would be
+worse than editing the file, so a task added in the window starts with none
+and the window says so.
+
+Both go through one writer, `tracking.save_day`, which reads the file, replaces
+two keys and writes it atomically, so what an edit keeps has one answer rather
+than two. The reader is keyed on the file's modification time, so an edit in
+either one shows up in the other on the next tick with nothing told to anybody.
+
 Where the figures are adjusted is the laptop, because that is where the file
 is and the laptop is its only writer. The phone reads the asks off the wire
 and divides the day by the same rule, so the bars agree on both devices;
@@ -2022,7 +2041,7 @@ transcribed wrongly.
 
 ```
 cd desktop
-python3 -m unittest discover -s tests -t .   # 1621 tests, no dependencies
+python3 -m unittest discover -s tests -t .   # 1657 tests, no dependencies
 python3 -m focus.cli plan                    # what would be held, and why not
 python3 -m focus.cli status                  # the session, the holder, contents
 python3 -m focus.cli studied                 # how much of it you actually worked

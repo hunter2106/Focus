@@ -1002,12 +1002,23 @@ class TheSettingsPanel(unittest.TestCase):
         self.assertEqual(len(children), 5)
         self.assertEqual(children[0].get_text(), "Working on")
 
+    @staticmethod
+    def _pick(line):
+        """
+        The toggle inside one picker line.
+
+        A line is a box now: the toggle, and the two steppers that change
+        what the task is worth. The steppers cannot live inside the toggle or
+        every press of plus would also change which task you are on.
+        """
+        return line.get_children()[0]
+
     def test_each_row_carries_the_name_and_what_it_is_worth(self):
         self._open()
         rows = self.window.task_row.get_children()[1:4]
         names, figures = [], []
         for row in rows:
-            labels = row.get_child().get_children()
+            labels = self._pick(row).get_child().get_children()
             names.append(labels[1].get_text())
             figures.append(labels[2].get_text())
         self.assertEqual(names, ["first task", "second task", "third task"])
@@ -1031,8 +1042,8 @@ class TheSettingsPanel(unittest.TestCase):
 
     def test_the_numbers_match_the_bars_and_carry_the_name(self):
         self._open()
-        buttons = self.window.task_row.get_children()[1:4]
-        self.assertEqual([b.get_tooltip_text() for b in buttons],
+        lines = self.window.task_row.get_children()[1:4]
+        self.assertEqual([self._pick(b).get_tooltip_text() for b in lines],
                          ["first task", "second task", "third task"])
 
     def test_nothing_is_picked_to_begin_with_not_even_none(self):
@@ -1273,3 +1284,187 @@ class TheWindowShowsTheNewDetail(unittest.TestCase):
 
     def test_the_card_grew_with_the_text(self):
         self.assertGreaterEqual(self.overlay_module.CARD_WIDTH, 300)
+
+
+class EditingTheDayFromTheWindow(TheSettingsPanel):
+    """
+    The day's own controls, which until now were only in focusctl.
+
+    The window showed the hours and would not let you touch them, which is
+    the worst of both: the figures are right there and the only way to change
+    them is a command you have to already know about.
+
+    The arithmetic is not retested here. Day.with_total and the rest are pure
+    and have their own tests; what these check is that the window calls them,
+    writes the result, and draws what came back rather than what it hoped for.
+    """
+
+    def _read(self):
+        import json
+
+        return json.loads((self.root / "focus" / "allowlist.json").read_text())
+
+    def _figures(self):
+        rows = self.window.task_row.get_children()[1:-1]
+        return [self._pick(r).get_child().get_children()[2].get_text() for r in rows]
+
+    # -- the hours on one task -------------------------------------------
+
+    def test_a_press_of_plus_writes_the_file_and_redraws(self):
+        self._open()
+        self.window._on_task_step("second task", 1)
+        self.assertEqual(135, self._read()["tasks"][1]["minutes"])
+        self.assertEqual("2 h 15 min", self._figures()[1])
+
+    def test_it_steps_from_the_share_rather_than_from_nothing(self):
+        # The second task is taking two hours as its share of six. The first
+        # press means "a bit more than it has now", not "stop sharing and
+        # start from zero", which is what starting from the ask would do.
+        self._open()
+        self.window._on_task_step("second task", -1)
+        self.assertEqual(105, self._read()["tasks"][1]["minutes"])
+
+    def test_it_cannot_be_pushed_below_nothing(self):
+        self._open()
+        for _ in range(12):
+            self.window._on_task_step("third task", -1)
+        self.assertEqual(0, self._read()["tasks"][2]["minutes"])
+
+    def test_a_task_can_be_handed_back_to_the_share(self):
+        self._open()
+        self.window._on_task_step("second task", 1)
+        self.window.hand_back_task("second task")
+        self.assertNotIn("minutes", self._read()["tasks"][1])
+        self.assertEqual("2 h", self._figures()[1])
+
+    # -- the day's total --------------------------------------------------
+
+    def test_the_total_writes_the_day(self):
+        self._open()
+        self.window.daily_minutes.set_value(480)
+        self.assertEqual(480, self._read()["daily_minutes"])
+        self.assertEqual("8 h", self.window.daily_span.get_text())
+
+    def test_drawing_the_panel_is_not_an_edit(self):
+        self._open()
+        path = self.root / "focus" / "allowlist.json"
+        before = path.stat().st_mtime_ns
+        for _ in range(5):
+            self.window.refresh_tasks()
+        self.assertEqual(before, path.stat().st_mtime_ns)
+
+    def test_filling_the_control_in_cannot_write_the_file(self):
+        # The one above passes for several reasons at once, which means it
+        # would keep passing after the guard was removed. This is the guard
+        # itself: _refresh_day sets the spin from the file, value-changed is
+        # what writes it, and the flag is what tells the handler that this
+        # particular change came from the file rather than from a finger.
+        # Written this way because a day edited in focusctl while the window
+        # is open is exactly a changed value arriving during a redraw.
+        self._open()
+        path = self.root / "focus" / "allowlist.json"
+        before = path.read_text()
+        self.window._setting_day = True
+        self.window.daily_minutes.set_value(480)
+        self.window._setting_day = False
+        self.assertEqual(before, path.read_text())
+
+    def test_a_day_changed_in_focusctl_shows_up_without_being_rewritten(self):
+        import json
+
+        self._open()
+        path = self.root / "focus" / "allowlist.json"
+        raw = json.loads(path.read_text())
+        raw["daily_minutes"] = 480
+        path.write_text(json.dumps(raw))
+        self.window.refresh_tasks()
+        self.assertEqual(480, int(self.window.daily_minutes.get_value()))
+        self.assertEqual("8 h", self.window.daily_span.get_text())
+        self.assertEqual(480, json.loads(path.read_text())["daily_minutes"])
+
+    # -- adding and removing ----------------------------------------------
+
+    def test_a_task_can_be_added_by_name(self):
+        self._open()
+        self.window.add_entry.set_text("  reading  ")
+        self.window._on_add_task()
+        self.assertEqual(
+            ["first task", "second task", "third task", "reading"],
+            [task["name"] for task in self._read()["tasks"]],
+        )
+        self.assertEqual("", self.window.add_entry.get_text())
+
+    def test_an_empty_name_is_refused_without_touching_the_file(self):
+        self._open()
+        path = self.root / "focus" / "allowlist.json"
+        before = path.read_text()
+        self.window.add_entry.set_text("   ")
+        self.window._on_add_task()
+        self.assertEqual(before, path.read_text())
+        self.assertIn("Name the task", self.window.message.get_text())
+
+    def test_a_name_already_in_the_day_is_refused_in_the_cores_words(self):
+        self._open()
+        path = self.root / "focus" / "allowlist.json"
+        before = path.read_text()
+        self.window.add_entry.set_text("First Task")
+        self.window._on_add_task()
+        self.assertEqual(before, path.read_text())
+        self.assertTrue(self.window.message.get_text())
+
+    def test_a_task_can_be_removed(self):
+        self._open()
+        self.window.remove_task("second task")
+        self.assertEqual(
+            ["first task", "third task"],
+            [task["name"] for task in self._read()["tasks"]],
+        )
+
+    # -- what the division came to ----------------------------------------
+
+    def test_the_division_line_says_what_the_terminal_says(self):
+        self._open()
+        self.assertEqual(
+            "every minute of the day is accounted for",
+            self.window.division_label.get_text(),
+        )
+
+    def test_crowding_a_task_out_says_so_and_is_marked(self):
+        # The whole reason for editing here rather than in a terminal. In
+        # focusctl you read the warning after typing a command; here you
+        # watch the third task fall to nothing as you press the button that
+        # does it.
+        self._open()
+        self.window._on_task_step("first task", 1)
+        for _ in range(16):
+            self.window._on_task_step("second task", 1)
+        self.assertIn("gets nothing", self.window.division_label.get_text())
+        self.assertTrue(
+            self.window.division_label.get_style_context()
+            .has_class("focus-division-starved")
+        )
+
+    def test_an_ordinary_day_is_not_marked(self):
+        self._open()
+        self.assertFalse(
+            self.window.division_label.get_style_context()
+            .has_class("focus-division-starved")
+        )
+
+    def test_a_crowded_out_task_loses_its_bar_rather_than_showing_an_empty_one(self):
+        from focus.core.display import BAR_STARVED, bars_for
+
+        self._open()
+        self.window._on_task_step("first task", 1)
+        for _ in range(16):
+            self.window._on_task_step("second task", 1)
+        board = bars_for(self.window.days.get(), read_only_live_stub())
+        self.assertEqual(BAR_STARVED, board.tasks[-1].state)
+        self.assertFalse(board.tasks[-1].shows_percent)
+
+
+def read_only_live_stub():
+    from focus.core.activity import Live
+
+    return Live(tracking=True, working=True, studied=None,
+                worked_today_ms=0, today_by_task=(), chosen="")
