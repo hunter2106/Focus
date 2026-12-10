@@ -47,17 +47,32 @@ def now_wall_ms() -> int:
 #: counting across the second.
 BOOT_ID_PATH = "/proc/sys/kernel/random/boot_id"
 
-#: How often the effort clock reaches the disk, in milliseconds.
+#: How often the effort clock reaches the disk while it is moving.
 #:
 #: The clock moves every tick and is kept in memory; this bounds how much a
-#: kill loses and how stale the figure the API serves can be. A phase change
-#: flushes regardless, because that is the edge the phone's blocker acts on.
+#: kill loses and how stale the figure every other process reads can be.
 #:
-#: It is a throttle rather than a write per tick because the write is not
-#: free: a temporary file, an fsync and a rename, which at one hertz is
-#: eighty six thousand of each a day on the root filesystem for a number
-#: that matters to nobody between one second and the next.
-CLOCK_FLUSH_MS = 5_000
+#: One second, because this is the rate the floating timer counts down at.
+#: Nothing outside the daemon can see the clock move except by reading this
+#: file, so at five seconds the countdown sat still for five seconds and then
+#: jumped five, which is not a timer. A number that matters to nobody between
+#: one second and the next turned out to matter to the one thing the whole
+#: app is looked at for.
+#:
+#: The write is a temporary file, an fsync and a rename, so it is not free.
+#: What keeps the cost where it was is CLOCK_HEARTBEAT_MS below: a session
+#: spent away from the desk earns nothing, so the clock does not move, so
+#: there is nothing to write.
+CLOCK_FLUSH_MS = 1_000
+
+#: How often it reaches the disk when it is not moving.
+#:
+#: A stalled clock still has to be written now and then, because the phone's
+#: blocker reads the stamp to tell "the clock says focus" from "nothing has
+#: written a clock for a minute, so refresh before blocking anything". Stop
+#: writing a stalled clock altogether and that stamp ages, which is the one
+#: thing the phone treats as a fault.
+CLOCK_HEARTBEAT_MS = 5_000
 
 #: How often to repeat "nothing is reporting" while it goes on being true.
 #:
@@ -208,6 +223,9 @@ class Loop:
         self._quiet_said_boot_ms = 0
         self._flushed_boot_ms = 0
         self._flushed_phase: tuple[str, int] | None = None
+        #: The moving parts of the clock as last written, so a clock that has
+        #: not moved is not written at one hertz for nothing.
+        self._flushed_figures: tuple[int, int, int] | None = None
 
     def request_stop(self, *_: object) -> None:
         self.stopping = True
@@ -219,9 +237,9 @@ class Loop:
 
         The file is up to CLOCK_FLUSH_MS behind on purpose, so anything that
         wants to know what the daemon is enforcing asks the daemon. Readers
-        in other processes have no choice but the file, and being a few
-        seconds behind costs them nothing: they draw a countdown, they do not
-        decide anything.
+        in other processes have no choice but the file, and being a second
+        behind costs them nothing: they draw a countdown, they do not decide
+        anything.
         """
         return self._clock
 
@@ -402,6 +420,11 @@ class Loop:
         acts on: the phone's blocker reads a stored number rather than
         deriving one, so a break that reached the disk five seconds late
         would be five seconds of a break spent blocked.
+
+        A clock that has not moved since the last write is on the slower
+        heartbeat. The two rates together are what make a one second
+        countdown cost one write a second only while there is a second of
+        work to write down.
         """
         snapshot = plan.snapshot_at(clock.effective_ms)
         phase = (
@@ -409,12 +432,16 @@ class Loop:
             if snapshot is not None
             else ("over", 0)
         )
-        due = abs(now_boot_ms - self._flushed_boot_ms) >= CLOCK_FLUSH_MS
+        figures = (clock.effective_ms, clock.credited_total_ms, clock.focus_wall_ms)
+        moved = figures != self._flushed_figures
+        waited = abs(now_boot_ms - self._flushed_boot_ms)
+        due = waited >= (CLOCK_FLUSH_MS if moved else CLOCK_HEARTBEAT_MS)
         if not (force or due or phase != self._flushed_phase):
             return
         self._write_clock(clock)
         self._flushed_boot_ms = now_boot_ms
         self._flushed_phase = phase
+        self._flushed_figures = figures
 
     def _write_clock(self, clock: EffectiveClock) -> None:
         """
@@ -488,6 +515,7 @@ class Loop:
             self._spent = {}
             self._clock = None
             self._flushed_phase = None
+            self._flushed_figures = None
             self._last_reason = None
 
         return decision

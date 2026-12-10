@@ -383,17 +383,17 @@ class TheTrackedTimeBadge(unittest.TestCase):
 
         self.assertEqual(len(DOT_WORKING), len(DOT_RESTING))
 
-    def test_the_first_minute_is_counted_in_seconds(self):
+    def test_the_first_minute_reads_as_a_clock_too(self):
         from focus.core.display import studied_badge
 
         badge = studied_badge(self._live(working=True, studied=self._studied(45_000, 60_000)))
-        self.assertIn("45s", badge.text)
+        self.assertIn("0:45", badge.text)
 
-    def test_after_a_minute_it_reads_in_minutes(self):
+    def test_after_a_minute_it_keeps_the_seconds(self):
         from focus.core.display import studied_badge
 
         badge = studied_badge(self._live(working=True, studied=self._studied(2_880_000, 3_300_000)))
-        self.assertIn("48 min", badge.text)
+        self.assertIn("48:00", badge.text)
 
     def test_an_untracked_session_says_so_rather_than_showing_zero(self):
         from focus.core.display import BADGE_OFF, studied_badge
@@ -406,7 +406,7 @@ class TheTrackedTimeBadge(unittest.TestCase):
         from focus.core.display import studied_badge
 
         badge = studied_badge(self._live(worked_today_ms=7_800_000))
-        self.assertEqual(badge.text, "2 h 10 min today")
+        self.assertEqual(badge.text, "2:10:00 today")
 
     def test_with_nothing_done_today_it_says_nothing_at_all(self):
         from focus.core.display import studied_badge
@@ -456,7 +456,7 @@ class TheProgressBars(unittest.TestCase):
         board = bars_for(self.day, self._live(45 * 60_000))
         self.assertEqual(board.day.state, BAR_DAY)
         self.assertAlmostEqual(board.day.fraction, 0.125)
-        self.assertIn("45 min", board.day.detail)
+        self.assertIn("45:00", board.day.detail)
         self.assertTrue(all(r.state == BAR_UNKNOWN for r in board.tasks))
 
     def test_empty_task_bars_say_why_and_what_to_do(self):
@@ -507,7 +507,7 @@ class TheProgressBars(unittest.TestCase):
         self.assertEqual([r.label for r in marked], ["guide"])
         # The blue bar says "now". Saying it in words as well cost the room
         # the task name needed.
-        self.assertEqual(marked[0].detail, "40 min / 2 h")
+        self.assertEqual(marked[0].detail, "40:00 / 2:00:00")
 
     def test_the_current_task_beats_both_done_and_the_suggestion(self):
         """
@@ -532,7 +532,7 @@ class TheProgressBars(unittest.TestCase):
         board = bars_for(self.day, self._live(
             180 * 60_000, (("prep", 100 * 60_000), ("guide", 60 * 60_000))))
         self.assertEqual(board.tasks[0].state, BAR_OPEN)
-        self.assertEqual(board.tasks[0].detail, "1 h 40 min / 3 h")
+        self.assertEqual(board.tasks[0].detail, "1:40:00 / 3:00:00")
         self.assertAlmostEqual(board.tasks[0].fraction, 100 / 180)
 
     def test_a_finished_task_reads_as_done(self):
@@ -578,8 +578,8 @@ class TheProgressBars(unittest.TestCase):
         from focus.core.display import bars_for
 
         board = bars_for(self.day, self._live(45 * 60_000))
-        self.assertEqual(board.day.detail, "45 min / 6 h")
-        self.assertEqual(board.day.remaining, "5 h 15 min left")
+        self.assertEqual(board.day.detail, "45:00 / 6:00:00")
+        self.assertEqual(board.day.remaining, "5:15:00 left")
 
     def test_a_finished_day_says_done_rather_than_nothing_left(self):
         from focus.core.display import bars_for
@@ -635,8 +635,8 @@ class TheProgressBars(unittest.TestCase):
         board = bars_for(self.day, self._live(
             120 * 60_000, (("prep", 60 * 60_000), ("guide", 60 * 60_000)),
             chosen="prep"))
-        self.assertEqual(board.tasks[0].remaining, "2 h left")
-        self.assertEqual(board.tasks[1].remaining, "1 h left")
+        self.assertEqual(board.tasks[0].remaining, "2:00:00 left")
+        self.assertEqual(board.tasks[1].remaining, "1:00:00 left")
 
     def test_a_finished_task_says_done_rather_than_a_time(self):
         from focus.core.display import bars_for
@@ -697,7 +697,7 @@ class TheDeskRow(unittest.TestCase):
         from focus.core.display import desk_row
 
         row = desk_row(self._live(5 * MINUTE_MS, 10 * MINUTE_MS, 10 * MINUTE_MS))
-        self.assertEqual(row.detail, "5 min / 10 min")
+        self.assertEqual(row.detail, "5:00 / 10:00")
         self.assertEqual(row.done_percent, "50.00%")
         self.assertEqual(row.left_percent, "50.00%")
 
@@ -720,7 +720,7 @@ class TheDeskRow(unittest.TestCase):
         from focus.core.display import desk_row
 
         row = desk_row(self._live(5 * MINUTE_MS, 6 * MINUTE_MS, 20 * MINUTE_MS))
-        self.assertEqual(row.remaining, "14 min not watched")
+        self.assertEqual(row.remaining, "14:00 not watched")
 
     def test_a_few_seconds_unwatched_is_not_worth_saying(self):
         """
@@ -882,7 +882,9 @@ class TheBarWordingBothDevicesShare(unittest.TestCase):
         details = [r["detail"] for c in data["cases"] for r in c["rows"]]
         self.assertTrue(any(d == "done" for d in details), "no finished task")
         self.assertTrue(any(d.startswith("? /") for d in details), "no unknown task")
-        self.assertTrue(any("min /" in d for d in details), "no part way task")
+        self.assertTrue(
+            any(d[:1].isdigit() and " / " in d for d in details), "no part way task"
+        )
         self.assertTrue(
             any(d == "no time in the day" for d in details), "no crowded out task"
         )
@@ -1198,7 +1200,7 @@ class ATaskCrowdedOutOfTheDay(unittest.TestCase):
         row = self._rows(worked_today_ms=40 * MINUTE_MS,
                          by_task=(("rest", 40 * MINUTE_MS),))["rest"]
         self.assertEqual(BAR_STARVED, row.state)
-        self.assertIn("40 min", row.detail)
+        self.assertIn("40:00", row.detail)
         self.assertIn("not in the day", row.detail)
 
     def test_being_the_task_you_are_on_does_not_hide_it(self):

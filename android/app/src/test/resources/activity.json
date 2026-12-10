@@ -11,7 +11,7 @@
     {
       "state": "off",
       "studied": null,
-      "text": "20 min today",
+      "text": "20:00 today",
       "tracking": false,
       "worked_today_ms": 1200000,
       "working": false
@@ -19,7 +19,7 @@
     {
       "state": "off",
       "studied": null,
-      "text": "30s today",
+      "text": "0:30 today",
       "tracking": false,
       "worked_today_ms": 30000,
       "working": false
@@ -43,7 +43,7 @@
         "watched_ms": 300000,
         "worked_ms": 300000
       },
-      "text": "\u25cf 5 min",
+      "text": "\u25cf 5:00",
       "tracking": true,
       "worked_today_ms": 300000,
       "working": true
@@ -55,7 +55,7 @@
         "watched_ms": 300000,
         "worked_ms": 300000
       },
-      "text": "\u25cb 5 min",
+      "text": "\u25cb 5:00",
       "tracking": true,
       "worked_today_ms": 300000,
       "working": false
@@ -67,7 +67,7 @@
         "watched_ms": 30000,
         "worked_ms": 30000
       },
-      "text": "\u25cf 30s",
+      "text": "\u25cf 0:30",
       "tracking": true,
       "worked_today_ms": 30000,
       "working": true
@@ -79,7 +79,7 @@
         "watched_ms": 0,
         "worked_ms": 0
       },
-      "text": "\u25cf 0s",
+      "text": "\u25cf 0:00",
       "tracking": true,
       "worked_today_ms": 0,
       "working": true

@@ -92,7 +92,7 @@ fun barsFor(
         return BarBoard(
             day = BarRow(
                 label = "Today",
-                detail = formatWorked(workedToday),
+                detail = formatLive(workedToday),
                 fraction = 0.0,
                 state = BarState.UNKNOWN,
                 measured = false,
@@ -105,10 +105,10 @@ fun barsFor(
     val dayLeft = (total - workedToday).coerceAtLeast(0L)
     val dayRow = BarRow(
         label = "Today",
-        detail = "${formatWorked(workedToday)} / ${formatWorked(total)}",
+        detail = "${formatLive(workedToday)} / ${formatLive(total)}",
         fraction = if (total > 0L) minOf(1.0, workedToday.toDouble() / total) else 0.0,
         state = if (known) BarState.DAY else BarState.UNKNOWN,
-        remaining = if (dayLeft > 0L) "${formatWorked(dayLeft)} left" else "done",
+        remaining = if (dayLeft > 0L) "${formatLive(dayLeft)} left" else "done",
         measured = known,
     )
 
@@ -121,7 +121,7 @@ fun barsFor(
         when {
             !known -> BarRow(
                 label = row.name,
-                detail = "? / ${formatWorked(row.allocatedMs)}",
+                detail = "? / ${formatLive(row.allocatedMs)}",
                 fraction = 0.0,
                 state = BarState.UNKNOWN,
                 measured = false,
@@ -138,7 +138,7 @@ fun barsFor(
                 detail = if (row.workedMs <= 0L) {
                     "no time in the day"
                 } else {
-                    "${formatWorked(row.workedMs)}, not in the day"
+                    "${formatLive(row.workedMs)}, not in the day"
                 },
                 fraction = 0.0,
                 state = BarState.STARVED,
@@ -149,10 +149,10 @@ fun barsFor(
             // choice on the wrong task.
             row.name == live -> BarRow(
                 label = row.name,
-                detail = "${formatWorked(row.workedMs)} / ${formatWorked(row.allocatedMs)}",
+                detail = "${formatLive(row.workedMs)} / ${formatLive(row.allocatedMs)}",
                 fraction = row.fraction,
                 state = BarState.CURRENT,
-                remaining = if (row.done) "done" else "${formatWorked(row.remainingMs)} left",
+                remaining = if (row.done) "done" else "${formatLive(row.remainingMs)} left",
             )
             // Worked, and nothing says on what. Drawn as unknown rather than as
             // nothing done, because the first is a setup problem and the second
@@ -161,7 +161,7 @@ fun barsFor(
             // zero, not an unknown.
             live.isEmpty() && attributed <= 0L && workedToday > 0L -> BarRow(
                 label = row.name,
-                detail = "? / ${formatWorked(row.allocatedMs)}",
+                detail = "? / ${formatLive(row.allocatedMs)}",
                 fraction = 0.0,
                 state = BarState.UNKNOWN,
                 measured = false,
@@ -175,10 +175,10 @@ fun barsFor(
             )
             else -> BarRow(
                 label = row.name,
-                detail = "${formatWorked(row.workedMs)} / ${formatWorked(row.allocatedMs)}",
+                detail = "${formatLive(row.workedMs)} / ${formatLive(row.allocatedMs)}",
                 fraction = row.fraction,
                 state = if (nextUp?.name == row.name) BarState.NEXT else BarState.OPEN,
-                remaining = "${formatWorked(row.remainingMs)} left",
+                remaining = "${formatLive(row.remainingMs)} left",
             )
         }
     }
@@ -190,7 +190,7 @@ fun barsFor(
         attributed <= 0L && workedToday > 0L ->
             "Nothing claimed any time yet. The day bar above is real."
         workedToday > attributed && attributed > 0L ->
-            "${formatWorked(workedToday - attributed)} worked on nothing recognised."
+            "${formatLive(workedToday - attributed)} worked on nothing recognised."
         else -> ""
     }
 

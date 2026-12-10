@@ -817,23 +817,54 @@ class HowOftenTheClockReachesTheDisk(Harness):
         self.assertEqual(1, self.writes())
         self.assertIsNotNone(self.clocks.load())
 
-    def test_a_second_of_ticks_does_not_write_a_second_of_files(self):
+    def test_a_moving_clock_reaches_the_disk_every_second(self):
+        """
+        One write a second while the clock is moving, because that is the
+        rate the window counts down at.
+
+        It used to be one write every five. Nothing outside this process can
+        see the clock except by reading the file, so the countdown sat still
+        for five seconds and then jumped five, which is not a timer. The
+        write is an fsync, so it is not free; what pays for it is the
+        heartbeat below, which costs nothing while nothing is being earned.
+        """
         self._save()
         loop = self._loop()
         loop.run_once()
         for _ in range(4):
             self.elapsed += 1_000
             loop.run_once()
-        self.assertEqual(1, self.writes())
+        self.assertEqual(5, self.writes())
 
-    def test_and_it_goes_out_once_the_interval_has_passed(self):
+    def test_and_a_tick_inside_that_second_does_not(self):
         self._save()
         loop = self._loop()
         loop.run_once()
-        for _ in range(6):
-            self.elapsed += 1_000
+        for _ in range(3):
+            self.elapsed += 250
             loop.run_once()
-        self.assertEqual(2, self.writes())
+        self.assertEqual(1, self.writes())
+
+    def test_a_clock_that_is_not_moving_waits_for_the_heartbeat(self):
+        """
+        A session spent away from the desk earns nothing, so the clock does
+        not move, so there is nothing to write down. It is still written now
+        and then: the phone's blocker reads the stamp to tell "the clock says
+        focus" from "nothing has written a clock for a minute", so a stalled
+        clock that stopped being written would read as a fault.
+        """
+        self._save()
+        loop = self._loop()
+        loop.run_once()
+        stalled = loop.clock
+        plan = FocusSettings().build_plan()
+        before = self.writes()
+        written_at = loop._flushed_boot_ms
+        for second in range(1, 5):
+            loop._flush_clock(stalled, plan, written_at + second * 1_000)
+        self.assertEqual(before, self.writes())
+        loop._flush_clock(stalled, plan, written_at + 5_000)
+        self.assertEqual(before + 1, self.writes())
 
     def test_a_phase_change_is_never_throttled(self):
         # The edge something else acts on: the phone's blocker reads a stored
@@ -882,16 +913,19 @@ class HowOftenTheClockReachesTheDisk(Harness):
         )
 
     def test_stopping_writes_what_the_last_flush_missed(self):
+        # Under a second, since a second of work now reaches the disk on its
+        # own. The part worth keeping is the same: the seconds between the
+        # last write and the stop are not lost.
         self._save()
         loop = self._loop()
         loop.run_once()
-        self.elapsed += 3_000
+        self.elapsed += 900
         loop.run_once()
         self.assertEqual(0, self.clocks.load().effective_ms)
 
         loop.request_stop()
         loop.run()
-        self.assertEqual(3_000, self.clocks.load().effective_ms)
+        self.assertEqual(900, self.clocks.load().effective_ms)
 
     def test_a_restarted_daemon_picks_the_file_up_rather_than_its_memory(self):
         # Two Loops over one store. The second has nothing in memory, so the

@@ -32,7 +32,7 @@ data class TimerFace(
      */
     val remainder: String
         get() = if (finishAt.isEmpty()) ""
-        else "${formatSpan(sessionRemainingMs)} of work left · $finishAt earliest"
+        else "${formatLive(sessionRemainingMs)} of work left · $finishAt earliest"
 }
 
 /**

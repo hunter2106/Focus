@@ -14,8 +14,8 @@
    "chosen": "",
    "day": {
     "label": "Today",
-    "detail": "0s / 6 h",
-    "remaining": "6 h left",
+    "detail": "0:00 / 6:00:00",
+    "remaining": "6:00:00 left",
     "done_percent": "0.00%",
     "left_percent": "100.00%",
     "measured": true,
@@ -25,8 +25,8 @@
    "rows": [
     {
      "label": "prep",
-     "detail": "0s / 6 h",
-     "remaining": "6 h left",
+     "detail": "0:00 / 6:00:00",
+     "remaining": "6:00:00 left",
      "done_percent": "0.00%",
      "left_percent": "100.00%",
      "measured": true,
@@ -48,8 +48,8 @@
    "chosen": "",
    "day": {
     "label": "Today",
-    "detail": "45 min / 6 h",
-    "remaining": "5 h 15 min left",
+    "detail": "45:00 / 6:00:00",
+    "remaining": "5:15:00 left",
     "done_percent": "12.50%",
     "left_percent": "87.50%",
     "measured": true,
@@ -59,7 +59,7 @@
    "rows": [
     {
      "label": "prep",
-     "detail": "? / 6 h",
+     "detail": "? / 6:00:00",
      "remaining": "",
      "done_percent": "?",
      "left_percent": "?",
@@ -84,8 +84,8 @@
    "chosen": "",
    "day": {
     "label": "Today",
-    "detail": "45 min / 6 h",
-    "remaining": "5 h 15 min left",
+    "detail": "45:00 / 6:00:00",
+    "remaining": "5:15:00 left",
     "done_percent": "12.50%",
     "left_percent": "87.50%",
     "measured": true,
@@ -95,8 +95,8 @@
    "rows": [
     {
      "label": "prep",
-     "detail": "45 min / 6 h",
-     "remaining": "5 h 15 min left",
+     "detail": "45:00 / 6:00:00",
+     "remaining": "5:15:00 left",
      "done_percent": "12.50%",
      "left_percent": "87.50%",
      "measured": true,
@@ -120,8 +120,8 @@
    "chosen": "prep",
    "day": {
     "label": "Today",
-    "detail": "45 min / 6 h",
-    "remaining": "5 h 15 min left",
+    "detail": "45:00 / 6:00:00",
+    "remaining": "5:15:00 left",
     "done_percent": "12.50%",
     "left_percent": "87.50%",
     "measured": true,
@@ -131,8 +131,8 @@
    "rows": [
     {
      "label": "prep",
-     "detail": "45 min / 6 h",
-     "remaining": "5 h 15 min left",
+     "detail": "45:00 / 6:00:00",
+     "remaining": "5:15:00 left",
      "done_percent": "12.50%",
      "left_percent": "87.50%",
      "measured": true,
@@ -161,8 +161,8 @@
    "chosen": "",
    "day": {
     "label": "Today",
-    "detail": "2 h / 6 h",
-    "remaining": "4 h left",
+    "detail": "2:00:00 / 6:00:00",
+    "remaining": "4:00:00 left",
     "done_percent": "33.33%",
     "left_percent": "66.67%",
     "measured": true,
@@ -172,8 +172,8 @@
    "rows": [
     {
      "label": "prep",
-     "detail": "1 h 30 min / 4 h",
-     "remaining": "2 h 30 min left",
+     "detail": "1:30:00 / 4:00:00",
+     "remaining": "2:30:00 left",
      "done_percent": "37.50%",
      "left_percent": "62.50%",
      "measured": true,
@@ -182,8 +182,8 @@
     },
     {
      "label": "guide",
-     "detail": "30 min / 2 h",
-     "remaining": "1 h 30 min left",
+     "detail": "30:00 / 2:00:00",
+     "remaining": "1:30:00 left",
      "done_percent": "25.00%",
      "left_percent": "75.00%",
      "measured": true,
@@ -212,8 +212,8 @@
    "chosen": "guide",
    "day": {
     "label": "Today",
-    "detail": "2 h / 6 h",
-    "remaining": "4 h left",
+    "detail": "2:00:00 / 6:00:00",
+    "remaining": "4:00:00 left",
     "done_percent": "33.33%",
     "left_percent": "66.67%",
     "measured": true,
@@ -223,8 +223,8 @@
    "rows": [
     {
      "label": "prep",
-     "detail": "1 h 30 min / 4 h",
-     "remaining": "2 h 30 min left",
+     "detail": "1:30:00 / 4:00:00",
+     "remaining": "2:30:00 left",
      "done_percent": "37.50%",
      "left_percent": "62.50%",
      "measured": true,
@@ -233,8 +233,8 @@
     },
     {
      "label": "guide",
-     "detail": "30 min / 2 h",
-     "remaining": "1 h 30 min left",
+     "detail": "30:00 / 2:00:00",
+     "remaining": "1:30:00 left",
      "done_percent": "25.00%",
      "left_percent": "75.00%",
      "measured": true,
@@ -267,8 +267,8 @@
    "chosen": "",
    "day": {
     "label": "Today",
-    "detail": "3 h / 6 h",
-    "remaining": "3 h left",
+    "detail": "3:00:00 / 6:00:00",
+    "remaining": "3:00:00 left",
     "done_percent": "50.00%",
     "left_percent": "50.00%",
     "measured": true,
@@ -278,8 +278,8 @@
    "rows": [
     {
      "label": "prep",
-     "detail": "1 h 40 min / 3 h",
-     "remaining": "1 h 20 min left",
+     "detail": "1:40:00 / 3:00:00",
+     "remaining": "1:20:00 left",
      "done_percent": "55.56%",
      "left_percent": "44.44%",
      "measured": true,
@@ -288,8 +288,8 @@
     },
     {
      "label": "guide",
-     "detail": "1 h / 2 h",
-     "remaining": "1 h left",
+     "detail": "1:00:00 / 2:00:00",
+     "remaining": "1:00:00 left",
      "done_percent": "50.00%",
      "left_percent": "50.00%",
      "measured": true,
@@ -298,8 +298,8 @@
     },
     {
      "label": "ref",
-     "detail": "0s / 1 h",
-     "remaining": "1 h left",
+     "detail": "0:00 / 1:00:00",
+     "remaining": "1:00:00 left",
      "done_percent": "0.00%",
      "left_percent": "100.00%",
      "measured": true,
@@ -332,8 +332,8 @@
    "chosen": "prep",
    "day": {
     "label": "Today",
-    "detail": "3 h / 6 h",
-    "remaining": "3 h left",
+    "detail": "3:00:00 / 6:00:00",
+    "remaining": "3:00:00 left",
     "done_percent": "50.00%",
     "left_percent": "50.00%",
     "measured": true,
@@ -343,8 +343,8 @@
    "rows": [
     {
      "label": "prep",
-     "detail": "1 h 40 min / 3 h",
-     "remaining": "1 h 20 min left",
+     "detail": "1:40:00 / 3:00:00",
+     "remaining": "1:20:00 left",
      "done_percent": "55.56%",
      "left_percent": "44.44%",
      "measured": true,
@@ -353,8 +353,8 @@
     },
     {
      "label": "guide",
-     "detail": "1 h / 2 h",
-     "remaining": "1 h left",
+     "detail": "1:00:00 / 2:00:00",
+     "remaining": "1:00:00 left",
      "done_percent": "50.00%",
      "left_percent": "50.00%",
      "measured": true,
@@ -363,8 +363,8 @@
     },
     {
      "label": "ref",
-     "detail": "0s / 1 h",
-     "remaining": "1 h left",
+     "detail": "0:00 / 1:00:00",
+     "remaining": "1:00:00 left",
      "done_percent": "0.00%",
      "left_percent": "100.00%",
      "measured": true,
@@ -398,7 +398,7 @@
    "chosen": "",
    "day": {
     "label": "Today",
-    "detail": "6 h / 6 h",
+    "detail": "6:00:00 / 6:00:00",
     "remaining": "done",
     "done_percent": "100.00%",
     "left_percent": "0.00%",
@@ -464,7 +464,7 @@
    "chosen": "prep",
    "day": {
     "label": "Today",
-    "detail": "6 h / 6 h",
+    "detail": "6:00:00 / 6:00:00",
     "remaining": "done",
     "done_percent": "100.00%",
     "left_percent": "0.00%",
@@ -475,7 +475,7 @@
    "rows": [
     {
      "label": "prep",
-     "detail": "3 h / 3 h",
+     "detail": "3:00:00 / 3:00:00",
      "remaining": "done",
      "done_percent": "100.00%",
      "left_percent": "0.00%",
@@ -528,7 +528,7 @@
    "chosen": "",
    "day": {
     "label": "Today",
-    "detail": "7 h / 6 h",
+    "detail": "7:00:00 / 6:00:00",
     "remaining": "done",
     "done_percent": "100.00%",
     "left_percent": "0.00%",
@@ -549,8 +549,8 @@
     },
     {
      "label": "guide",
-     "detail": "0s / 2 h",
-     "remaining": "2 h left",
+     "detail": "0:00 / 2:00:00",
+     "remaining": "2:00:00 left",
      "done_percent": "0.00%",
      "left_percent": "100.00%",
      "measured": true,
@@ -559,8 +559,8 @@
     },
     {
      "label": "ref",
-     "detail": "0s / 1 h",
-     "remaining": "1 h left",
+     "detail": "0:00 / 1:00:00",
+     "remaining": "1:00:00 left",
      "done_percent": "0.00%",
      "left_percent": "100.00%",
      "measured": true,
@@ -597,8 +597,8 @@
    "chosen": "c",
    "day": {
     "label": "Today",
-    "detail": "1 h 30 min / 8 h",
-    "remaining": "6 h 30 min left",
+    "detail": "1:30:00 / 8:00:00",
+    "remaining": "6:30:00 left",
     "done_percent": "18.75%",
     "left_percent": "81.25%",
     "measured": true,
@@ -608,8 +608,8 @@
    "rows": [
     {
      "label": "a",
-     "detail": "50 min / 3 h 12 min",
-     "remaining": "2 h 22 min left",
+     "detail": "50:00 / 3:12:00",
+     "remaining": "2:22:00 left",
      "done_percent": "26.04%",
      "left_percent": "73.96%",
      "measured": true,
@@ -618,8 +618,8 @@
     },
     {
      "label": "b",
-     "detail": "40 min / 2 h 24 min",
-     "remaining": "1 h 44 min left",
+     "detail": "40:00 / 2:24:00",
+     "remaining": "1:44:00 left",
      "done_percent": "27.78%",
      "left_percent": "72.22%",
      "measured": true,
@@ -628,8 +628,8 @@
     },
     {
      "label": "c",
-     "detail": "0s / 1 h 36 min",
-     "remaining": "1 h 36 min left",
+     "detail": "0:00 / 1:36:00",
+     "remaining": "1:36:00 left",
      "done_percent": "0.00%",
      "left_percent": "100.00%",
      "measured": true,
@@ -638,8 +638,8 @@
     },
     {
      "label": "d",
-     "detail": "0s / 48 min",
-     "remaining": "48 min left",
+     "detail": "0:00 / 48:00",
+     "remaining": "48:00 left",
      "done_percent": "0.00%",
      "left_percent": "100.00%",
      "measured": true,
@@ -663,8 +663,8 @@
    "chosen": "",
    "day": {
     "label": "Today",
-    "detail": "29 min / 30 min",
-    "remaining": "1 min left",
+    "detail": "29:00 / 30:00",
+    "remaining": "1:00 left",
     "done_percent": "96.67%",
     "left_percent": "3.33%",
     "measured": true,
@@ -674,8 +674,8 @@
    "rows": [
     {
      "label": "only",
-     "detail": "29 min / 30 min",
-     "remaining": "1 min left",
+     "detail": "29:00 / 30:00",
+     "remaining": "1:00 left",
      "done_percent": "96.67%",
      "left_percent": "3.33%",
      "measured": true,
@@ -699,7 +699,7 @@
    "chosen": "only",
    "day": {
     "label": "Today",
-    "detail": "31 min / 30 min",
+    "detail": "31:00 / 30:00",
     "remaining": "done",
     "done_percent": "100.00%",
     "left_percent": "0.00%",
@@ -710,7 +710,7 @@
    "rows": [
     {
      "label": "only",
-     "detail": "31 min / 30 min",
+     "detail": "31:00 / 30:00",
      "remaining": "done",
      "done_percent": "100.00%",
      "left_percent": "0.00%",
@@ -735,8 +735,8 @@
    "chosen": "",
    "day": {
     "label": "Today",
-    "detail": "30s / 6 h",
-    "remaining": "5 h 59 min left",
+    "detail": "0:30 / 6:00:00",
+    "remaining": "5:59:30 left",
     "done_percent": "0.14%",
     "left_percent": "99.86%",
     "measured": true,
@@ -746,8 +746,8 @@
    "rows": [
     {
      "label": "x",
-     "detail": "30s / 6 h",
-     "remaining": "5 h 59 min left",
+     "detail": "0:30 / 6:00:00",
+     "remaining": "5:59:30 left",
      "done_percent": "0.14%",
      "left_percent": "99.86%",
      "measured": true,
@@ -773,8 +773,8 @@
    "chosen": "",
    "day": {
     "label": "Today",
-    "detail": "0s / 5 h",
-    "remaining": "5 h left",
+    "detail": "0:00 / 5:00:00",
+    "remaining": "5:00:00 left",
     "done_percent": "0.00%",
     "left_percent": "100.00%",
     "measured": true,
@@ -784,8 +784,8 @@
    "rows": [
     {
      "label": "big",
-     "detail": "0s / 5 h",
-     "remaining": "5 h left",
+     "detail": "0:00 / 5:00:00",
+     "remaining": "5:00:00 left",
      "done_percent": "0.00%",
      "left_percent": "100.00%",
      "measured": true,
@@ -821,8 +821,8 @@
    "chosen": "rest",
    "day": {
     "label": "Today",
-    "detail": "0s / 5 h",
-    "remaining": "5 h left",
+    "detail": "0:00 / 5:00:00",
+    "remaining": "5:00:00 left",
     "done_percent": "0.00%",
     "left_percent": "100.00%",
     "measured": true,
@@ -832,8 +832,8 @@
    "rows": [
     {
      "label": "big",
-     "detail": "0s / 5 h",
-     "remaining": "5 h left",
+     "detail": "0:00 / 5:00:00",
+     "remaining": "5:00:00 left",
      "done_percent": "0.00%",
      "left_percent": "100.00%",
      "measured": true,
@@ -871,8 +871,8 @@
    "chosen": "",
    "day": {
     "label": "Today",
-    "detail": "40 min / 5 h",
-    "remaining": "4 h 20 min left",
+    "detail": "40:00 / 5:00:00",
+    "remaining": "4:20:00 left",
     "done_percent": "13.33%",
     "left_percent": "86.67%",
     "measured": true,
@@ -882,8 +882,8 @@
    "rows": [
     {
      "label": "big",
-     "detail": "0s / 5 h",
-     "remaining": "5 h left",
+     "detail": "0:00 / 5:00:00",
+     "remaining": "5:00:00 left",
      "done_percent": "0.00%",
      "left_percent": "100.00%",
      "measured": true,
@@ -892,7 +892,7 @@
     },
     {
      "label": "rest",
-     "detail": "40 min, not in the day",
+     "detail": "40:00, not in the day",
      "remaining": "",
      "done_percent": "0.00%",
      "left_percent": "100.00%",
@@ -927,8 +927,8 @@
    "chosen": "",
    "day": {
     "label": "Today",
-    "detail": "0s / 8 h",
-    "remaining": "8 h left",
+    "detail": "0:00 / 8:00:00",
+    "remaining": "8:00:00 left",
     "done_percent": "0.00%",
     "left_percent": "100.00%",
     "measured": true,
@@ -938,8 +938,8 @@
    "rows": [
     {
      "label": "big",
-     "detail": "0s / 4 h",
-     "remaining": "4 h left",
+     "detail": "0:00 / 4:00:00",
+     "remaining": "4:00:00 left",
      "done_percent": "0.00%",
      "left_percent": "100.00%",
      "measured": true,
@@ -948,8 +948,8 @@
     },
     {
      "label": "mid",
-     "detail": "0s / 4 h",
-     "remaining": "4 h left",
+     "detail": "0:00 / 4:00:00",
+     "remaining": "4:00:00 left",
      "done_percent": "0.00%",
      "left_percent": "100.00%",
      "measured": true,
@@ -1005,8 +1005,8 @@
    "chosen": "big",
    "day": {
     "label": "Today",
-    "detail": "2 h / 8 h",
-    "remaining": "6 h left",
+    "detail": "2:00:00 / 8:00:00",
+    "remaining": "6:00:00 left",
     "done_percent": "25.00%",
     "left_percent": "75.00%",
     "measured": true,
@@ -1016,8 +1016,8 @@
    "rows": [
     {
      "label": "big",
-     "detail": "2 h / 4 h",
-     "remaining": "2 h left",
+     "detail": "2:00:00 / 4:00:00",
+     "remaining": "2:00:00 left",
      "done_percent": "50.00%",
      "left_percent": "50.00%",
      "measured": true,
@@ -1026,8 +1026,8 @@
     },
     {
      "label": "mid",
-     "detail": "0s / 4 h",
-     "remaining": "4 h left",
+     "detail": "0:00 / 4:00:00",
+     "remaining": "4:00:00 left",
      "done_percent": "0.00%",
      "left_percent": "100.00%",
      "measured": true,

@@ -38,6 +38,32 @@ def format_span(ms: int) -> str:
     return f"{minutes} min"
 
 
+def format_live(ms: int) -> str:
+    """
+    A measured amount of time, on a clock: 0:09, or 12:30, or 2:15:09.
+
+    The rule the window follows is that a plan length is written in words and
+    a measured total is written as a clock. A plan length is a decision, it
+    never moves, and "25 min" is how you would say it out loud. A measured
+    total is being watched while it moves, and a figure that moves has to
+    show the second it is on or it reads as stuck: the day bar sitting on
+    "2 h 15 min" for a minute at a time was the app looking broken while it
+    was working perfectly. The countdown above these figures has always
+    looked like this, so they now match it.
+
+    Floors, where format_clock rounds up. A countdown rounds up so a phase
+    that has just begun shows its full length rather than one second less. A
+    total rounds down, because a second you have not finished working is not
+    a second you have worked.
+    """
+    total_seconds = max(0, int(ms)) // 1000
+    hours, rest = divmod(total_seconds, 3600)
+    minutes, seconds = divmod(rest, 60)
+    if hours > 0:
+        return f"{hours}:{minutes:02d}:{seconds:02d}"
+    return f"{minutes}:{seconds:02d}"
+
+
 def format_time_of_day(wall_ms: int) -> str:
     """
     A wall clock time, as 24 hour HH:MM, in whatever zone the machine is in.

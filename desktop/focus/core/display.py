@@ -15,9 +15,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Sequence
 
-from .activity import Live, format_worked
+from .activity import Live
 from .tasks import Day, behind, may_start, progress_for, why_not_start
-from .format import format_clock, format_span, format_time_of_day
+from .format import format_clock, format_live, format_time_of_day
 from .plan import PhaseKind, Session
 
 PHASE_LABELS = {
@@ -139,7 +139,7 @@ def overlay_state(
         # would be the window making a promise the clock cannot keep.
         detail=(
             f"{snapshot.human_index} of {snapshot.total_phases}"
-            f" \u00b7 {format_span(session_remaining_ms)} of work left"
+            f" \u00b7 {format_live(session_remaining_ms)} of work left"
             f" \u00b7 {format_time_of_day(now_wall_ms + session_remaining_ms)} earliest"
         ),
         accent=accent,
@@ -188,11 +188,11 @@ def studied_badge(live: Live) -> Badge:
     if live.studied is None:
         if live.worked_today_ms <= 0:
             return Badge("", BADGE_OFF)
-        return Badge(f"{format_worked(live.worked_today_ms)} today", BADGE_OFF)
+        return Badge(f"{format_live(live.worked_today_ms)} today", BADGE_OFF)
     if not live.tracking:
         return Badge("not tracked", BADGE_OFF)
     dot = DOT_WORKING if live.working else DOT_RESTING
-    return Badge(f"{dot} {format_worked(live.studied.worked_ms)}",
+    return Badge(f"{dot} {format_live(live.studied.worked_ms)}",
                  BADGE_WORKING if live.working else BADGE_RESTING)
 
 
@@ -290,13 +290,13 @@ def desk_row(live: Live) -> BarRow | None:
         return None
     return BarRow(
         label="At the desk",
-        detail=f"{format_worked(studied.worked_ms)} / {format_worked(studied.focus_elapsed_ms)}",
+        detail=f"{format_live(studied.worked_ms)} / {format_live(studied.focus_elapsed_ms)}",
         fraction=studied.share,
         state=BAR_DESK,
         # Only worth saying once it is a minute or more. Below that it is the
         # sampling interval rather than you having gone anywhere.
         remaining=(
-            f"{format_worked(studied.unwatched_ms)} not watched"
+            f"{format_live(studied.unwatched_ms)} not watched"
             if studied.unwatched_ms >= 60_000
             else ""
         ),
@@ -322,7 +322,7 @@ def bars_for(day: Day, live: Live) -> BarBoard:
         return BarBoard(
             day=BarRow(
                 label="Today",
-                detail=format_worked(worked_today),
+                detail=format_live(worked_today),
                 fraction=0.0,
                 state=BAR_UNKNOWN,
                 measured=False,
@@ -335,10 +335,10 @@ def bars_for(day: Day, live: Live) -> BarBoard:
     day_left = max(0, total - worked_today)
     day_row = BarRow(
         label="Today",
-        detail=f"{format_worked(worked_today)} / {format_worked(total)}",
+        detail=f"{format_live(worked_today)} / {format_live(total)}",
         fraction=min(1.0, worked_today / total) if total > 0 else 0.0,
         state=BAR_DAY,
-        remaining=f"{format_worked(day_left)} left" if day_left else "done",
+        remaining=f"{format_live(day_left)} left" if day_left else "done",
     )
 
     rows = progress_for(day, times)
@@ -358,7 +358,7 @@ def bars_for(day: Day, live: Live) -> BarBoard:
             detail = (
                 "no time in the day"
                 if row.worked_ms <= 0
-                else f"{format_worked(row.worked_ms)}, not in the day"
+                else f"{format_live(row.worked_ms)}, not in the day"
             )
         elif row.name == live.chosen:
             # Where the next second is going. It beats both "done" and the
@@ -370,7 +370,7 @@ def bars_for(day: Day, live: Live) -> BarBoard:
             # thing in a strip 250 pixels wide left no room for the name,
             # which is the part you actually need to read.
             state = BAR_CURRENT
-            detail = f"{format_worked(row.worked_ms)} / {format_worked(row.allocated_ms)}"
+            detail = f"{format_live(row.worked_ms)} / {format_live(row.allocated_ms)}"
         elif not live.chosen and attributed <= 0 and worked_today > 0:
             # Worked, and nothing says on what. Drawn as unknown rather than
             # as nothing done, because the first is a setup problem and the
@@ -381,13 +381,13 @@ def bars_for(day: Day, live: Live) -> BarBoard:
             # drawing it washed out told you the app had not noticed your
             # choice, which was the opposite of true.
             state = BAR_UNKNOWN
-            detail = f"? / {format_worked(row.allocated_ms)}"
+            detail = f"? / {format_live(row.allocated_ms)}"
         elif row.done:
             state = BAR_DONE
             detail = "done"
         else:
             state = BAR_NEXT if next_up is not None and next_up.name == row.name else BAR_OPEN
-            detail = f"{format_worked(row.worked_ms)} / {format_worked(row.allocated_ms)}"
+            detail = f"{format_live(row.worked_ms)} / {format_live(row.allocated_ms)}"
         bars.append(
             BarRow(
                 label=row.name,
@@ -397,7 +397,7 @@ def bars_for(day: Day, live: Live) -> BarBoard:
                 remaining=(
                     ""
                     if state in (BAR_UNKNOWN, BAR_STARVED)
-                    else ("done" if row.done else f"{format_worked(row.remaining_ms)} left")
+                    else ("done" if row.done else f"{format_live(row.remaining_ms)} left")
                 ),
                 measured=state != BAR_UNKNOWN,
             )
@@ -414,7 +414,7 @@ def bars_for(day: Day, live: Live) -> BarBoard:
             "Nothing claimed any time yet. The day bar above is real."
         )
     elif worked_today > attributed and attributed > 0:
-        note = f"{format_worked(worked_today - attributed)} worked on nothing recognised."
+        note = f"{format_live(worked_today - attributed)} worked on nothing recognised."
 
     return BarBoard(day=day_row, tasks=tuple(bars), note=note, desk=desk_row(live))
 

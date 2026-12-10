@@ -18,6 +18,32 @@ fun formatClock(ms: Long): String {
     }
 }
 
+/**
+ * A measured amount of time, on a clock: 0:09, or 12:30, or 2:15:09.
+ *
+ * The rule both screens follow is that a plan length is written in words and
+ * a measured total is written as a clock. A plan length is a decision, it
+ * never moves, and "25 min" is how you would say it out loud. A measured
+ * total is being watched while it moves, and a figure that moves has to show
+ * the second it is on or it reads as stuck.
+ *
+ * Floors, where [formatClock] rounds up: a second you have not finished
+ * working is not a second you have worked.
+ *
+ * Mirrors format_live in desktop/focus/core/format.py.
+ */
+fun formatLive(ms: Long): String {
+    val totalSeconds = ms.coerceAtLeast(0L) / 1000L
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+    return if (hours > 0L) {
+        "%d:%02d:%02d".format(hours, minutes, seconds)
+    } else {
+        "%d:%02d".format(minutes, seconds)
+    }
+}
+
 /** A plan length in words: 25 min, or 1 h 55 min. */
 fun formatSpan(ms: Long): String {
     val totalMinutes = ms / MINUTE_MS

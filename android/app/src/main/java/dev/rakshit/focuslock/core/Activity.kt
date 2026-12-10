@@ -420,12 +420,12 @@ fun studiedBadge(live: LiveActivity): Badge {
     val studied = live.studied
     if (studied == null) {
         if (live.workedTodayMs <= 0L) return Badge("", BADGE_OFF)
-        return Badge("${formatWorked(live.workedTodayMs)} today", BADGE_OFF)
+        return Badge("${formatLive(live.workedTodayMs)} today", BADGE_OFF)
     }
     if (!live.tracking) return Badge("not tracked", BADGE_OFF)
     val dot = if (live.working) DOT_WORKING else DOT_RESTING
     return Badge(
-        "$dot ${formatWorked(studied.workedMs)}",
+        "$dot ${formatLive(studied.workedMs)}",
         if (live.working) BADGE_WORKING else BADGE_RESTING,
     )
 }

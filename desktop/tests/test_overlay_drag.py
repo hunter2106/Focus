@@ -502,7 +502,7 @@ class TheTrackedTimeOnTheTimer(unittest.TestCase):
     def test_a_tick_asks_the_tracker_and_shows_what_it_said(self):
         self.window.tick()
         self.assertEqual(len(self.asked), 1)
-        self.assertIn("45s", self.window.studied.get_text())
+        self.assertIn("0:45", self.window.studied.get_text())
 
     def test_the_clock_is_read_once_and_shared(self):
         # Reading it again for the tracking is how the countdown and the
@@ -1290,7 +1290,7 @@ class TheWindowShowsTheNewDetail(unittest.TestCase):
     def test_the_desk_strip_reaches_the_screen(self):
         self.window.apply_desk(self._desk(300_000, 600_000, 600_000))
         self.assertEqual(self.window.desk_strip.label.get_text(), "At the desk")
-        self.assertEqual(self.window.desk_strip.figure.get_text(), "5 min / 10 min")
+        self.assertEqual(self.window.desk_strip.figure.get_text(), "5:00 / 10:00")
         self.assertEqual(self.window.desk_strip.done.get_text(), "50.00%")
 
     def test_no_desk_strip_before_any_focus_time(self):
