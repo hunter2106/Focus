@@ -29,6 +29,8 @@ ROOT = repo_root()
 DESKTOP = ROOT / "desktop"
 README = ROOT / "README.md"
 COUNT_PATTERN = re.compile(r"#\s*(\d+)\s+tests, no dependencies")
+#: A repository path: at least one slash, and an extension to end it.
+PATH_PATTERN = re.compile(r"[\w.~/-]+/[\w.-]+\.[a-z]{2,4}\b")
 
 
 def count_tests() -> int:
@@ -55,13 +57,29 @@ class TheReadmeTellsTheTruth(unittest.TestCase):
             "Update the README rather than this test.",
         )
 
-    def test_the_commands_it_tells_you_to_run_exist(self):
-        # Another thing that drifts: a README naming a file that moved.
-        text = README.read_text()
-        for path in ("desktop/packaging/install.sh", "desktop/focus/core/allowlist.py"):
+    def test_every_file_it_names_exists(self):
+        """
+        A README naming a file that moved is the thing that drifts here.
+
+        Every path in the text rather than two that were listed by hand. A
+        list is a second place to record which files the README mentions, and
+        it is wrong the moment somebody adds a third.
+
+        Skipped: anything absolute or under a home directory, because those
+        are the installed copies and not in the tree; anything with an
+        ellipsis in it, which is prose rather than a path; and anything under
+        a build directory, which does not exist until something is built.
+        """
+        named = set(PATH_PATTERN.findall(README.read_text()))
+        self.assertGreater(len(named), 3, "the README names almost no files")
+        for path in sorted(named):
+            if path.startswith(("/", "~")) or "..." in path or "/build/" in path:
+                continue
             with self.subTest(path=path):
-                self.assertIn(path.rsplit("/", 1)[-1], text)
-                self.assertTrue((ROOT / path).is_file())
+                self.assertTrue(
+                    (ROOT / path).exists(),
+                    f"The README names {path} and it is not there.",
+                )
 
 
 if __name__ == "__main__":
