@@ -57,6 +57,32 @@ class TheReadmeTellsTheTruth(unittest.TestCase):
             "Update the README rather than this test.",
         )
 
+    def test_the_extension_count_it_states_is_the_real_one(self):
+        """
+        The browser half states a count too, and nothing was checking it.
+
+        Counted by reading the test files rather than by running node, so
+        this suite keeps its one promise of having no dependencies. An it()
+        on its own line is one test under node:test, which is how all of
+        them are written, and a nested or generated one would make this
+        wrong in the direction of failing rather than passing.
+        """
+        import re
+
+        stated = re.search(r"npm test\s+#\s*(\d+) tests", README.read_text())
+        self.assertIsNotNone(stated, "The README should say how many there are.")
+        root = README.parent / "extension" / "tests"
+        actual = sum(
+            len(re.findall(r"^\s*it\(", path.read_text(), re.M))
+            for path in sorted(root.glob("*.test.js"))
+        )
+        self.assertEqual(
+            int(stated.group(1)),
+            actual,
+            f"The README says {stated.group(1)} extension tests and there "
+            f"are {actual}. Update the README rather than this test.",
+        )
+
     def test_every_file_it_names_exists(self):
         """
         A README naming a file that moved is the thing that drifts here.
