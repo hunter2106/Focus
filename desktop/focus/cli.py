@@ -25,6 +25,7 @@ from .core.holding import DEFAULT_HOLDER, is_system_holder
 from .core.plan import FocusSettings, Session, SessionStart
 from .core.state import StoredState
 from .core.target import plan_for_target, preset_label
+from .core.unlock import Grant, clean_nonce
 from .core.tasks import (
     DAILY_RANGE,
     CHOICE_NONE,
@@ -40,7 +41,7 @@ from .core.tasks import (
 )
 from .daemon import now_boot_ms, now_wall_ms
 from .effortread import clock_now, effective_now, effort_now
-from .store import EffectiveStore, SessionStore, TokenStore
+from .store import EffectiveStore, SessionStore, TokenStore, UnlockStore
 from .tracking import ChoiceStore, day_start_wall_ms, save_day
 
 # The apps actually installed on this machine, read off it rather than guessed:
@@ -121,15 +122,25 @@ def _blocked_from(args) -> tuple[str, ...]:
     return DEFAULT_BLOCKED
 
 
-def _need_root(action: str) -> bool:
+#: Why the commands that touch the holder need root, in one sentence.
+HOLDER_REASON = (
+    "The holder lives outside the subtree systemd delegates to you, which is\n"
+    "the entire point of it: if you could write to it, you could thaw a\n"
+    "blocked app by hand."
+)
+
+#: Why unlocking a browser window does. A different file and a different
+#: argument, so a different sentence: the holder has nothing to do with it.
+UNLOCK_REASON = (
+    "The record of it is root owned, which is what stops anything running as\n"
+    "you from handing itself an exemption while a block is on."
+)
+
+
+def _need_root(action: str, because: str = HOLDER_REASON) -> bool:
     if cgroups.running_as_root():
         return True
-    print(
-        f"{action} needs root. The holder lives outside the subtree systemd\n"
-        f"delegates to you, which is the entire point of it: if you could write\n"
-        f"to it, you could thaw a blocked app by hand. Run it with sudo.",
-        file=sys.stderr,
-    )
+    print(f"{action} needs root. {because} Run it with sudo.", file=sys.stderr)
     return False
 
 
@@ -565,6 +576,73 @@ def cmd_stop(args) -> int:
     return 0
 
 
+def cmd_unlock(args) -> int:
+    """
+    Let one browser window through the blocking.
+
+    Root, because this is the one command here that makes the blocking
+    weaker, and the cost is the feature. Everything else about the exemption
+    is designed so that it can be seen and taken back; this is the step that
+    is supposed to be deliberate.
+
+    The nonce comes from the browser, which keeps it for as long as it is
+    running and forgets it when it closes. So the grant this writes stops
+    meaning anything the moment the browser restarts, without this side
+    having to know that happened.
+    """
+    if not _need_root("Unlocking a browser window", UNLOCK_REASON):
+        return 1
+    nonce = clean_nonce(args.nonce)
+    if not nonce:
+        print(
+            "That is not a window key. It should be the hex string the\n"
+            "extension generated, 16 to 64 characters.",
+            file=sys.stderr,
+        )
+        return 1
+    store = UnlockStore(args.unlock)
+    try:
+        store.save(Grant(nonce=nonce, granted_wall_ms=now_wall_ms()))
+    except OSError as error:
+        print(f"Could not write {store.path}: {error}", file=sys.stderr)
+        return 1
+    print(
+        f"one browser window is unlocked ({nonce[:8]}). It stays unlocked until\n"
+        f"you lock it again or the browser restarts. focusctl lock takes it back."
+    )
+    return 0
+
+
+def cmd_lock(args) -> int:
+    """
+    Take the exemption back.
+
+    Deliberately not root. Every other command that touches enforcement
+    makes it weaker and so has to be paid for; this one only ever makes it
+    stricter, and a password between you and locking down again would be a
+    password charged for doing the right thing.
+    """
+    store = UnlockStore(args.unlock)
+    if store.load() is None:
+        print("No browser window is unlocked.")
+        return 0
+    try:
+        store.clear()
+    except OSError as error:
+        # The file is root owned, so this is the ordinary case for a user who
+        # ran it by hand. Said plainly, with the way out, rather than as a
+        # traceback.
+        print(
+            f"Could not remove {store.path}: {error}\n"
+            f"The daemon will do it for you: that is what the Lock button in\n"
+            f"the timer uses. Otherwise, sudo focusctl lock.",
+            file=sys.stderr,
+        )
+        return 1
+    print("locked. Every window is blocked again on the extension's next check.")
+    return 0
+
+
 def cmd_status(args) -> int:
     store = SessionStore(args.session)
     state = store.load()
@@ -882,6 +960,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--holder", default=DEFAULT_HOLDER, help="cgroup to hold apps in")
     parser.add_argument("--session", default=str(SessionStore().path), help="session store path")
     parser.add_argument("--token", default=str(TokenStore().path), help="api token path")
+    parser.add_argument("--unlock", default=str(UnlockStore().path),
+                        help="where the unlocked browser window is recorded")
     parser.add_argument("--clock", default=str(EffectiveStore().path),
                         help="effort clock path, which only the daemon writes")
     parser.add_argument("--activity", default=None,
@@ -909,6 +989,8 @@ def main(argv: list[str] | None = None) -> int:
         ("verify-escape", cmd_verify_escape, "prove a held app cannot be freed without root"),
         ("selftest", cmd_selftest, "prove the whole mechanism in one command (root)"),
         ("pair", cmd_pair, "show what the phone needs to connect"),
+        ("unlock", cmd_unlock, "let one browser window through the blocking (root)"),
+        ("lock", cmd_lock, "take that back, which costs nothing"),
     ):
         command = sub.add_parser(name, help=help_text)
         command.set_defaults(func=handler)
@@ -931,6 +1013,11 @@ def main(argv: list[str] | None = None) -> int:
             )
         if name == "drop":
             command.add_argument("task", help="task number or name")
+        if name == "unlock":
+            command.add_argument(
+                "nonce",
+                help="the hex string the browser extension generated for that window",
+            )
         if name == "allot":
             command.add_argument("task", help="task number or name")
             command.add_argument("minutes", help="how long: 90, 2h, 1h30, or 'auto' for a share")

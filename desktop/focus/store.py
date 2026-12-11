@@ -24,10 +24,17 @@ from .core.effort import EffectiveClock
 from .core.effort import decode as decode_clock
 from .core.effort import encode as encode_clock
 from .core.state import StoredState, decode, encode
+from .core.unlock import Grant
+from .core.unlock import decode as decode_grant
+from .core.unlock import encode as encode_grant
 
 CONFIG_DIR = pathlib.Path("/etc/focus")
 SESSION_PATH = CONFIG_DIR / "session.json"
 TOKEN_PATH = CONFIG_DIR / "token"
+#: The unlocked browser window, beside the session rather than in it: a
+#: session is the immutable fact of what was started, and the grant outlives
+#: any one session by design.
+UNLOCK_PATH = CONFIG_DIR / "unlock.json"
 
 #: Where the effort clock lives. Service state rather than configuration, so
 #: /var/lib and not /etc: nobody edits this by hand and it is meaningless
@@ -159,6 +166,49 @@ class EffectiveStore:
         write_atomically(
             self.path,
             json.dumps(encode_clock(clock), indent=2, sort_keys=True) + "\n",
+            0o644,
+        )
+
+    def clear(self) -> None:
+        self.path.unlink(missing_ok=True)
+
+    def writable(self) -> bool:
+        return os.access(self.path.parent, os.W_OK) if self.path.parent.exists() else False
+
+
+class UnlockStore:
+    """
+    The one browser window that may be used while a focus phase runs.
+
+    Root owned and world readable, like the session and the clock. Reading it
+    changes nothing: the extension has to see the grant to apply it, the
+    window has to see it to say it is there. Writing is where the cost is,
+    and the cost is the point.
+
+    Not symmetrical, and that asymmetry is the whole design. save() needs
+    root, because granting an exemption is the thing that must be paid for.
+    clear() does not, because taking an exemption back only ever makes the
+    blocking stricter and a password on that would be a password standing
+    between you and doing the right thing. The daemon clears it for anyone
+    who asks over loopback, deliberately.
+    """
+
+    def __init__(self, path: pathlib.Path | str = UNLOCK_PATH):
+        self.path = pathlib.Path(path)
+
+    def load(self) -> Grant | None:
+        """The grant, or None for every way of not having a usable one."""
+        try:
+            raw = json.loads(self.path.read_text())
+        except (FileNotFoundError, json.JSONDecodeError, OSError, UnicodeDecodeError):
+            return None
+        return decode_grant(raw)
+
+    def save(self, grant: Grant) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        write_atomically(
+            self.path,
+            json.dumps(encode_grant(grant), indent=2, sort_keys=True) + "\n",
             0o644,
         )
 
