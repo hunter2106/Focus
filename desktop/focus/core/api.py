@@ -582,9 +582,19 @@ def handle(
         # its own, because one sender saying both in one request is the only
         # arrangement where the hours on the bar and the effort on the clock
         # cannot be two different moments.
+        # The answer carries the unlocked window back. The floating timer is
+        # the only place a person can be asked to approve one, and a request
+        # lives in the daemon's memory and is never written down, so there
+        # would otherwise be no way for the timer to hear about it short of
+        # polling a route of its own four times a second. This reply already
+        # goes to exactly the right process on exactly the right interval.
         return Outcome(
             200,
-            {"accepted": True, "effort": claimed is not None},
+            {
+                "accepted": True,
+                "effort": claimed is not None,
+                "unlock": unlock_payload(grant, asked, now_wall_ms),
+            },
             report=reported,
             claim=claimed,
         )

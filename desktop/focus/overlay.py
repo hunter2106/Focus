@@ -26,6 +26,8 @@ import os
 import pathlib
 import subprocess
 import sys
+import threading
+import urllib.error
 
 # Before gi, and before anything else of ours that might reach it. The two
 # settings in there are useless a moment late, and both were two lines here
@@ -83,7 +85,7 @@ from .core.target import (  # noqa: E402
 )
 from .bridge import CableBridge  # noqa: E402
 from .core.mirror import read_mirror_map
-from .reporting import HistoryReporter, ProgressReporter
+from .reporting import LOCK_URL, HistoryReporter, ProgressReporter, post
 from .watching import FocusUnavailable, FocusWatcher  # noqa: E402
 from .single import (  # noqa: E402
     OVERLAY_INSTANCE,
@@ -255,6 +257,9 @@ button.focus-step {
 button.focus-step:hover { color: #fafafa; }
 
 .focus-holding { font-size: 10px; color: rgba(250, 250, 250, 0.45); }
+/* An unlocked browser window is the one thing here that makes the
+   blocking weaker, so it is the one line that is allowed to be loud. */
+.focus-unlocked { font-size: 10px; color: #fbbf24; }
 .focus-note { font-size: 10px; color: rgba(250, 250, 250, 0.55); }
 .focus-settings-label { font-size: 11px; color: rgba(250, 250, 250, 0.8); }
 /* After the label rule, and more specific than it, or the label's own
@@ -966,6 +971,33 @@ class Overlay(Gtk.Window):
         self.holding.set_max_width_chars(NOTE_WIDTH_CHARS)
         box.pack_start(self.holding, False, False, 0)
 
+        # The browser window that is exempt, or the browser asking to be.
+        #
+        # Here rather than behind the settings fold, and in the same part of
+        # the window as the held list, because both answer the same question:
+        # what is actually being enforced right now. An exemption that could
+        # be left on for a week has to be somewhere you cannot help seeing.
+        self.unlock_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.unlock_row.set_no_show_all(True)
+        self.unlock_label = Gtk.Label(label="", xalign=0)
+        self.unlock_label.get_style_context().add_class("focus-unlocked")
+        self.unlock_label.set_ellipsize(Pango.EllipsizeMode.END)
+        self.unlock_row.pack_start(self.unlock_label, True, True, 0)
+        self.unlock_yes = self._small_button("Allow", self._on_unlock_allow)
+        self.unlock_no = self._small_button("No", self._on_unlock_dismiss)
+        self.unlock_lock = self._small_button("Lock", self._on_lock)
+        for button in (self.unlock_yes, self.unlock_no, self.unlock_lock):
+            button.set_no_show_all(True)
+            self.unlock_row.pack_end(button, False, False, 0)
+        box.pack_start(self.unlock_row, False, False, 0)
+
+        #: A key the person said no to, so the row does not come back every
+        #: tick until the request times out. Forgotten when the key changes,
+        #: because asking again is the browser's way of asking again.
+        self._unlock_refused = ""
+        #: The key the browser is asking about right now, or empty.
+        self._unlock_asked = ""
+
         # The fold control, outside the panel so it is still there when the
         # panel is not. Settings are open by default now: a cog that has to
         # be found before a task can be picked made choosing a task feel
@@ -1351,6 +1383,90 @@ class Overlay(Gtk.Window):
             # start button says so.
             self.none_button.set_active(state == CHOICE_NONE)
         self._setting_task = False
+
+    def _small_button(self, label: str, on_click) -> Gtk.Button:
+        """One of the little buttons on the unlock row."""
+        button = Gtk.Button(label=label)
+        button.set_relief(Gtk.ReliefStyle.NONE)
+        button.get_style_context().add_class("focus-control")
+        button.connect("clicked", on_click)
+        return button
+
+    def _on_unlock_allow(self, _button) -> None:
+        """
+        Let the browser window through, at the price of a password.
+
+        Through pkexec like starting and stopping, and for the same reason:
+        this is the one action in the window that makes the blocking weaker,
+        and it should cost what ending a session costs.
+        """
+        nonce = self._unlock_asked
+        if not nonce:
+            return
+        self._run_privileged(["unlock", nonce])
+
+    def _on_unlock_dismiss(self, _button) -> None:
+        # Remembered rather than sent anywhere. The request times out in the
+        # daemon's memory on its own, and nothing is changed by saying no:
+        # the window stays blocked, which is where it already was.
+        self._unlock_refused = self._unlock_asked
+        self.unlock_row.hide()
+
+    def _on_lock(self, _button) -> None:
+        """
+        Take the exemption back.
+
+        Over the socket rather than through pkexec, because locking is the
+        one change to enforcement that needs no password: it can only ever
+        block more. In a thread, because a wedged daemon would otherwise
+        freeze the countdown for the length of the timeout.
+        """
+        threading.Thread(
+            target=self._lock_now, daemon=True, name="focus-lock"
+        ).start()
+
+    def _lock_now(self) -> None:
+        try:
+            post(LOCK_URL, {})
+        except (urllib.error.URLError, OSError, ValueError) as error:
+            # Said in the window rather than swallowed. A Lock button that
+            # quietly does nothing is worse than no button, because you
+            # would walk away believing the window was blocked again.
+            self.troubles.say(f"could not lock the browser window: {error}")
+
+    def _apply_unlock(self, unlock) -> None:
+        """
+        The one row that says the blocking has been weakened.
+
+        Three states and they are genuinely three: nothing to say, a browser
+        asking, and a window that is through. The middle one is a question
+        and the last one is a standing fact, which is why the last has no
+        timeout and the first does.
+        """
+        if not isinstance(unlock, dict):
+            unlock = {}
+        granted = str(unlock.get("nonce") or "")
+        asked = str(unlock.get("asked_nonce") or "") if unlock.get("asked") else ""
+        self._unlock_asked = asked
+        if asked and asked != self._unlock_refused:
+            self.unlock_label.set_text("A browser window wants through")
+            self.unlock_yes.show()
+            self.unlock_no.show()
+            self.unlock_lock.hide()
+            self.unlock_row.show()
+            return
+        if not asked:
+            # Forgotten once the browser stops asking, so saying no to one
+            # request does not silence the next.
+            self._unlock_refused = ""
+        if granted:
+            self.unlock_label.set_text("One browser window is unlocked")
+            self.unlock_yes.hide()
+            self.unlock_no.hide()
+            self.unlock_lock.show()
+            self.unlock_row.show()
+            return
+        self.unlock_row.hide()
 
     def _step_button(self, glyph: str, name: str, direction: int) -> Gtk.Button:
         """
@@ -2054,6 +2170,10 @@ class Overlay(Gtk.Window):
         self.apply_desk(board.desk)
         self.apply_tasks(board)
         self.apply_holding(state)
+        # What the daemon said when the figures last went out. It is the
+        # only channel that carries a browser's request, which lives in the
+        # daemon's memory and is written nowhere.
+        self._apply_unlock(self.reporter.answer.get("unlock"))
         self.reporter.report(
             now_wall_ms=wall_ms,
             day_start_wall_ms=day_start_wall_ms(wall_ms),

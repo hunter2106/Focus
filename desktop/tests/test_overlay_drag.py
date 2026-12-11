@@ -1336,6 +1336,67 @@ class TheWindowShowsTheNewDetail(unittest.TestCase):
         self.window.apply_desk(None)
         self.assertFalse(self.window.desk_strip.box.get_visible())
 
+    def test_nothing_is_said_when_no_window_is_unlocked(self):
+        self.window._apply_unlock({"nonce": "", "asked": False, "asked_nonce": ""})
+        self.assertFalse(self.window.unlock_row.get_visible())
+
+    def test_a_browser_asking_gets_a_question_and_two_buttons(self):
+        self.window._apply_unlock(
+            {"nonce": "", "asked": True, "asked_nonce": "a" * 20}
+        )
+        self.assertTrue(self.window.unlock_row.get_visible())
+        self.assertIn("wants through", self.window.unlock_label.get_text())
+        self.assertTrue(self.window.unlock_yes.get_visible())
+        self.assertFalse(self.window.unlock_lock.get_visible())
+
+    def test_saying_no_puts_the_question_away_and_keeps_it_away(self):
+        asking = {"nonce": "", "asked": True, "asked_nonce": "a" * 20}
+        self.window._apply_unlock(asking)
+        self.window._on_unlock_dismiss(None)
+        self.window._apply_unlock(asking)
+        self.assertFalse(self.window.unlock_row.get_visible())
+
+    def test_but_a_later_request_is_asked_again(self):
+        # Saying no to one request must not silence the browser for good.
+        self.window._apply_unlock({"nonce": "", "asked": True, "asked_nonce": "a" * 20})
+        self.window._on_unlock_dismiss(None)
+        self.window._apply_unlock({"nonce": "", "asked": False, "asked_nonce": ""})
+        self.window._apply_unlock({"nonce": "", "asked": True, "asked_nonce": "a" * 20})
+        self.assertTrue(self.window.unlock_row.get_visible())
+
+    def test_a_live_grant_is_a_standing_line_with_a_way_out(self):
+        self.window._apply_unlock(
+            {"nonce": "b" * 20, "asked": False, "asked_nonce": ""}
+        )
+        self.assertTrue(self.window.unlock_row.get_visible())
+        self.assertIn("unlocked", self.window.unlock_label.get_text())
+        self.assertTrue(self.window.unlock_lock.get_visible())
+        self.assertFalse(self.window.unlock_yes.get_visible())
+
+    def test_a_daemon_that_said_nothing_is_not_an_unlocked_window(self):
+        # The ordinary case on a machine with no daemon, and the one where
+        # reading a missing field as "yes" would be a standing lie.
+        for answer in (None, {}, "nope", []):
+            with self.subTest(answer=answer):
+                self.window._apply_unlock(answer)
+                self.assertFalse(self.window.unlock_row.get_visible())
+
+    def test_allowing_it_runs_the_root_command_with_that_key(self):
+        ran = []
+        self.window._run_privileged = ran.append
+        self.window._apply_unlock(
+            {"nonce": "", "asked": True, "asked_nonce": "c" * 20}
+        )
+        self.window._on_unlock_allow(None)
+        self.assertEqual(ran, [["unlock", "c" * 20]])
+
+    def test_and_allowing_nothing_runs_nothing(self):
+        ran = []
+        self.window._run_privileged = ran.append
+        self.window._apply_unlock({"nonce": "", "asked": False, "asked_nonce": ""})
+        self.window._on_unlock_allow(None)
+        self.assertEqual(ran, [])
+
     def test_the_holding_line_names_what_is_held(self):
         from focus.core.display import overlay_state
         from focus.core.plan import FocusSettings, Session, SessionStart

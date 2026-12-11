@@ -55,6 +55,13 @@ REPORT_URL = "http://127.0.0.1:46337/progress"
 #: laptop's tabs and the chart has no business on that poll.
 HISTORY_URL = "http://127.0.0.1:46337/history"
 
+#: Where the window says "block that browser window again".
+#:
+#: A route of its own rather than a field on the report above, because it is
+#: a thing a person just did rather than a figure on a throttle, and waiting
+#: up to five seconds to act on a click would read as a broken button.
+LOCK_URL = "http://127.0.0.1:46337/lock"
+
 #: How often to send. The daemon treats a report as stale after two minutes,
 #: so this is twenty four sends of headroom: enough that a slow tick or a
 #: busy moment never makes the phone's bars flicker out.
@@ -93,8 +100,17 @@ TIMEOUT_SECONDS = 2.0
 STUCK_AFTER_MS = 30_000
 
 
-def post(url: str, payload: dict, timeout: float = TIMEOUT_SECONDS) -> None:
-    """One POST, raising on anything that is not success."""
+def post(url: str, payload: dict, timeout: float = TIMEOUT_SECONDS) -> dict:
+    """
+    One POST, raising on anything that is not success.
+
+    Returns what the daemon said, as far as it is a JSON object, and an
+    empty dict for anything else. The answer used to be read and dropped.
+    It carries one thing now that cannot arrive any other way: whether a
+    browser on this machine has asked for a window to be let through, which
+    lives in the daemon's memory and is never written down. Reading it here
+    is what saves the floating timer from polling a route of its own.
+    """
     request = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
@@ -102,7 +118,12 @@ def post(url: str, payload: dict, timeout: float = TIMEOUT_SECONDS) -> None:
         method="POST",
     )
     with urllib.request.urlopen(request, timeout=timeout) as response:
-        response.read()
+        body = response.read()
+    try:
+        answer = json.loads(body or b"{}")
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return {}
+    return answer if isinstance(answer, dict) else {}
 
 
 class ThrottledSender:
@@ -132,6 +153,10 @@ class ThrottledSender:
         self.every_ms = every_ms
         self.stuck_after_ms = stuck_after_ms
         self._send = send if send is not None else (lambda u, p: post(u, p))
+        #: What the daemon said last time it answered, or an empty dict.
+        #: Written from the worker thread and read from the drawing one, so
+        #: it is replaced whole rather than mutated.
+        self.answer: dict = {}
         self._in_background = in_background
         self._thread_name = thread_name
         self._last_sent_ms = 0
@@ -196,7 +221,8 @@ class ThrottledSender:
 
     def _run(self, payload: dict) -> None:
         try:
-            self._send(self.url, payload)
+            answer = self._send(self.url, payload)
+            self.answer = answer if isinstance(answer, dict) else {}
             self.note = ""
         except (urllib.error.URLError, OSError, ValueError) as error:
             # Dropped on purpose. The daemon may not be running, may be
