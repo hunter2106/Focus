@@ -18,7 +18,8 @@ import urllib.request
 from focus.claims import LOCAL, REMOTE, ClaimBox
 from focus.core.api import Request
 from focus.server import TOKEN_HEADER, SessionServer, now_wall_ms
-from focus.store import SessionStore, TokenStore
+from focus.core.unlock import Grant
+from focus.store import SessionStore, TokenStore, UnlockStore
 
 
 class Harness(unittest.TestCase):
@@ -31,10 +32,108 @@ class Harness(unittest.TestCase):
         self.token = self.tokens.ensure()
         self.logged = []
         self.claims = ClaimBox()
+        # Its own file, like every other store here. Left to the default
+        # this would read /etc/focus/unlock.json, and a test that passes
+        # because the developer happens to have no window unlocked is a test
+        # that goes red the afternoon they do.
+        self.unlocks = UnlockStore(box / "unlock.json")
         self.server = SessionServer(
             self.sessions, self.tokens, host="127.0.0.1", port=0,
-            log=self.logged.append, claims=self.claims,
+            log=self.logged.append, claims=self.claims, unlocks=self.unlocks,
         )
+
+
+NONCE = "0123456789abcdef0123"
+
+
+class AskingForAWindow(Harness):
+    """
+    The route that grants nothing.
+
+    Every test here is really the same assertion from a different angle: a
+    request reaching this daemon must not be able to weaken the blocking. The
+    only thing that can is a root command a person answered a prompt for, and
+    no route reaches it.
+    """
+
+    def test_asking_is_accepted_and_unlocks_nothing(self):
+        status, payload = self.server.respond_to(
+            Request("POST", "/unlock", body=b'{"nonce": "%s"}' % NONCE.encode(),
+                    client="127.0.0.1")
+        )
+        self.assertEqual(status, 200)
+        self.assertFalse(payload["granted"])
+        self.assertIsNone(self.unlocks.load())
+        self.assertFalse(self.unlocks.path.exists())
+
+    def test_the_ask_shows_up_for_the_window_to_answer(self):
+        self.server.respond_to(
+            Request("POST", "/unlock", body=b'{"nonce": "%s"}' % NONCE.encode(),
+                    client="127.0.0.1")
+        )
+        _, payload = self.server.respond_to(
+            Request("GET", "/session", self.token, client="127.0.0.1")
+        )
+        self.assertTrue(payload["unlock"]["asked"])
+        self.assertEqual(payload["unlock"]["asked_nonce"], NONCE)
+        self.assertEqual(payload["unlock"]["nonce"], "")
+
+    def test_a_phone_may_not_ask_about_a_browser_it_cannot_see(self):
+        status, _ = self.server.respond_to(
+            Request("POST", "/unlock", self.token,
+                    b'{"nonce": "%s"}' % NONCE.encode(), client="192.168.1.9")
+        )
+        self.assertEqual(status, 403)
+
+    def test_something_that_is_not_a_window_key_is_refused(self):
+        for body in (b'{}', b'{"nonce": ""}', b'{"nonce": "nope"}', b'not json'):
+            with self.subTest(body=body):
+                status, _ = self.server.respond_to(
+                    Request("POST", "/unlock", body=body, client="127.0.0.1")
+                )
+                self.assertEqual(status, 400)
+
+    def test_reading_a_grant_that_is_there(self):
+        self.unlocks.save(Grant(nonce=NONCE, granted_wall_ms=7))
+        _, payload = self.server.respond_to(
+            Request("GET", "/session", self.token, client="127.0.0.1")
+        )
+        self.assertEqual(payload["unlock"]["nonce"], NONCE)
+        self.assertEqual(payload["unlock"]["granted_wall_ms"], 7)
+
+
+class LockingItAgain(Harness):
+    def test_it_needs_no_token_and_removes_the_grant(self):
+        self.unlocks.save(Grant(nonce=NONCE))
+        status, payload = self.server.respond_to(
+            Request("POST", "/lock", client="127.0.0.1")
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["locked"])
+        self.assertIsNone(self.unlocks.load())
+
+    def test_locking_with_nothing_unlocked_is_fine(self):
+        status, _ = self.server.respond_to(Request("POST", "/lock", client="127.0.0.1"))
+        self.assertEqual(status, 200)
+
+    def test_it_also_drops_a_request_nobody_answered(self):
+        # Otherwise the window would go on offering to unlock something you
+        # have just finished locking.
+        self.server.respond_to(
+            Request("POST", "/unlock", body=b'{"nonce": "%s"}' % NONCE.encode(),
+                    client="127.0.0.1")
+        )
+        self.server.respond_to(Request("POST", "/lock", client="127.0.0.1"))
+        _, payload = self.server.respond_to(
+            Request("GET", "/session", self.token, client="127.0.0.1")
+        )
+        self.assertFalse(payload["unlock"]["asked"])
+
+    def test_a_phone_may_not_lock_this_machines_browser(self):
+        status, _ = self.server.respond_to(
+            Request("POST", "/lock", self.token, client="192.168.1.9")
+        )
+        self.assertEqual(status, 403)
 
 
 class RespondingWithoutASocket(Harness):
@@ -312,7 +411,9 @@ class ServingBothAddressFamilies(unittest.TestCase):
         box = pathlib.Path(directory.name)
         tokens = TokenStore(box / "token")
         tokens.ensure()
-        server = SessionServer(SessionStore(box / "s.json"), tokens, port=0, log=lambda _: None)
+        server = SessionServer(SessionStore(box / "s.json"), tokens, port=0,
+                               log=lambda _: None,
+                               unlocks=UnlockStore(box / "unlock.json"))
         port = server.start()
         self.addCleanup(server.stop)
 
@@ -331,7 +432,8 @@ class ServingBothAddressFamilies(unittest.TestCase):
         tokens = TokenStore(box / "token")
         tokens.ensure()
         server = SessionServer(
-            SessionStore(box / "s.json"), tokens, host="127.0.0.1", port=0, log=lambda _: None
+            SessionStore(box / "s.json"), tokens, host="127.0.0.1", port=0,
+            log=lambda _: None, unlocks=UnlockStore(box / "unlock.json"),
         )
         server.start()
         self.addCleanup(server.stop)
@@ -561,7 +663,7 @@ class TheClaimGetsFromTheSocketToTheLoop(Harness):
         # answering 500 to a reporter would be a worse way to say "there is
         # nobody to tell".
         alone = SessionServer(self.sessions, self.tokens, host="127.0.0.1", port=0,
-                              log=self.logged.append)
+                              log=self.logged.append, unlocks=self.unlocks)
         self._start_a_session()
         status, payload = alone.respond_to(
             Request("POST", "/progress", body=json.dumps({

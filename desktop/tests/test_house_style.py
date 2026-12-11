@@ -82,6 +82,37 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class AServerTestNeverReadsTheRealEtc(unittest.TestCase):
+    """
+    The same fault as the one below, one directory along.
+
+    SessionServer defaults its stores to the real paths under /etc/focus, so
+    a test that builds one and leaves the unlocked window to the default is
+    reading whatever the developer last left on this machine. It passes
+    today because nothing is unlocked and goes red the afternoon something
+    is, with no code having changed.
+
+    Structural rather than a list of files, because a list is wrong the
+    first time somebody writes a second server test.
+    """
+
+    def test_every_server_a_test_builds_is_given_its_own_unlock_store(self):
+        offenders = []
+        for path in sorted((repo_root() / "desktop" / "tests").glob("test_*.py")):
+            lines = path.read_text().splitlines()
+            for number, line in enumerate(lines):
+                if "SessionServer(" not in line:
+                    continue
+                block = "\n".join(lines[number:number + 12])
+                if "unlocks=" not in block:
+                    offenders.append(f"{path.name}:{number + 1}")
+        self.assertEqual(
+            offenders, [],
+            "These build a server without their own unlock store, so they "
+            "read /etc/focus/unlock.json:\n" + "\n".join(offenders),
+        )
+
+
 class AWindowTestNeverReadsTheRealHome(unittest.TestCase):
     """
     A window test that reads the developer's own state is not a test.

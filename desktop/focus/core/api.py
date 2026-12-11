@@ -73,6 +73,9 @@ from .plan import FocusPlan, FocusSettings, Session, adopt, offered_start
 from .state import StoredState
 from .tabs import FocusedApp, TabSet, parse_focus, parse_tabs, url_to_mirror
 from .tasks import Day
+from .unlock import Grant
+from .unlock import Request as UnlockRequest
+from .unlock import clean_nonce
 
 #: The protocol this build speaks.
 #:
@@ -135,6 +138,19 @@ class Outcome:
     #: owns the effort clock and this function does not get to move it.
     claim: Claim | None = None
 
+    #: A browser asking for a window to be let through, when the request
+    #: was one asking. An intent in the weakest sense in this file: nothing
+    #: anywhere acts on it except the window, which shows it to a person.
+    #: Granting is a root command, and no route reaches it.
+    asked: UnlockRequest | None = None
+
+    #: Whether the server should forget the unlocked window.
+    #:
+    #: Unlike every other enforcement change here, this one is performed on
+    #: the word of an unauthenticated loopback caller, deliberately: it can
+    #: only ever make the blocking stricter. The asymmetry is the design.
+    lock: bool = False
+
     #: The day by day chart, when the request was one publishing it. Same
     #: shape and same reason as report: an intent rather than a write, and
     #: held in memory rather than written anywhere, because it is a cache of
@@ -180,7 +196,9 @@ def needs_token(method: str, path: str, from_loopback: bool) -> bool:
         return False
     if from_loopback and method == "GET" and path == "/session":
         return False
-    if from_loopback and path in ("/progress", "/tabs", "/focus", "/history"):
+    if from_loopback and path in (
+        "/progress", "/tabs", "/focus", "/history", "/unlock", "/lock"
+    ):
         # Whatever the method, because the route itself refuses anything that
         # is not loopback, so this cannot widen what is reachable. Exempting
         # only POST made a local GET answer 401 while a local POST worked,
@@ -260,6 +278,8 @@ def session_payload(
     report: ReportedProgress | None = None,
     tabs: TabSet | None = None,
     focused: FocusedApp | None = None,
+    grant: Grant | None = None,
+    asked: UnlockRequest | None = None,
 ) -> dict[str, Any]:
     """
     The session as it travels.
@@ -293,12 +313,19 @@ def session_payload(
             "seen_wall_ms": int(focused.seen_wall_ms),
             "active": focused.url,
         }
+    # Outside the session branch, like the tabs and for the same kind of
+    # reason: an unlocked window is a fact about the browser, and the
+    # extension has to be told about it on every poll whether or not a
+    # session is running. Being told early costs nothing, since the rules it
+    # builds are empty outside a focus phase anyway.
+    unlock = unlock_payload(grant, asked, now_wall_ms)
     if state is None:
         return {
             "protocol": PROTOCOL,
             "session": None,
             "phase": None,
             "tabs": open_tabs,
+            "unlock": unlock,
         }
     # Sent only while it is both recent and about today. A figure that fails
     # either test is worse than no figure: the phone would draw a bar from
@@ -327,6 +354,35 @@ def session_payload(
         # what a reader draws; this is what it derives the phase from when
         # the laptop is asleep and nothing new has arrived.
         "effort": effort_payload(clock, state.session.settings.build_plan()),
+        "unlock": unlock,
+    }
+
+
+def unlock_payload(
+    grant: Grant | None,
+    asked: UnlockRequest | None,
+    now_wall_ms: int,
+) -> dict[str, Any]:
+    """
+    The unlocked window, and anyone asking to be one.
+
+    The key itself travels. It is not a secret: nothing is unlocked by
+    presenting it, since the only thing that writes a grant is a root
+    command, and the extension decides by comparing this against the key it
+    minted and kept to itself. What a reader learns from it is that some
+    window is unlocked, which is a thing this design wants shown rather than
+    hidden.
+
+    A request that has gone stale is left out rather than sent with its age,
+    so the one place that decides what "pending" means is the pure function
+    that says so.
+    """
+    pending = asked is not None and asked.pending(now_wall_ms)
+    return {
+        "nonce": grant.nonce if grant is not None and grant.real else "",
+        "granted_wall_ms": int(grant.granted_wall_ms) if grant is not None else 0,
+        "asked": bool(pending),
+        "asked_nonce": asked.nonce if pending and asked is not None else "",
     }
 
 
@@ -451,6 +507,8 @@ def handle(
     tabs: TabSet | None = None,
     focused: FocusedApp | None = None,
     history: HistoryReport | None = None,
+    grant: Grant | None = None,
+    asked: UnlockRequest | None = None,
 ) -> Outcome:
     """
     The whole decision.
@@ -596,6 +654,37 @@ def handle(
             return Outcome(400, {"error": "could not read the focused app"})
         return Outcome(200, {"accepted": True, "app": said.app}, focused=said)
 
+    if path == "/unlock":
+        # Loopback only, and a token would buy nothing: this route grants
+        # nothing. It records that a browser on this machine asked, and the
+        # only thing that can turn that into an exemption is a person at the
+        # keyboard answering a root prompt. A phone has no business asking
+        # about a browser it cannot see, so it is refused outright.
+        if not request.from_loopback:
+            return Outcome(403, {"error": "only this machine may ask"})
+        if request.method != "POST":
+            return Outcome(405, {"error": "method not allowed", "allowed": ["POST"]})
+        body = _body_json(request.body)
+        nonce = clean_nonce(body.get("nonce") if isinstance(body, dict) else None)
+        if not nonce:
+            return Outcome(400, {"error": "that is not a window key"})
+        return Outcome(
+            200,
+            {"accepted": True, "granted": False},
+            asked=UnlockRequest(nonce=nonce, asked_wall_ms=now_wall_ms),
+        )
+
+    if path == "/lock":
+        # The one route that changes what is enforced without anything
+        # authenticating. It can only ever block more, which is why it is
+        # allowed to, and the button in the window that uses it would
+        # otherwise be a password prompt charged for doing the right thing.
+        if not request.from_loopback:
+            return Outcome(403, {"error": "only this machine may lock"})
+        if request.method != "POST":
+            return Outcome(405, {"error": "method not allowed", "allowed": ["POST"]})
+        return Outcome(200, {"locked": True}, lock=True)
+
     if path == "/health":
         if request.method != "GET":
             return Outcome(405, {"error": "method not allowed"})
@@ -612,7 +701,10 @@ def handle(
 
     if request.method == "GET":
         return Outcome(
-            200, session_payload(state, now_wall_ms, clock, report, tabs, focused)
+            200,
+            session_payload(
+                state, now_wall_ms, clock, report, tabs, focused, grant, asked
+            )
         )
 
     if request.method == "DELETE":

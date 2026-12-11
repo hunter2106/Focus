@@ -34,7 +34,7 @@ from .core.effort import (
     started,
 )
 from .core.supervisor import POLL_MS, Tick, tick
-from .store import EffectiveStore, SessionStore, TokenStore
+from .store import EffectiveStore, SessionStore, TokenStore, UnlockStore
 
 
 def now_wall_ms() -> int:
@@ -560,6 +560,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--holder", default=DEFAULT_HOLDER)
     parser.add_argument("--session", default=str(SessionStore().path))
     parser.add_argument("--token", default=str(TokenStore().path))
+    parser.add_argument("--unlock", default=str(UnlockStore().path),
+                        help="where the unlocked browser window is recorded")
     parser.add_argument("--poll-ms", type=int, default=POLL_MS)
     parser.add_argument("--once", action="store_true", help="run one iteration and exit")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT,
@@ -626,6 +628,11 @@ def main(argv: list[str] | None = None) -> int:
                 # And the same box the loop reads, which is the whole of how
                 # a claim gets from a socket to the clock.
                 claims=loop.claims,
+                # Read on every answer and cleared by /lock. The daemon
+                # never writes it: a grant is written by a root command a
+                # person authenticated, and this process being root is
+                # exactly why it must not be the one that decides.
+                unlocks=UnlockStore(args.unlock),
             )
             port = server.start()
             advertiser = Advertiser(port=port, log=loop.log)

@@ -26,7 +26,7 @@ from .claims import LOCAL, REMOTE, ClaimBox
 from .core.access import AccessLog
 from .core.api import Request, handle
 from .daemon import now_boot_ms, now_wall_ms
-from .store import EffectiveStore, SessionStore, TokenStore
+from .store import EffectiveStore, SessionStore, TokenStore, UnlockStore
 
 DEFAULT_PORT = 46337
 TOKEN_HEADER = "X-Focus-Token"
@@ -97,10 +97,12 @@ class SessionServer:
         log: Callable[[str], None] | None = None,
         clocks: EffectiveStore | None = None,
         claims: ClaimBox | None = None,
+        unlocks: UnlockStore | None = None,
     ):
         self.session_store = session_store
         self.token_store = token_store
         self.clocks = clocks if clocks is not None else EffectiveStore()
+        self.unlocks = unlocks if unlocks is not None else UnlockStore()
         # The daemon's box when it has one. A box of its own otherwise, so
         # that a server built alone in a test accepts claims and drops them
         # rather than refusing to take one.
@@ -115,6 +117,11 @@ class SessionServer:
         self._tabs = None
         self._focused = None
         self._history = None
+        #: The last browser to ask for a window, and when it asked. In
+        #: memory and nowhere near the disk: a request is not a grant, and
+        #: the one thing that stops it quietly becoming one is that nothing
+        #: here can write the file that holds a grant.
+        self._asked = None
         self._access = AccessLog()
 
     def note_access(self, method: str, path: str, status: int, client: str) -> None:
@@ -161,6 +168,7 @@ class SessionServer:
             tabs = self._tabs
             focused = self._focused
             history = self._history
+            asked = self._asked
         state = self.session_store.load()
         outcome = handle(
             request=request,
@@ -173,6 +181,8 @@ class SessionServer:
             tabs=tabs,
             focused=focused,
             history=history,
+            grant=self.unlocks.load(),
+            asked=asked,
         )
         if outcome.focused is not None:
             with self._lock:
@@ -205,6 +215,25 @@ class SessionServer:
             # second copy would be the stale answer every time.
             with self._lock:
                 self._history = outcome.history
+        if outcome.asked is not None:
+            # Remembered, and that is all. Nothing downstream of this line
+            # unblocks anything: the window shows it to a person, and the
+            # person answers a root prompt. Keeping the asking and the
+            # granting in different processes, with a password between them,
+            # is the whole reason this is not simply applied here.
+            with self._lock:
+                self._asked = outcome.asked
+        if outcome.lock:
+            # Performed on the word of an unauthenticated caller, which
+            # nothing else here is. It only ever blocks more.
+            try:
+                self.unlocks.clear()
+            except OSError as error:
+                self.log(f"api: could not lock the browser window: {error}")
+            else:
+                with self._lock:
+                    self._asked = None
+                self.log("api: the unlocked browser window was locked again")
         if outcome.stop:
             # Clearing the file is the whole of stopping. The daemon releases
             # whatever it was holding on its next tick, which is the same
