@@ -172,6 +172,32 @@ class TheTwoCommandsAreNotSymmetrical(unittest.TestCase):
         self.assertFalse(self.path.exists())
 
 
+class WhatStatusSays(unittest.TestCase):
+    def setUp(self):
+        isolate_home(self)
+        self.home = tempfile.TemporaryDirectory()
+        self.addCleanup(self.home.cleanup)
+        self.path = pathlib.Path(self.home.name) / "unlock.json"
+
+    def _status(self) -> str:
+        import contextlib
+        import io
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            main(["--unlock", str(self.path), "status"])
+        return out.getvalue()
+
+    def test_it_says_so_when_nothing_is_unlocked(self):
+        self.assertIn("no window is unlocked", self._status())
+
+    def test_and_names_the_window_when_one_is(self):
+        # Outside the session branch, because an exemption that outlives a
+        # session has to be visible when none is running.
+        UnlockStore(self.path).save(Grant(nonce=NONCE))
+        self.assertIn(NONCE[:8], self._status())
+
+
 class SayingItOutLoud(unittest.TestCase):
     def test_nothing_unlocked_reads_as_nothing(self):
         self.assertEqual(describe(None), "no window is unlocked")

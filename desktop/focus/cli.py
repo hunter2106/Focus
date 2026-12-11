@@ -26,6 +26,7 @@ from .core.plan import FocusSettings, Session, SessionStart
 from .core.state import StoredState
 from .core.target import plan_for_target, preset_label
 from .core.unlock import Grant, clean_nonce
+from .core.unlock import describe as describe_unlock
 from .core.tasks import (
     DAILY_RANGE,
     CHOICE_NONE,
@@ -673,6 +674,10 @@ def cmd_status(args) -> int:
             )
             print(f"  clock         {doing}")
             print(f"  blocking      {', '.join(state.allowlist.freeze) or 'nothing'}")
+    # Outside the session branch, because the exemption outlives any one
+    # session and the question "is anything let through" has to be
+    # answerable when nothing is running.
+    print(f"browser         {describe_unlock(UnlockStore(args.unlock).load())}")
     holder = args.holder
     exists = cgroups._abs(holder).is_dir()
     print(f"holder          {holder}")

@@ -1141,6 +1141,56 @@ requests are subject to its own rules, so without that exemption the catch-all
 would block the polling that reports the session has ended, and the block
 would outlive the focus phase with nothing left running to notice.
 
+**And `claude.ai`**, for a different reason: it is where the work happens, so
+blocking it blocks the day. A task still names the one conversation it is
+worked in. That is not a contradiction, it is the point at which two
+questions came apart: naming the conversation is how the hours are attributed
+to a task, and the always-allowed list is about what is reachable. One answer
+for both meant unlocking the workbench several times an hour.
+
+### One window Claude may use
+
+Claude in Chrome drives the same browser you do, so its navigations hit the
+catch-all like anything else. Since Chrome 134 that is deliberate on Chrome's
+part: declarativeNetRequest rules apply to main frame requests started by
+extensions, including rules belonging to a different extension. There is no
+"this came from Claude" signal to key on, and asking for one would mean going
+back to watching navigations, which is the race this half was built to avoid.
+
+So the exemption is granted rather than detected, and it is a whole window,
+because Claude opens, switches and closes tabs and a one tab grant would
+break on its second page.
+
+- The popup mints a key, remembers it beside the window id in
+  `chrome.storage.session`, and posts the key to `POST /unlock`.
+- The daemon holds that in memory for a minute and grants nothing. The
+  floating timer shows it; approving runs `pkexec focusctl unlock <key>`,
+  which writes `/etc/focus/unlock.json` as root.
+- The extension sees its own key come back on the next poll and adds one
+  **session** rule allowing the tabs in that window, rebuilt whenever tabs
+  open, close or move between windows.
+- `POST /lock` clears the file for anyone who asks on loopback, with no
+  token and no password. Making the blocking stricter is always allowed.
+
+**A key, not a window id.** Chrome reuses window ids, so a stored id would
+eventually unlock a window nobody asked about. The key lives in session
+storage, which is cleared when the browser shuts down, so a restart leaves a
+grant matching nothing and everything is blocked again with nothing having to
+notice.
+
+**The block is a dynamic rule and the exemption is a session rule.** A
+`tabIds` condition is only valid in a session rule, and session rules are
+cleared on browser shutdown and on an extension update. Putting them this way
+round means that if the two sets ever come apart it is the exemption that is
+lost. The other way round, a browser restart would be a hole.
+
+It is friction rather than enforcement, and the README says so: you can type
+in the unlocked window yourself, and you can ask Claude to open something you
+would rather it did not. What it buys is that distraction costs a deliberate
+act. What keeps it honest is that it is one window, badged in the browser,
+named in the timer until it is locked, and that everything opened in it is
+already published over `/tabs`.
+
 Reading the session needs no token, because the daemon exempts loopback reads:
 `/etc/focus/session.json` is world readable, so anything on the machine can
 already see the session, and a token there would protect nothing while putting

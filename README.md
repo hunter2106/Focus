@@ -87,11 +87,30 @@ focusctl total 6h               # how long you mean to work today
 focusctl add Reading 45m        # one more task, lowest priority
 focusctl allot 2 1h30           # hours for one task, or 'auto' for a share
 focusctl drop 3                 # remove one
+focusctl lock                   # block the unlocked browser window again
 sudo focusctl start --focus 25  # start a session
 sudo focusctl stop              # end one early
 ```
 
 Lengths read the way they print: `90`, `90m`, `2h`, `1h30`, `1.5h`, `2:30`.
+
+### One browser window for Claude
+
+During focus, Chrome allows the task's sites and `claude.ai`, and blocks
+everything else. Claude in Chrome drives the same browser, so it is blocked
+on the same terms. One window can be let through:
+
+1. Click Focus in the toolbar of that window, then **Unlock this window**.
+2. Approve it in the floating timer. It costs a fingerprint, like stopping.
+3. The timer says a window is unlocked until you press **Lock**.
+
+It is friction, not a wall. You can type in that window yourself, and
+nothing stops you asking Claude to open something you would rather it did
+not. What it buys is that distraction takes a deliberate act instead of a
+new tab. The exemption ends when you lock it or when Chrome restarts.
+
+The Claude desktop app is a separate browser and was never blocked by any
+of this.
 
 The day is divided in priority order. If the hours you ask for fill the day,
 the tasks below get nothing and the window says which and what to do about it.
@@ -128,7 +147,7 @@ The two halves share no code. `desktop/focus/core/plan.py` mirrors
 they cannot drift apart unnoticed.
 
 ```bash
-python3 desktop/tests/run.py                # 1734 tests, no dependencies
+python3 desktop/tests/run.py                # 1736 tests, no dependencies
 ```
 
 ```bash
