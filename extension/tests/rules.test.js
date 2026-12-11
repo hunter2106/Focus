@@ -80,6 +80,15 @@ describe("not blocking itself", () => {
     assert.equal(rule.action.type, "allow");
   });
 
+  it("names the hosts rather than trusting the constant", () => {
+    // The test above compares the rule against the constant, so it passes
+    // whatever the constant says. This is the one that fails if an entry is
+    // dropped: loopback, or the site the work happens on.
+    assert.ok(ALWAYS_ALLOWED_DOMAINS.includes("localhost"));
+    assert.ok(ALWAYS_ALLOWED_DOMAINS.includes("127.0.0.1"));
+    assert.ok(ALWAYS_ALLOWED_DOMAINS.includes("claude.ai"));
+  });
+
   it("allows loopback even when the allowlist is empty", () => {
     // Without this the catch all blocks the polling that reports the session
     // is over, and the block outlives the focus phase with nothing left to

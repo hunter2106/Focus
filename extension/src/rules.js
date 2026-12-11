@@ -38,8 +38,16 @@ export const BLOCKED_PAGE = "/blocked.html";
  * Its own requests are subject to its own rules, so without this the catch
  * all would block the polling that tells it the session is over, and the
  * block would then outlive the focus phase with no way to notice.
+ *
+ * claude.ai is here for a different reason: it is where the work happens, so
+ * blocking it is blocking the day. A task still names the one conversation it
+ * is worked in, and that is not a contradiction: naming the conversation is
+ * how the time is attributed to a task, and this is about what is reachable.
+ * The two questions came apart the moment most of the work moved into one
+ * site, and keeping one answer for both meant unlocking the workbench several
+ * times an hour.
  */
-export const ALWAYS_ALLOWED_DOMAINS = ["localhost", "127.0.0.1", "[::1]"];
+export const ALWAYS_ALLOWED_DOMAINS = ["localhost", "127.0.0.1", "[::1]", "claude.ai"];
 
 /**
  * The rules for a given moment.

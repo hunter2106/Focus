@@ -13,6 +13,14 @@ instead of a null.
 
 Sites are allowlisted rather than blocklisted because the space is unbounded.
 Desktop processes are the other way round, for a reason written in freezer.py.
+
+One thing this does not model: the extension keeps a short list of hosts it
+never blocks whatever the allowlist says, ALWAYS_ALLOWED_DOMAINS in
+extension/src/rules.js. It holds loopback, without which the extension would
+block its own polling, and claude.ai, which is where the work happens. They
+are not here because nothing on this side asks this function about them, and
+a second copy of a list with nothing checking the two agree would be worse
+than naming where the first one lives.
 """
 
 from __future__ import annotations
