@@ -136,7 +136,7 @@ cd android && ./gw :app:testDebugUnitTest   # 584 unit tests
 ```
 
 ```bash
-cd extension && npm test
+cd extension && npm test                  # 90 tests
 ```
 
 Each Python test module runs in its own process; GTK keeps global state that

@@ -106,6 +106,39 @@ export function readSession(body) {
 }
 
 /**
+ * What the daemon says about the unlocked browser window.
+ *
+ * Read separately from the session, and read from every answer including the
+ * ones that mean no session is running, because an unlocked window is a fact
+ * about this browser rather than about the session. Keeping it out of the
+ * three states above is deliberate too: UNKNOWN and IDLE are shared frozen
+ * values, and hanging a changing field off them would be one object quietly
+ * shared by every answer.
+ *
+ * Anything not understood reads as no grant and nobody asking, which is the
+ * state in which everything is blocked.
+ */
+export function readUnlock(body) {
+  let root;
+  try {
+    root = JSON.parse(body);
+  } catch {
+    return NOTHING_UNLOCKED;
+  }
+  const raw = root?.unlock;
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    return NOTHING_UNLOCKED;
+  }
+  return {
+    nonce: typeof raw.nonce === "string" ? raw.nonce : "",
+    asked: raw.asked === true,
+    askedNonce: typeof raw.asked_nonce === "string" ? raw.asked_nonce : "",
+  };
+}
+
+export const NOTHING_UNLOCKED = { nonce: "", asked: false, askedNonce: "" };
+
+/**
  * How long to wait before asking again.
  *
  * During a phase, just past its end, so the next answer is about the phase

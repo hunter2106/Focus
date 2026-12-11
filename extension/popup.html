@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Focus</title>
+    <style>
+      :root { color-scheme: dark; }
+      body {
+        margin: 0;
+        width: 17rem;
+        padding: 0.9rem 1rem 1rem;
+        font-family: system-ui, sans-serif;
+        background: #18181b;
+        color: #fafafa;
+      }
+      h1 { font-size: 0.95rem; margin: 0 0 0.15rem; }
+      .accent { color: #f97316; }
+      p { margin: 0 0 0.8rem; font-size: 0.78rem; line-height: 1.45; color: rgba(250, 250, 250, 0.6); }
+      .unlocked { color: #fbbf24; }
+      button {
+        display: block; width: 100%; margin-top: 0.4rem;
+        padding: 0.45rem 0.6rem; border-radius: 8px;
+        border: 1px solid rgba(255, 255, 255, 0.18); background: transparent;
+        color: inherit; font: inherit; font-size: 0.8rem; cursor: pointer;
+        text-align: left;
+      }
+      button:hover { background: rgba(255, 255, 255, 0.08); }
+      button:disabled { color: rgba(250, 250, 250, 0.3); cursor: default; }
+      .said { margin: 0.7rem 0 0; font-size: 0.72rem; color: rgba(250, 250, 250, 0.45); }
+    </style>
+  </head>
+  <body>
+    <h1><span class="accent">Focus</span></h1>
+    <p id="state">Asking the daemon.</p>
+    <button id="unlock">Unlock this window for Claude</button>
+    <button id="lock" hidden>Lock it again</button>
+    <button id="again">Check the session now</button>
+    <p class="said" id="said"></p>
+    <script type="module" src="src/popup.js"></script>
+  </body>
+</html>

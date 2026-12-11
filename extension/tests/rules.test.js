@@ -13,6 +13,9 @@ import {
   bareDomain,
   ownedRuleIds,
   rulesFor,
+  UNLOCK_ID,
+  UNLOCK_PRIORITY,
+  unlockRulesFor,
   urlFilterFor,
 } from "../src/rules.js";
 
@@ -208,5 +211,56 @@ describe("the ids it owns", () => {
     const used = rulesFor({ phase: "focus", domains: ["a.test"], urls }).map((r) => r.id);
     const owned = new Set(ownedRuleIds());
     for (const id of used) assert.ok(owned.has(id), `id ${id} is not owned`);
+  });
+});
+
+describe("one unlocked window", () => {
+  const MINE = "0123456789abcdef0123";
+  const OTHER = "fedcba9876543210fedc";
+
+  it("allows exactly the tabs in that window", () => {
+    const rules = unlockRulesFor(focus, MINE, MINE, [7, 9]);
+    assert.equal(rules.length, 1);
+    assert.deepEqual(rules[0].condition.tabIds, [7, 9]);
+    assert.equal(rules[0].action.type, "allow");
+    assert.deepEqual(rules[0].condition.resourceTypes, ["main_frame"]);
+  });
+
+  it("outranks the sites, which already outrank the block", () => {
+    const [rule] = unlockRulesFor(focus, MINE, MINE, [7]);
+    assert.ok(rule.priority > ALLOW_PRIORITY);
+    assert.ok(ALLOW_PRIORITY > BLOCK_PRIORITY);
+  });
+
+  it("does nothing for a grant this browser did not ask for", () => {
+    // The Chrome restart case. The key this browser minted is gone with the
+    // session storage it lived in, so the grant on disk names a window that
+    // no longer exists and everything is blocked again.
+    assert.deepEqual(unlockRulesFor(focus, OTHER, MINE, [7]), []);
+    assert.deepEqual(unlockRulesFor(focus, MINE, "", [7]), []);
+    assert.deepEqual(unlockRulesFor(focus, "", "", [7]), []);
+  });
+
+  it("does nothing when the window has no tabs left", () => {
+    // Chrome rejects an empty tabIds outright, so this would be an
+    // exception rather than a rule that merely allowed nothing.
+    assert.deepEqual(unlockRulesFor(focus, MINE, MINE, []), []);
+    assert.deepEqual(unlockRulesFor(focus, MINE, MINE, null), []);
+    assert.deepEqual(unlockRulesFor(focus, MINE, MINE, ["7"]), []);
+  });
+
+  it("does nothing when nothing is blocked", () => {
+    for (const state of [null, { phase: "break" }, { kind: "idle" }]) {
+      assert.deepEqual(unlockRulesFor(state, MINE, MINE, [7]), []);
+    }
+  });
+
+  it("is not in the set the dynamic rebuild clears", () => {
+    // The two sets are separate on purpose: the block is dynamic, the
+    // exemption is session scoped, and a rebuild of one must not reach into
+    // the other. Sharing id 1 is only safe because of that.
+    assert.equal(UNLOCK_ID, 1);
+    assert.equal(CATCH_ALL_ID, 1);
+    assert.ok(rulesFor(focus).every((rule) => rule.priority !== UNLOCK_PRIORITY));
   });
 });

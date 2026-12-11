@@ -2,16 +2,18 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  blockedMessage,
   BOUNDARY_GRACE_MS,
   IDLE,
   IDLE_DELAY_MS,
   MIN_DELAY_MS,
-  PROTOCOL,
-  UNKNOWN,
-  blockedMessage,
   nextDelayMs,
+  NOTHING_UNLOCKED,
+  PROTOCOL,
   readSession,
+  readUnlock,
   running,
+  UNKNOWN,
 } from "../src/session.js";
 
 const full = JSON.stringify({
@@ -156,5 +158,39 @@ describe("what the blocked page says", () => {
     // a lie the person cannot check.
     assert.match(blockedMessage(IDLE), /stale/);
     assert.match(blockedMessage(UNKNOWN), /could not reach/);
+  });
+});
+
+describe("the unlocked window", () => {
+  it("is read from any answer, session or not", () => {
+    const body = JSON.stringify({
+      protocol: 2,
+      session: null,
+      phase: null,
+      unlock: { nonce: "abc123abc123abc1", asked: false, asked_nonce: "" },
+    });
+    assert.equal(readUnlock(body).nonce, "abc123abc123abc1");
+  });
+
+  it("carries who is asking, and only while they are", () => {
+    const asking = JSON.stringify({
+      unlock: { nonce: "", asked: true, asked_nonce: "deadbeefdeadbeef" },
+    });
+    assert.equal(readUnlock(asking).asked, true);
+    assert.equal(readUnlock(asking).askedNonce, "deadbeefdeadbeef");
+  });
+
+  it("reads anything it cannot understand as nothing unlocked", () => {
+    // Which is the state where everything is blocked. A half read answer
+    // must never be the one that lets a window through.
+    for (const body of ["", "not json", "{}", '{"unlock": null}',
+                        '{"unlock": []}', '{"unlock": "yes"}']) {
+      assert.deepEqual(readUnlock(body), NOTHING_UNLOCKED);
+    }
+  });
+
+  it("will not take a truthy value for a yes", () => {
+    const body = '{"unlock": {"nonce": 7, "asked": "yes", "asked_nonce": null}}';
+    assert.deepEqual(readUnlock(body), NOTHING_UNLOCKED);
   });
 });

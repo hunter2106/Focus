@@ -74,6 +74,7 @@ describe("the manifest", () => {
       manifest.background.service_worker,
       ...Object.values(manifest.icons),
       ...Object.values(manifest.action.default_icon),
+      manifest.action.default_popup,
       ...manifest.web_accessible_resources.flatMap((entry) => entry.resources),
     ];
     for (const path of paths) {
@@ -126,9 +127,48 @@ describe("the worker's wiring", () => {
   });
 
   it("refreshes on every event that can wake it", () => {
-    for (const event of ["onInstalled", "onStartup", "onAlarm", "onClicked"]) {
+    for (const event of ["onInstalled", "onStartup", "onAlarm"]) {
       assert.ok(worker.includes(event), `should handle ${event}`);
     }
+  });
+
+  it("does not listen for a click the icon can no longer send", () => {
+    // The icon opens the popup, and Chrome does not fire onClicked when
+    // there is one. A listener left behind would be dead code that reads
+    // like the way the icon works.
+    assert.ok(!/chrome\.action\.onClicked/.test(worker));
+    assert.equal(manifest.action.default_popup, "popup.html");
+  });
+
+  it("handles every message the popup sends", () => {
+    // The same fault as the blocked page's button, three times over: a
+    // message nothing answers is a button that looks like it works.
+    const popup = readFileSync(join(root, "src/popup.js"), "utf8");
+    const sent = [...popup.matchAll(/type:\s*"([^"]+)"/g)].map((m) => m[1]);
+    assert.ok(sent.length >= 3, "the popup should send its three messages");
+    for (const type of new Set(sent)) {
+      assert.ok(worker.includes(`"${type}"`), `the worker should handle "${type}"`);
+    }
+  });
+
+  it("reaches the unlock and lock routes on the same host permission", () => {
+    const allowed = manifest.host_permissions[0].replace("/*", "");
+    for (const name of ["UNLOCK_URL", "LOCK_URL"]) {
+      const url = worker.match(new RegExp(`${name} = "([^"]+)"`))?.[1];
+      assert.ok(url, `the worker should name ${name}`);
+      assert.ok(url.startsWith(allowed), `${url} is outside ${allowed}`);
+    }
+  });
+
+  it("keeps the exemption out of the ruleset the block lives in", () => {
+    // Session rules are cleared on browser shutdown and on an update. The
+    // exemption belongs there and the block does not: if the two ever come
+    // apart it has to be the exemption that is lost.
+    assert.ok(worker.includes("updateSessionRules"), "the exemption is session scoped");
+    assert.ok(worker.includes("updateDynamicRules"), "the block is not");
+    const session = worker.indexOf("updateSessionRules");
+    const around = worker.slice(session - 400, session);
+    assert.ok(!around.includes("ownedRuleIds"), "the two rebuilds are separate");
   });
 
   it("clears every rule it may own before adding any", () => {

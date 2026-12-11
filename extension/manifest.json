@@ -17,7 +17,8 @@
     "type": "module"
   },
   "action": {
-    "default_title": "Focus: check the session now",
+    "default_title": "Focus",
+    "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/focus-16.png",
       "32": "icons/focus-32.png"

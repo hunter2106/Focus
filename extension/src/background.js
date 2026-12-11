@@ -13,14 +13,36 @@
  * eventually disagree with the other two.
  */
 
-import { ownedRuleIds, rulesFor } from "./rules.js";
-import { UNKNOWN, nextDelayMs, readSession } from "./session.js";
+import { UNLOCK_ID, ownedRuleIds, rulesFor, unlockRulesFor } from "./rules.js";
+import {
+  NOTHING_UNLOCKED,
+  UNKNOWN,
+  nextDelayMs,
+  readSession,
+  readUnlock,
+} from "./session.js";
 import { activeUrl, tabsToPublish, worthSending } from "./tabs.js";
 
 const SESSION_URL = "http://127.0.0.1:46337/session";
 const TABS_URL = "http://127.0.0.1:46337/tabs";
+const UNLOCK_URL = "http://127.0.0.1:46337/unlock";
+const LOCK_URL = "http://127.0.0.1:46337/lock";
 const ALARM = "focus-refresh";
 const STATE_KEY = "focusState";
+
+/**
+ * Where this browser keeps the key for its unlocked window.
+ *
+ * chrome.storage.session, which is cleared when the browser shuts down, and
+ * that is the feature rather than a limitation. The grant on the other side
+ * is a file that survives anything; this is what ties it to one run of one
+ * browser. Lose this and the grant stops matching, so the window is blocked
+ * again without anything having to notice the browser restarted.
+ */
+const UNLOCK_KEY = "focusUnlockKey";
+
+/** What the daemon last said about the unlocked window, for the popup. */
+const UNLOCK_SEEN = "focusUnlockSeen";
 
 /**
  * Asks the daemon what is running.
@@ -37,11 +59,95 @@ const STATE_KEY = "focusState";
 async function askDaemon() {
   try {
     const response = await fetch(SESSION_URL, { cache: "no-store" });
-    if (!response.ok) return UNKNOWN;
-    return readSession(await response.text());
+    if (!response.ok) return { state: UNKNOWN, unlock: NOTHING_UNLOCKED };
+    // One body, read once, understood by two readers. The unlocked window
+    // is not part of the session and is reported even when there is none,
+    // so it cannot ride inside the session state.
+    const body = await response.text();
+    return { state: readSession(body), unlock: readUnlock(body) };
   } catch {
-    return UNKNOWN;
+    return { state: UNKNOWN, unlock: NOTHING_UNLOCKED };
   }
+}
+
+/**
+ * The key this browser minted, and the window it is for.
+ *
+ * Minted once and kept, rather than per request, so that asking twice is
+ * asking about the same window rather than quietly moving the grant.
+ */
+async function myKey() {
+  const stored = await chrome.storage.session.get(UNLOCK_KEY);
+  const mine = stored?.[UNLOCK_KEY];
+  return mine && typeof mine.nonce === "string" ? mine : null;
+}
+
+/**
+ * Ask for this window to be let through.
+ *
+ * Nothing is unblocked by this call. The daemon writes nothing, and the
+ * person has to answer a root prompt in the floating timer. All that
+ * happens here is that the window is named and the question is asked.
+ */
+async function askForWindow(windowId) {
+  const nonce = crypto.randomUUID().replaceAll("-", "");
+  await chrome.storage.session.set({ [UNLOCK_KEY]: { nonce, windowId } });
+  const response = await fetch(UNLOCK_URL, {
+    method: "POST",
+    cache: "no-store",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ nonce }),
+  });
+  return response.ok;
+}
+
+async function lockAgain() {
+  const response = await fetch(LOCK_URL, {
+    method: "POST",
+    cache: "no-store",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+  return response.ok;
+}
+
+/**
+ * The session rules, which are the exemption and nothing else.
+ *
+ * A second ruleset rather than more rules in the first, because a tabIds
+ * condition is only valid in a session rule. It also means the two can only
+ * come apart in the safe direction: session rules are cleared on shutdown
+ * and on an extension update, so what is lost is the exemption and never
+ * the block.
+ *
+ * The tab ids are read fresh every time rather than tracked, because the
+ * set is small, the query is local, and a tracked copy is one more thing
+ * that can disagree with the browser.
+ */
+async function applyUnlock(state, unlock) {
+  const mine = await myKey();
+  let ids = [];
+  if (mine && unlock.nonce && unlock.nonce === mine.nonce) {
+    try {
+      const tabs = await chrome.tabs.query({ windowId: mine.windowId });
+      ids = tabs.map((tab) => tab.id).filter(Number.isInteger);
+    } catch {
+      // The window was closed. No tabs, so no rule, so it is blocked like
+      // any other, which is what closing it should mean.
+      ids = [];
+    }
+  }
+  const addRules = unlockRulesFor(state, unlock.nonce, mine?.nonce, ids);
+  await chrome.declarativeNetRequest.updateSessionRules({
+    removeRuleIds: [UNLOCK_ID],
+    addRules,
+  });
+  // Said on every window's icon, not only the unlocked one. An exemption
+  // that lasts until it is taken back has to be visible from wherever you
+  // happen to be looking.
+  await chrome.action.setBadgeText({ text: addRules.length > 0 ? "ON" : "" });
+  await chrome.action.setBadgeBackgroundColor({ color: "#f59e0b" });
+  return addRules.length;
 }
 
 /**
@@ -65,17 +171,36 @@ async function refresh(reason) {
   // calls a list stale after two minutes, and a browser left untouched would
   // otherwise drop off the phone while still sitting there open.
   publishTabs(reason);
-  const state = await askDaemon();
+  const { state, unlock } = await askDaemon();
   const applied = await applyRules(state);
-  // Kept where the blocked page can read it, since that page cannot ask the
-  // daemon itself without the host permission applying to it as well.
-  await chrome.storage.session.set({ [STATE_KEY]: state });
+  const exempt = await applyUnlock(state, unlock);
+  // Kept where the blocked page and the popup can read it, since neither
+  // can ask the daemon itself without the host permission applying to them
+  // as well.
+  await chrome.storage.session.set({ [STATE_KEY]: state, [UNLOCK_SEEN]: unlock });
   await chrome.alarms.create(ALARM, { when: Date.now() + nextDelayMs(state) });
   console.log(
     `[focus] ${reason}: ${state.kind}` +
       (state.kind === "running" ? ` ${state.phase}` : "") +
-      `, ${applied} rules`,
+      `, ${applied} rules` +
+      (exempt > 0 ? ", one window unlocked" : ""),
   );
+}
+
+/**
+ * Re-apply the exemption without asking the daemon anything.
+ *
+ * Tabs open and close far more often than the session changes, and the rule
+ * names tab ids, so it goes stale on every one of them. This is the cheap
+ * half of refresh: no network, one local query.
+ */
+async function syncUnlock(reason) {
+  const stored = await chrome.storage.session.get([STATE_KEY, UNLOCK_SEEN]);
+  const state = stored?.[STATE_KEY];
+  const unlock = stored?.[UNLOCK_SEEN] ?? NOTHING_UNLOCKED;
+  if (!state || !unlock.nonce) return;
+  await applyUnlock(state, unlock);
+  console.log(`[focus] unlocked window re-checked (${reason})`);
 }
 
 /**
@@ -130,10 +255,22 @@ async function publishTabs(reason) {
 // Every way a tab can change. onUpdated alone misses a tab being closed, and
 // onRemoved alone misses the title arriving after the page loads, which is
 // the one that decides what the list on the phone actually reads as.
-chrome.tabs.onCreated.addListener(() => publishTabs("tab opened"));
-chrome.tabs.onRemoved.addListener(() => publishTabs("tab closed"));
+// Every one of these also moves the exemption, because the rule that
+// carries it names tab ids and Chrome has no condition for a window. The
+// two that matter most are the last pair: a tab dragged out of the unlocked
+// window has to lose the exemption, and one dragged in has to gain it.
+chrome.tabs.onCreated.addListener(() => {
+  publishTabs("tab opened");
+  syncUnlock("tab opened");
+});
+chrome.tabs.onRemoved.addListener(() => {
+  publishTabs("tab closed");
+  syncUnlock("tab closed");
+});
 chrome.tabs.onUpdated.addListener(() => publishTabs("tab changed"));
 chrome.tabs.onMoved.addListener(() => publishTabs("tab moved"));
+chrome.tabs.onAttached.addListener(() => syncUnlock("tab moved between windows"));
+chrome.tabs.onDetached.addListener(() => syncUnlock("tab taken out of a window"));
 // The one that mirroring lives on. Switching tabs changes no tab, so none of
 // the listeners above fire for it, and without this the phone would follow
 // pages being opened and closed but never the one you are actually looking at.
@@ -145,16 +282,31 @@ chrome.runtime.onStartup.addListener(() => refresh("browser started"));
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === ALARM) refresh("alarm");
 });
-// Clicking the icon asks now, which is the way out when a session has just
-// started and the next scheduled ask is up to a minute away.
-chrome.action.onClicked.addListener(() => refresh("asked by hand"));
 
 // The blocked page's "check again" button. Without this listener that button
 // sends a message nothing answers, so it looks like it works and does
 // nothing, which is worse than not having it.
+// The blocked page's "check again" button, and the popup's three. The icon
+// opens the popup now, so there is no onClicked to hang the first on: every
+// way of asking by hand arrives here.
 chrome.runtime.onMessage.addListener((message, _sender, respond) => {
-    if (message?.type !== "refresh") return false;
-    refresh("asked from the blocked page").then(() => respond({ ok: true }));
+  const type = message?.type;
+  if (type === "refresh") {
+    refresh("asked by hand").then(() => respond({ ok: true }));
     // Returning true keeps the message channel open for the async respond.
     return true;
+  }
+  if (type === "ask-unlock") {
+    askForWindow(message.windowId)
+      .then((ok) => refresh("asked to unlock").then(() => respond({ ok })))
+      .catch(() => respond({ ok: false }));
+    return true;
+  }
+  if (type === "lock") {
+    lockAgain()
+      .then((ok) => refresh("locked again").then(() => respond({ ok })))
+      .catch(() => respond({ ok: false }));
+    return true;
+  }
+  return false;
 });
