@@ -85,11 +85,14 @@ def drawn_from(
     now_wall_ms: int,
     now_boot_ms: int,
     boot_id: str,
-    idle_ms: int | None,
+    worked_ms: int,
 ) -> int:
     """
     The effort to put on the screen, which is ahead of the banked figure by
-    the seconds since the last report.
+    whatever this machine has measured and not yet been paid for.
+
+    worked_ms is this session's worked total as the tracker has it, which is
+    the same figure the dot draws and the same one the claim carries.
 
     For drawing. Nothing that holds an app may read this, and the daemon
     never sees it: see effort_to_draw, which does the arithmetic and carries
@@ -109,7 +112,7 @@ def drawn_from(
         now_wall_ms,
         now_boot_ms,
         boot_id,
-        idle_ms,
+        worked_ms,
     )
 
 

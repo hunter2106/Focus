@@ -121,17 +121,19 @@ class OneBadTickCostsOneTick(unittest.TestCase):
 @unittest.skipUnless(have_display(), "needs a display")
 class TheCountdownMovesWithTheDot(unittest.TestCase):
     """
-    The two ends of the lag the drawn figure exists to close.
+    The window drawing its own measurement rather than the daemon's receipt
+    for it.
 
-    The daemon's clock only moves when this window's report reaches it,
-    every five seconds. Drawn from that figure alone, the countdown sat at
-    the full block for the first five seconds of a session and kept falling
-    for five seconds after the dot had gone hollow. Both were visible from
-    a chair.
+    The timer claims a cumulative worked total every five seconds and the
+    daemon pays that backlog out one tick's span at a time, so the debt
+    stands at about five seconds for as long as you keep working. The dot
+    shows the measurement and the countdown showed the receipt, which is
+    how a screenshot came back reading 0:08 beside a countdown four seconds
+    down.
 
     A real window and a real tick, because what was wrong was the wiring:
-    the arithmetic had been right in core/effort.py for a year and nothing
-    on the screen was asking it.
+    the number was in the tracker the whole time and the countdown was not
+    asking it.
     """
 
     @classmethod
@@ -142,8 +144,9 @@ class TheCountdownMovesWithTheDot(unittest.TestCase):
             raise unittest.SkipTest(f"GTK unavailable: {error}")
         cls.overlay_module = overlay
 
-    def window_for(self, idle_ms: int, span_ms: int):
+    def window_for(self, worked_ms: int, credited_ms: int):
         from focus.boot import boot_id
+        from focus.core.activity import Record
         from focus.core.effort import EffectiveClock
         from focus.core.plan import FocusSettings, Session, SessionStart
         from focus.core.state import Allowlist, StoredState
@@ -159,45 +162,60 @@ class TheCountdownMovesWithTheDot(unittest.TestCase):
         boot_ms = self.overlay_module.now_boot_ms()
         session = Session(
             FocusSettings(focus_minutes=25, short_break_minutes=5, focus_blocks_per_set=4, sets=1),
-            SessionStart(wall_ms=wall_ms - span_ms, boot_ms=boot_ms - span_ms),
+            SessionStart(wall_ms=wall_ms - worked_ms, boot_ms=boot_ms - worked_ms),
         )
         sessions = SessionStore(box / "session.json")
         sessions.save(StoredState(session=session, allowlist=Allowlist()))
 
+        # What this machine has measured, which is what the dot draws.
+        activity = ActivityStore(box / "activity.json")
+        activity.save((
+            Record(
+                start_wall_ms=session.start.wall_ms,
+                worked_ms=worked_ms,
+                watched_ms=worked_ms,
+            ),
+        ))
+
+        # And what the daemon has paid for, which is less.
         clocks = EffectiveStore(box / "effective.json")
-        # Nothing banked, and the last report was the whole span ago. That
-        # is a session that has just started, which is the first half of
-        # what this is about.
         clocks.save(
             EffectiveClock(
                 session_start_wall_ms=session.start.wall_ms,
-                effective_ms=0,
-                updated_wall_ms=wall_ms - span_ms,
-                updated_boot_ms=boot_ms - span_ms,
+                effective_ms=credited_ms,
+                credited_total_ms=credited_ms,
+                updated_wall_ms=wall_ms,
+                updated_boot_ms=boot_ms,
                 boot_id=boot_id(),
-                moved_wall_ms=wall_ms - span_ms,
+                moved_wall_ms=wall_ms,
             )
         )
         window = self.overlay_module.Overlay(
             sessions,
             clocks=clocks,
-            tracker=Tracker(store=ActivityStore(box / "activity.json"), idle=lambda: idle_ms),
+            tracker=Tracker(store=activity, idle=lambda: 0),
         )
         self.addCleanup(window.destroy)
         quiet_senders(window)
         return window
 
-    def test_a_session_that_just_started_is_already_counting_down(self):
-        window = self.window_for(idle_ms=0, span_ms=10_000)
+    def test_the_countdown_is_the_measurement_and_not_the_receipt(self):
+        # The screenshot: eight seconds measured, four paid for. The block
+        # has eight seconds gone, not four.
+        window = self.window_for(worked_ms=8_000, credited_ms=4_000)
         window.tick()
-        shown = window.clock.get_text()
-        self.assertNotEqual("25:00", shown, "the countdown is waiting for the first report")
-        self.assertTrue(shown.startswith("24:"), shown)
+        self.assertEqual("24:52", window.clock.get_text())
 
-    def test_and_stands_still_once_you_have_stopped(self):
-        # Away for a minute, so nothing in the span counted and there is
-        # nothing to run forward through. The dot is hollow and the
-        # countdown agrees with it, which is the other half.
-        window = self.window_for(idle_ms=60_000, span_ms=10_000)
+    def test_a_session_that_just_started_is_already_counting_down(self):
+        # Four seconds in, before the first claim has been paid for at all.
+        # The countdown used to sit at the full block for five seconds.
+        window = self.window_for(worked_ms=4_000, credited_ms=0)
+        window.tick()
+        self.assertEqual("24:56", window.clock.get_text())
+
+    def test_and_stands_still_once_the_measurement_does(self):
+        # Nothing measured and nothing paid for, which is a session whose
+        # owner has not touched anything: the block is still whole.
+        window = self.window_for(worked_ms=0, credited_ms=0)
         window.tick()
         self.assertEqual("25:00", window.clock.get_text())

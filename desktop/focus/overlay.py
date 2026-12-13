@@ -2168,12 +2168,15 @@ class Overlay(Gtk.Window):
             active=self.active.load(),
             chosen=self.choices.load(),
         )
-        # Drawn after the reading and not before it, because the countdown is
-        # the banked figure plus whatever the seconds since the last report
-        # have earned, and only the tracker knows whether they were worked.
-        # The tracker itself is handed the banked figure: it decides what to
-        # write down, and nothing decides anything on a prediction.
-        drawn_ms = drawn_from(clock, session, wall_ms, boot_ms, self._boot_id, live.idle_ms)
+        # Drawn after the tracker and not before it, because the countdown is
+        # the banked figure plus the part of this machine's own measurement
+        # the daemon has not paid for yet, and the tracker is what holds that
+        # measurement. It is handed the banked figure in return: it decides
+        # what to write down, and nothing decides anything on a prediction.
+        drawn_ms = drawn_from(
+            clock, session, wall_ms, boot_ms, self._boot_id,
+            live.studied.worked_ms if live.studied else 0,
+        )
         state = overlay_state(
             session=session,
             effective_ms=drawn_ms,

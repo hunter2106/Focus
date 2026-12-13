@@ -37,6 +37,7 @@ def a_clock(effective_ms: int, stamped_boot_ms: int) -> EffectiveClock:
     return EffectiveClock(
         session_start_wall_ms=START_WALL,
         effective_ms=effective_ms,
+        credited_total_ms=effective_ms,
         updated_wall_ms=START_WALL + stamped_boot_ms - START_BOOT,
         updated_boot_ms=stamped_boot_ms,
         boot_id="abc",
@@ -48,7 +49,7 @@ class WithNoSessionThereIsNothingToSay(unittest.TestCase):
         self.assertEqual(0, effort_from(None, None, START_WALL, START_BOOT).effective_ms)
 
     def test_and_the_drawn_one_is_zero(self):
-        self.assertEqual(0, drawn_from(None, None, START_WALL, START_BOOT, "abc", 0))
+        self.assertEqual(0, drawn_from(None, None, START_WALL, START_BOOT, "abc", MINUTE))
 
 
 class WithNoClockItIsTheOldWallBehaviour(unittest.TestCase):
@@ -65,7 +66,8 @@ class WithNoClockItIsTheOldWallBehaviour(unittest.TestCase):
 
     def test_and_the_drawn_one_is_the_same_figure(self):
         drawn = drawn_from(
-            None, a_session(), START_WALL + MINUTE, START_BOOT + MINUTE, "abc", idle_ms=0
+            None, a_session(), START_WALL + MINUTE, START_BOOT + MINUTE, "abc",
+            worked_ms=MINUTE,
         )
         self.assertEqual(MINUTE, drawn)
 
@@ -76,7 +78,7 @@ class WithAClockTheDrawnFigureRunsAhead(unittest.TestCase):
         effort = effort_from(clock, a_session(), START_WALL, START_BOOT + 12 * MINUTE)
         self.assertEqual(10 * MINUTE, effort.effective_ms)
 
-    def test_the_drawn_one_adds_the_seconds_since_the_report(self):
+    def test_the_drawn_one_adds_what_has_not_been_paid_for(self):
         clock = a_clock(10 * MINUTE, START_BOOT + 12 * MINUTE)
         drawn = drawn_from(
             clock,
@@ -84,11 +86,11 @@ class WithAClockTheDrawnFigureRunsAhead(unittest.TestCase):
             START_WALL,
             START_BOOT + 12 * MINUTE + 4 * SECOND,
             "abc",
-            idle_ms=0,
+            worked_ms=10 * MINUTE + 6 * SECOND,
         )
-        self.assertEqual(10 * MINUTE + 4 * SECOND, drawn)
+        self.assertEqual(10 * MINUTE + 6 * SECOND, drawn)
 
-    def test_and_adds_nothing_once_you_have_stopped(self):
+    def test_and_adds_nothing_when_everything_has_been(self):
         clock = a_clock(10 * MINUTE, START_BOOT + 12 * MINUTE)
         drawn = drawn_from(
             clock,
@@ -96,7 +98,7 @@ class WithAClockTheDrawnFigureRunsAhead(unittest.TestCase):
             START_WALL,
             START_BOOT + 12 * MINUTE + 4 * SECOND,
             "abc",
-            idle_ms=10 * MINUTE,
+            worked_ms=10 * MINUTE,
         )
         self.assertEqual(10 * MINUTE, drawn)
 

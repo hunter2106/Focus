@@ -503,13 +503,6 @@ class Live:
     #: a value that can be compared.
     today_by_task: tuple[tuple[str, int], ...] = ()
 
-    #: How long since the last key or mouse movement, or None when there was
-    #: no reading at all. `working` is this figure against the threshold and
-    #: is what the dot draws; the figure itself is here because the countdown
-    #: needs more than the verdict. It has to know how much of the span since
-    #: the last report was worked, and that is arithmetic on the reading.
-    idle_ms: int | None = None
-
     #: The task time is being credited to right now, or empty. Carried here
     #: so the bars can show where the next second is going rather than making
     #: the window work it out again and risk disagreeing with the tracker.

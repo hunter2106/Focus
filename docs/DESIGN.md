@@ -413,20 +413,34 @@ you are not, which makes the one thing that is easy to get wrong about this,
 whether a pause is counting, visible without hovering over anything. With no
 session running it shows what the day has come to instead.
 
-**And the countdown beside the dot is drawn, not banked.** The dot is measured
-here, in this process, and changes the instant you stop. The countdown came
-from the daemon's clock, which moves only when this window's report reaches
-it, every five seconds. So for the first five seconds of a session the
-countdown sat at the full block while the dot was already counting, and for
-five seconds after you stopped it went on falling while the dot was hollow.
-Both ends were visible from a chair, and both were the same lag.
+**And the countdown beside the dot is drawn, not banked.** The dot is this
+machine's own measurement and has no lag at all. The countdown came from the
+daemon's clock, and that clock is funded by a claim: the timer sends its
+cumulative worked total every five seconds, and the daemon pays the backlog
+down by at most the span it timed itself, once a second. Five seconds of work
+arriving every five seconds is paid off at one second per second, so the debt
+never shrinks while you are working. It is not a startup transient. Measured
+on a live session: 33.3 seconds worked, 27.5 credited, and a screenshot of
+the window reading 0:08 beside a countdown four seconds down.
 
-`effort_to_draw` closes it: the banked figure, plus what the seconds since the
-last report have visibly earned, which is the ledger's own arithmetic run
-forward with the live idle reading rather than a guess. It agrees with the
-next report instead of being corrected by it. The phone has done this since
-its countdown was written, in `effortToDraw`, and the laptop simply never got
-the mirror.
+That clamp in `creditable` is the forgery floor and is not negotiable, so the
+fix is on the drawing side. `effort_to_draw` adds the debt back: the banked
+figure, plus `worked - credited_total`, which is the part of this machine's
+own measurement nobody has paid for yet. It is the same number the dot draws,
+so the two halves of the window agree by construction.
+
+It cannot be corrected downwards, which is the rule a drawn figure lives by.
+As the daemon pays, the banked term rises and the unpaid term falls by the
+same amount, so the sum stands still; and it stops the instant the ledger
+stops crediting, because it is the ledger's own figure rather than a reading
+of your hands. The baseline is `credited_total_ms` and not `effective_ms`,
+because the two come apart across a break, where the clock moves on the
+ordinary clock and nothing is credited.
+
+The phone does the same job with different arithmetic, in `effortToDraw`. Its
+ledger funds its own clock with no claim in between, so what it has to run
+forward is the span since its last sample, read against its idle figure. Same
+rule, same clamp, different debt.
 
 The rule that makes it safe is the same on both devices: **the drawing is for
 drawing**. Everything that decides reads the banked figure, because a drawn
