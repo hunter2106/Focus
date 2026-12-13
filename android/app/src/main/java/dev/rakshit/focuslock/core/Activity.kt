@@ -32,12 +32,17 @@ import org.json.JSONObject
 /**
  * How long a stillness has to last before it stops counting.
  *
- * Ten seconds is the forgiving end of what was asked for. It is also short
- * enough to be honest: reading a page without touching the screen will be
- * scored as not working, and that is a real limit of measuring attention
- * through a touchscreen rather than a bug to be tuned away.
+ * Fifteen seconds, and the same fifteen everywhere: it is also how long the
+ * clock may stand still before the timer says so, in QUIET_MS. Two numbers
+ * for one pause meant nothing on screen agreed about when a pause had become
+ * an absence.
+ *
+ * It is the forgiving end of what was asked for, and still short enough to
+ * be honest: reading a page without touching the screen will be scored as
+ * not working, and that is a real limit of measuring attention through a
+ * touchscreen rather than a bug to be tuned away.
  */
-const val IDLE_THRESHOLD_MS = 10_000L
+const val IDLE_THRESHOLD_MS = 15_000L
 val THRESHOLD_RANGE = 5_000L..120_000L
 
 /**

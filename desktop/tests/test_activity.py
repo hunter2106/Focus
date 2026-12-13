@@ -63,9 +63,9 @@ class CreditingASpan(unittest.TestCase):
         self.assertEqual((worked, watched), (1_000, 1_000))
 
     def test_stopping_partway_credits_only_the_part_under_the_threshold(self):
-        # Last input was at 0. The threshold runs out at 10_000, which is half
+        # Last input was at 0. The threshold runs out at 15_000, which is half
         # way through this span, so half of it counts.
-        worked, watched = credit_ms(Sample(9_500, 9_500), Sample(10_500, 10_500))
+        worked, watched = credit_ms(Sample(14_500, 14_500), Sample(15_500, 15_500))
         self.assertEqual((worked, watched), (500, 1_000))
 
     def test_being_away_already_credits_nothing_worked_but_still_watched(self):

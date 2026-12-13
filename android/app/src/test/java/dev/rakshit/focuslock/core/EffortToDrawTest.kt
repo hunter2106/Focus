@@ -79,7 +79,7 @@ class EffortToDrawTest {
     @Test
     fun `a touch inside the threshold is worth the whole span`() {
         // Six seconds since the report and the last touch four seconds ago.
-        // Every instant in those six seconds had an input less than ten
+        // Every instant in those six seconds had an input less than fifteen
         // seconds behind it, so all six count. This is the same property the
         // ledger has: one keypress is worth one threshold.
         assertEquals(
@@ -90,12 +90,12 @@ class EffortToDrawTest {
 
     @Test
     fun `a hand that stopped part way through the span earns part of it`() {
-        // Six seconds since the report, and the last touch fourteen seconds
+        // Six seconds since the report, and the last touch nineteen seconds
         // ago. The threshold ran out four seconds ago, so the instants that
         // counted are the first two of the six.
         assertEquals(
             62_000L,
-            drawn(clock(60_000L), sinceMs = 6_000L, idleMs = 14_000L),
+            drawn(clock(60_000L), sinceMs = 6_000L, idleMs = 19_000L),
         )
     }
 

@@ -16,6 +16,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from tests.isolation import isolate_home
 
 from focus import cli
+from focus.core.activity import IDLE_THRESHOLD_MS
 from focus.core.holding import DEFAULT_HOLDER
 
 
@@ -619,9 +620,12 @@ class ShowingHowMuchYouActuallyWorked(unittest.TestCase):
         ])
 
     def test_it_says_what_counts_as_working(self):
+        # Against the threshold itself rather than a number typed twice. The
+        # line exists to tell you where the cut off is, so the one way it can
+        # be wrong is by naming a figure the code does not use.
         code, out, _ = self._run(["studied"])
         self.assertEqual(code, 0)
-        self.assertIn("10 seconds", out)
+        self.assertIn(f"{IDLE_THRESHOLD_MS // 1000} seconds", out)
 
     def test_with_nothing_recorded_it_names_the_file_it_looked_in(self):
         code, out, _ = self._run(["studied"])

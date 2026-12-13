@@ -186,7 +186,7 @@ private fun ActiveSession?.faceNow(effectiveMs: Long, nowWallMs: Long): TimerFac
  * Read only: the foreground service owns the measuring, and a second thing
  * adding up the same spans would be a second answer. This turns what it has
  * written down into the line on the screen, and adds the one fact that is not
- * in the store, whether the phone was touched in the last ten seconds.
+ * in the store, whether the phone was touched in the last fifteen seconds.
  *
  * Every second rather than every five, because the service's sampling interval
  * is about what it costs to wake a sleeping phone and this is about a screen

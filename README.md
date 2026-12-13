@@ -20,7 +20,7 @@ on the Play Store, which rejects accessibility-based blockers.
 
 | | |
 | --- | --- |
-| **The effort clock** | A focus phase advances only while you are active. Idle over 10 seconds earns nothing. |
+| **The effort clock** | A focus phase advances only while you are active. Idle over 15 seconds earns nothing. |
 | **One stored number** | Phase, time left, segments and blocking are all derived from the effort banked. They cannot disagree. |
 | **A forgery floor** | Every claim is clamped to a span the daemon timed on its own monotonic clock. A liar does no better than wall-clock behaviour. |
 | **Fails open** | No session, or an unreachable daemon, means nothing is blocked. A blocker stuck on is worse than one stuck off. |

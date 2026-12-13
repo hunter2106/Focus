@@ -65,7 +65,7 @@ import kotlinx.coroutines.withContext
  * a break keeps its real one because a break still ends at a time.
  *
  * The tracking does need a tick, and that is a real cost rather than an
- * oversight. "You stopped touching the phone ten seconds ago" cannot be
+ * oversight. "You stopped touching the phone fifteen seconds ago" cannot be
  * computed from a start time; it has to be looked at while nothing is
  * happening, because the absence of input is the whole measurement. So a
  * sampling loop runs for the length of a session and only for its length, at

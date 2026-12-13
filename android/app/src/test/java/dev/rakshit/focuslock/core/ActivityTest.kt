@@ -220,7 +220,7 @@ class ActivityTest {
 
     @Test
     fun `the instant the threshold is reached does not count`() {
-        // Strictly less than, so ten seconds of stillness is already away.
+        // Strictly less than, so fifteen seconds of stillness is already away.
         // Off by one here would quietly add a second to every stop.
         assertTrue(isWorking(IDLE_THRESHOLD_MS - 1))
         assertFalse(isWorking(IDLE_THRESHOLD_MS))
