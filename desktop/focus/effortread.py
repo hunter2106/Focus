@@ -21,7 +21,7 @@ thing for a moment, which is visible and harmless.
 
 from __future__ import annotations
 
-from .core.effort import EffectiveClock, Effort
+from .core.effort import EffectiveClock, Effort, effort_to_draw
 from .core.plan import Session, elapsed_ms
 from .store import EffectiveStore
 
@@ -38,15 +38,21 @@ def clock_now(
     return store.for_session(session.start.wall_ms)
 
 
-def effort_now(
+def effort_from(
+    clock: EffectiveClock | None,
     session: Session | None,
     now_wall_ms: int,
     now_boot_ms: int,
-    clocks: EffectiveStore | None = None,
 ) -> Effort:
     """
     The effort banked for this session and the wall time it took, or the
     wall clock answer to both if nobody has said.
+
+    Takes the clock rather than fetching one, for the callers that need more
+    than one answer out of the same reading. The floating timer is the case:
+    it draws a countdown and feeds a tracker in the same tick, and reading
+    the file twice there is how the two came to disagree about which second
+    it was.
 
     The fallback is the old behaviour exactly: elapsed time as the effort,
     and the focus part of that elapsed time as its cost, which is what the
@@ -55,13 +61,56 @@ def effort_now(
     """
     if session is None:
         return Effort()
-    clock = clock_now(session, clocks)
     if clock is None:
         return Effort.from_elapsed(
             session.settings.build_plan(),
             elapsed_ms(session.start, now_wall_ms, now_boot_ms),
         )
     return clock.effort
+
+
+def effort_now(
+    session: Session | None,
+    now_wall_ms: int,
+    now_boot_ms: int,
+    clocks: EffectiveStore | None = None,
+) -> Effort:
+    """The same answer for a caller that has no clock in hand."""
+    return effort_from(clock_now(session, clocks), session, now_wall_ms, now_boot_ms)
+
+
+def drawn_from(
+    clock: EffectiveClock | None,
+    session: Session | None,
+    now_wall_ms: int,
+    now_boot_ms: int,
+    boot_id: str,
+    idle_ms: int | None,
+) -> int:
+    """
+    The effort to put on the screen, which is ahead of the banked figure by
+    the seconds since the last report.
+
+    For drawing. Nothing that holds an app may read this, and the daemon
+    never sees it: see effort_to_draw, which does the arithmetic and carries
+    the argument.
+
+    With no clock there is nothing to predict. The fallback is wall elapsed,
+    which is already live to the millisecond, so a checkout with no daemon
+    draws exactly what it drew before.
+    """
+    if session is None:
+        return 0
+    if clock is None:
+        return effort_from(None, session, now_wall_ms, now_boot_ms).effective_ms
+    return effort_to_draw(
+        clock,
+        session.settings.build_plan(),
+        now_wall_ms,
+        now_boot_ms,
+        boot_id,
+        idle_ms,
+    )
 
 
 def effective_now(

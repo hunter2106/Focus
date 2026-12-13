@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import Callable, Protocol
 
 from . import cgroups
+from .boot import boot_id
 from .claims import ClaimBox
 from .core.holding import DEFAULT_HOLDER
 from .core.effort import (
@@ -40,12 +41,6 @@ from .store import EffectiveStore, SessionStore, TokenStore, UnlockStore
 def now_wall_ms() -> int:
     return int(time.time() * 1000)
 
-
-#: Where the kernel says which boot this is. A new value means the machine
-#: restarted, which is a different thing from a long suspend and has to be
-#: told apart from one: the boot clock restarts across the first and keeps
-#: counting across the second.
-BOOT_ID_PATH = "/proc/sys/kernel/random/boot_id"
 
 #: How often the effort clock reaches the disk while it is moving.
 #:
@@ -80,22 +75,6 @@ CLOCK_HEARTBEAT_MS = 5_000
 #: passed; said every tick it is the noise that made the journal useless. Five
 #: minutes leaves a handful of lines whose timestamps show how long it lasted.
 QUIET_REPEAT_MS = 5 * 60_000
-
-
-def boot_id() -> str:
-    """
-    This boot's identifier, or an empty string if it cannot be read.
-
-    Empty is handled rather than fatal. A clock that cannot tell whether the
-    machine rebooted falls back to the boot clock, which after a reboot is
-    smaller than it was and therefore measures no span, so the failure costs
-    a stalled clock rather than a wrong one.
-    """
-    try:
-        with open(BOOT_ID_PATH, "r") as handle:
-            return handle.read().strip()
-    except OSError:
-        return ""
 
 
 def now_boot_ms() -> int:

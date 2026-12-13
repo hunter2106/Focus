@@ -387,6 +387,7 @@ class Tracker:
                 worked_today_ms=today[0],
                 note=self._note,
                 today_by_task=today[1],
+                idle_ms=idle_ms,
             )
 
         key = int(session.start.wall_ms)
@@ -422,6 +423,7 @@ class Tracker:
             note=self._note,
             today_by_task=today[1],
             chosen=credited_to,
+            idle_ms=idle_ms,
         )
 
     def _credited_to(

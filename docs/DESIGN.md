@@ -407,6 +407,30 @@ you are not, which makes the one thing that is easy to get wrong about this,
 whether a pause is counting, visible without hovering over anything. With no
 session running it shows what the day has come to instead.
 
+**And the countdown beside the dot is drawn, not banked.** The dot is measured
+here, in this process, and changes the instant you stop. The countdown came
+from the daemon's clock, which moves only when this window's report reaches
+it, every five seconds. So for the first five seconds of a session the
+countdown sat at the full block while the dot was already counting, and for
+five seconds after you stopped it went on falling while the dot was hollow.
+Both ends were visible from a chair, and both were the same lag.
+
+`effort_to_draw` closes it: the banked figure, plus what the seconds since the
+last report have visibly earned, which is the ledger's own arithmetic run
+forward with the live idle reading rather than a guess. It agrees with the
+next report instead of being corrected by it. The phone has done this since
+its countdown was written, in `effortToDraw`, and the laptop simply never got
+the mirror.
+
+The rule that makes it safe is the same on both devices: **the drawing is for
+drawing**. Everything that decides reads the banked figure, because a drawn
+one is ahead of what the daemon has agreed to and a block released on a
+prediction is the one failure this project cannot have. The tracker is handed
+the banked figure, the daemon never sees the drawn one at all, and a test
+walks the sources to keep it that way. The clamp stops one millisecond short
+of each phase boundary, so the window can never flip to a break while the
+figure holding your apps still says focus.
+
 The numbers live in `~/.local/state/focus/activity.json`, mode 0600, keyed by
 the session's start on the wall clock. Not beside the session in `/etc/focus`,
 which is root owned so that a session cannot be ended without a password:

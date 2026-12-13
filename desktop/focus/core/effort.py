@@ -52,7 +52,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from .activity import REPORT_STALE_MS, focus_elapsed_ms, format_worked
+from .activity import (
+    IDLE_THRESHOLD_MS,
+    MAX_GAP_MS,
+    REPORT_STALE_MS,
+    Sample,
+    credit_ms,
+    focus_elapsed_ms,
+    format_worked,
+)
 from .plan import FocusPlan
 
 VERSION = 1
@@ -627,3 +635,81 @@ def describe_clock(
     if quiet > quiet_ms:
         return f"Waiting on you · nothing counted for {format_worked(quiet)}"
     return "Counting while you work"
+
+
+def effort_to_draw(
+    clock: EffectiveClock | None,
+    plan: FocusPlan,
+    now_wall_ms: int,
+    now_boot_ms: int,
+    boot_id: str,
+    idle_ms: int | None,
+    threshold_ms: int = IDLE_THRESHOLD_MS,
+    max_gap_ms: int = MAX_GAP_MS,
+) -> int:
+    """
+    The effort to draw at this instant: what is banked, plus what the seconds
+    since the last report have visibly earned.
+
+    For drawing, and for nothing else. Every decision that holds an app reads
+    the banked figure, because this one is ahead of what the daemon has
+    agreed to, and a block released on a prediction is the one failure this
+    project cannot have.
+
+    Why it exists: the window reports every five seconds and the daemon pays
+    the backlog out a tick at a time, so the countdown drawn from the banked
+    figure started five seconds after the session did and kept moving for
+    five seconds after you stopped. Both ends were visible beside the dot,
+    which is measured here and moves at once. The arithmetic below is the
+    ledger's own, run forward from the clock's stamp with the live idle
+    reading, so it agrees with the next report rather than guessing at it,
+    and a figure drawn this way is reached and overwritten rather than
+    corrected.
+
+    The mirror of effortToDraw in core/Effort.kt, tested in each language
+    rather than pinned by the shared fixture, for the reason the fixture's
+    own writer gives about EffectiveClock: the span this works from comes
+    from platform clocks, CLOCK_BOOTTIME and a boot_id here, elapsedRealtime
+    and no boot_id there. What the two must agree about to the millisecond
+    is credit_ms, and that is pinned.
+
+    The clamp is the whole safety argument: it stops one millisecond short of the boundary
+    rather than on it. Landing exactly on a boundary is landing in the next
+    phase with nothing elapsed in it, so a prediction that reached it would
+    flip the window to a break while the banked figure, which is what holds
+    the apps, still said focus.
+    """
+    if clock is None:
+        return 0
+    banked = clock.effective_ms
+    # Over means over. There is no phase left to fill, and the only honest
+    # reading of a finished plan is the figure that finished it.
+    snapshot = plan.snapshot_at(banked)
+    if snapshot is None:
+        return banked
+    span = clock.span_since(now_wall_ms, now_boot_ms, boot_id)
+    # A span nobody watched is not evidence of work, and a clock that was
+    # never stamped has no span at all. Both draw what is banked, which is
+    # why a dead daemon freezes the countdown rather than running it on.
+    if span <= 0 or span > max_gap_ms:
+        return banked
+    if not snapshot.kind.is_focus:
+        # A break runs on the ordinary clock, so every millisecond counts and
+        # no reading of your hands is involved.
+        earned = span
+    elif idle_ms is None:
+        # No reading is a third answer, distinct from "you were away". It
+        # credits nothing, exactly as the ledger treats it.
+        earned = 0
+    else:
+        # The earlier sample carries the instant only. credit_ms works from
+        # the later sample's last input, so the earlier sample's own idle
+        # figure is not part of the arithmetic and inventing one would
+        # suggest it was.
+        earned, _ = credit_ms(
+            Sample(now_boot_ms - span, 0),
+            Sample(now_boot_ms, idle_ms),
+            threshold_ms=threshold_ms,
+            max_gap_ms=max_gap_ms,
+        )
+    return banked + min(earned, max(0, snapshot.remaining_ms - 1))

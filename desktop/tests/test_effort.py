@@ -15,6 +15,7 @@ before this file existed. Everything else here is arithmetic.
 
 import unittest
 
+from focus.core.activity import IDLE_THRESHOLD_MS, MAX_GAP_MS
 from focus.core.effort import (
     CLAIM_BANK_MS,
     CLAIM_STALE_MS,
@@ -27,6 +28,7 @@ from focus.core.effort import (
     creditable,
     decode,
     describe_clock,
+    effort_to_draw,
     encode,
     outstanding,
     spend,
@@ -765,3 +767,152 @@ class TheStampSurvivesTheRoundTrip(unittest.TestCase):
         restored = decode(raw)
         self.assertIsNotNone(restored)
         self.assertEqual(50_000, restored.moved_wall_ms)
+
+
+class TheFigureOnTheScreen(unittest.TestCase):
+    """
+    effort_to_draw, which is the banked figure plus what the seconds since
+    the last report have visibly earned.
+
+    It exists because the two halves of the window disagreed. The dot is
+    measured here and moves at once; the countdown came from the daemon's
+    clock, which only moves when this window's report reaches it. So the
+    countdown began five seconds after the session did and went on falling
+    for five seconds after you stopped, with the dot already hollow beside
+    it. Every number below is one of those two moments.
+
+    The threshold is passed in rather than taken from the default, because
+    these are statements about the arithmetic and not about where the
+    threshold happens to sit this year.
+    """
+
+    THRESHOLD = 15 * SECOND
+
+    def clock(self, effective_ms=0, **kwargs):
+        base = dict(
+            session_start_wall_ms=1_000,
+            effective_ms=effective_ms,
+            updated_wall_ms=50_000,
+            updated_boot_ms=900_000,
+            boot_id="abc",
+        )
+        base.update(kwargs)
+        return EffectiveClock(**base)
+
+    def drawn(self, clock, after_ms, idle_ms, effective_ms=0):
+        return effort_to_draw(
+            clock,
+            PLAN,
+            now_wall_ms=50_000 + after_ms,
+            now_boot_ms=900_000 + after_ms,
+            boot_id="abc",
+            idle_ms=idle_ms,
+            threshold_ms=self.THRESHOLD,
+        )
+
+    def test_a_session_that_just_started_is_already_counting(self):
+        # The first report is five seconds away. Before this the countdown
+        # sat at the full block for all five of them.
+        self.assertEqual(4 * SECOND, self.drawn(self.clock(), 4 * SECOND, idle_ms=0))
+
+    def test_it_stops_the_instant_the_threshold_runs_out(self):
+        # Four seconds since the report, and the last key was nineteen
+        # seconds ago, so the threshold ran out four seconds ago and none of
+        # this span counted. The dot is hollow and the countdown has stopped,
+        # which is the whole point: the same instant decides both.
+        self.assertEqual(0, self.drawn(self.clock(), 4 * SECOND, idle_ms=19 * SECOND))
+
+    def test_a_pause_part_way_through_earns_the_part_before_it(self):
+        # Six seconds of span, the last key seventeen ago: the threshold ran
+        # out two seconds ago, so four of the six counted.
+        self.assertEqual(4 * SECOND, self.drawn(self.clock(), 6 * SECOND, idle_ms=17 * SECOND))
+
+    def test_a_pause_under_the_threshold_still_counts(self):
+        self.assertEqual(
+            6 * SECOND, self.drawn(self.clock(), 6 * SECOND, idle_ms=self.THRESHOLD - 1)
+        )
+
+    def test_it_is_added_to_what_is_banked(self):
+        banked = 12 * MINUTE
+        self.assertEqual(
+            banked + 3 * SECOND,
+            self.drawn(self.clock(banked), 3 * SECOND, idle_ms=0),
+        )
+
+    def test_a_break_runs_on_the_ordinary_clock(self):
+        # No reading of your hands is involved in resting, so the whole span
+        # counts and an idle hour would too.
+        banked = FOCUS_MS + MINUTE
+        self.assertEqual(
+            banked + 9 * SECOND,
+            self.drawn(self.clock(banked), 9 * SECOND, idle_ms=HOUR),
+        )
+
+    def test_no_reading_at_all_draws_what_is_banked(self):
+        # Distinct from being away: nothing is known, so nothing is claimed.
+        self.assertEqual(MINUTE, self.drawn(self.clock(MINUTE), 4 * SECOND, idle_ms=None))
+
+    def test_a_span_nobody_watched_draws_what_is_banked(self):
+        # Longer than MAX_GAP_MS means the daemon stopped, the machine
+        # suspended, or this window was killed. A frozen countdown is the
+        # honest answer and the one that says something is wrong.
+        self.assertEqual(
+            MINUTE, self.drawn(self.clock(MINUTE), MAX_GAP_MS + 1, idle_ms=0)
+        )
+
+    def test_a_clock_that_was_never_stamped_draws_what_is_banked(self):
+        never = EffectiveClock(session_start_wall_ms=1_000, effective_ms=MINUTE)
+        self.assertEqual(
+            MINUTE,
+            effort_to_draw(never, PLAN, 50_000, 900_000, "abc", idle_ms=0),
+        )
+
+    def test_no_clock_at_all_draws_nothing(self):
+        self.assertEqual(0, effort_to_draw(None, PLAN, 50_000, 900_000, "abc", 0))
+
+    def test_a_finished_plan_draws_the_figure_that_finished_it(self):
+        over = PLAN.total_ms + MINUTE
+        self.assertEqual(over, self.drawn(self.clock(over), 4 * SECOND, idle_ms=0))
+
+    def test_it_never_reaches_the_boundary_of_the_phase_it_is_in(self):
+        # The clamp, and the whole safety argument. Landing exactly on a
+        # boundary is landing in the next phase, so a prediction that reached
+        # it would flip the window to a break while the daemon, which holds
+        # the apps, still said focus. One millisecond short is invisible.
+        banked = FOCUS_MS - SECOND
+        self.assertEqual(
+            FOCUS_MS - 1,
+            self.drawn(self.clock(banked), 10 * SECOND, idle_ms=0),
+        )
+
+    def test_and_the_phase_it_draws_is_still_the_banked_one(self):
+        banked = FOCUS_MS - SECOND
+        drawn = self.drawn(self.clock(banked), 10 * SECOND, idle_ms=0)
+        self.assertEqual(PLAN.snapshot_at(banked).index, PLAN.snapshot_at(drawn).index)
+
+    def test_it_defaults_to_the_threshold_the_rest_of_the_code_uses(self):
+        # The one argument with a default. A prediction generous with the
+        # threshold would credit a pause the ledger does not, and the figure
+        # would be corrected downwards on the next report, which is the one
+        # thing a drawn figure must never do.
+        #
+        # One second of span, and the last input a second further back than
+        # the threshold allows, so it ran out exactly as the span began.
+        away = IDLE_THRESHOLD_MS + SECOND
+        self.assertEqual(
+            0,
+            effort_to_draw(
+                self.clock(), PLAN, 50_000 + SECOND, 900_000 + SECOND, "abc",
+                idle_ms=away,
+            ),
+        )
+        # And the same instant counts under a threshold two seconds longer,
+        # which is what says the figure above came from the default rather
+        # than from the arithmetic refusing everything.
+        self.assertEqual(
+            SECOND,
+            effort_to_draw(
+                self.clock(), PLAN, 50_000 + SECOND, 900_000 + SECOND, "abc",
+                idle_ms=away, threshold_ms=IDLE_THRESHOLD_MS + 2 * SECOND,
+            ),
+        )
