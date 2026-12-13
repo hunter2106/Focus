@@ -116,3 +116,88 @@ class OneBadTickCostsOneTick(unittest.TestCase):
         self.window.history.note = ""
         self.window.tick()
         self.assertEqual([], self.said)
+
+
+@unittest.skipUnless(have_display(), "needs a display")
+class TheCountdownMovesWithTheDot(unittest.TestCase):
+    """
+    The two ends of the lag the drawn figure exists to close.
+
+    The daemon's clock only moves when this window's report reaches it,
+    every five seconds. Drawn from that figure alone, the countdown sat at
+    the full block for the first five seconds of a session and kept falling
+    for five seconds after the dot had gone hollow. Both were visible from
+    a chair.
+
+    A real window and a real tick, because what was wrong was the wiring:
+    the arithmetic had been right in core/effort.py for a year and nothing
+    on the screen was asking it.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from focus import overlay
+        except (ImportError, ValueError) as error:
+            raise unittest.SkipTest(f"GTK unavailable: {error}")
+        cls.overlay_module = overlay
+
+    def window_for(self, idle_ms: int, span_ms: int):
+        from focus.boot import boot_id
+        from focus.core.effort import EffectiveClock
+        from focus.core.plan import FocusSettings, Session, SessionStart
+        from focus.core.state import Allowlist, StoredState
+        from focus.store import EffectiveStore, SessionStore
+        from focus.tracking import ActivityStore, Tracker
+
+        isolate_home(self)
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        box = Path(directory.name)
+
+        wall_ms = self.overlay_module.now_wall_ms()
+        boot_ms = self.overlay_module.now_boot_ms()
+        session = Session(
+            FocusSettings(focus_minutes=25, short_break_minutes=5, focus_blocks_per_set=4, sets=1),
+            SessionStart(wall_ms=wall_ms - span_ms, boot_ms=boot_ms - span_ms),
+        )
+        sessions = SessionStore(box / "session.json")
+        sessions.save(StoredState(session=session, allowlist=Allowlist()))
+
+        clocks = EffectiveStore(box / "effective.json")
+        # Nothing banked, and the last report was the whole span ago. That
+        # is a session that has just started, which is the first half of
+        # what this is about.
+        clocks.save(
+            EffectiveClock(
+                session_start_wall_ms=session.start.wall_ms,
+                effective_ms=0,
+                updated_wall_ms=wall_ms - span_ms,
+                updated_boot_ms=boot_ms - span_ms,
+                boot_id=boot_id(),
+                moved_wall_ms=wall_ms - span_ms,
+            )
+        )
+        window = self.overlay_module.Overlay(
+            sessions,
+            clocks=clocks,
+            tracker=Tracker(store=ActivityStore(box / "activity.json"), idle=lambda: idle_ms),
+        )
+        self.addCleanup(window.destroy)
+        quiet_senders(window)
+        return window
+
+    def test_a_session_that_just_started_is_already_counting_down(self):
+        window = self.window_for(idle_ms=0, span_ms=10_000)
+        window.tick()
+        shown = window.clock.get_text()
+        self.assertNotEqual("25:00", shown, "the countdown is waiting for the first report")
+        self.assertTrue(shown.startswith("24:"), shown)
+
+    def test_and_stands_still_once_you_have_stopped(self):
+        # Away for a minute, so nothing in the span counted and there is
+        # nothing to run forward through. The dot is hollow and the
+        # countdown agrees with it, which is the other half.
+        window = self.window_for(idle_ms=60_000, span_ms=10_000)
+        window.tick()
+        self.assertEqual("25:00", window.clock.get_text())

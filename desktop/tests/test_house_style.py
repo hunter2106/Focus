@@ -166,3 +166,60 @@ class AWindowTestNeverReadsTheRealHome(unittest.TestCase):
             self.assertEqual(
                 pathlib.Path("/tmp/nowhere/focus/overlay.json"), position_path()
             )
+
+
+class ThePredictionStaysOnTheScreen(unittest.TestCase):
+    """
+    The mirror of DrawnEffortStaysOnScreenTest on the phone.
+
+    effort_to_draw runs the clock forward from the last report so the
+    countdown moves with the dot rather than five seconds behind it. It is
+    ahead of what the daemon has agreed to, so it must reach the screen and
+    nothing else. A block released on a prediction is the one failure this
+    project cannot have, and the way it would happen is somebody reaching
+    for the figure that happens to be in scope.
+
+    Structural, because the rule is about which process may hold the value
+    and not about today's call sites.
+    """
+
+    #: The window draws, and the two readers it draws through. Everything
+    #: else here either enforces something or reports to something that does.
+    ALLOWED = {"overlay.py", "effortread.py", "effort.py"}
+
+    def python_sources(self):
+        root = repo_root() / "desktop" / "focus"
+        return sorted(path for path in root.rglob("*.py"))
+
+    def test_only_the_window_and_its_readers_name_the_prediction(self):
+        offenders = []
+        for path in self.python_sources():
+            if path.name in self.ALLOWED:
+                continue
+            text = path.read_text()
+            for name in ("effort_to_draw", "drawn_from"):
+                if name in text:
+                    offenders.append(f"{path.name} names {name}")
+        self.assertEqual(
+            offenders, [],
+            "A drawn figure is ahead of what the daemon has agreed to, so "
+            "only the window may see it:\n" + "\n".join(offenders),
+        )
+
+    def test_the_daemon_holds_apps_on_the_banked_figure(self):
+        # Named rather than left to the sweep above, because this is the one
+        # file where getting it wrong ends a focus block early.
+        daemon = (repo_root() / "desktop" / "focus" / "daemon.py").read_text()
+        # assertFalse rather than assertNotIn, which prints the whole file
+        # it searched when it fails.
+        for name in ("effort_to_draw", "drawn_from"):
+            self.assertFalse(name in daemon, f"the daemon must not see {name}")
+
+    def test_the_window_draws_the_prediction_rather_than_the_banked_figure(self):
+        # The other direction, and the one the countdown's lag was. Every
+        # figure the window renders comes from one variable, so this pins
+        # which variable that is.
+        overlay = (repo_root() / "desktop" / "focus" / "overlay.py").read_text()
+        self.assertIn("drawn_ms = drawn_from(", overlay)
+        self.assertIn("effective_ms=drawn_ms", overlay)
+        self.assertIn("segments_for(session, drawn_ms)", overlay)

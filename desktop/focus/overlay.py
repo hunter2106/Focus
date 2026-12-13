@@ -95,7 +95,14 @@ from .single import (  # noqa: E402
     knock,
 )
 from .daemon import now_boot_ms, now_wall_ms  # noqa: E402
-from .effortread import effective_now, effort_now  # noqa: E402
+from .boot import boot_id  # noqa: E402
+from .effortread import (  # noqa: E402
+    clock_now,
+    drawn_from,
+    effective_now,
+    effort_from,
+    effort_now,
+)
 from .store import EffectiveStore, SessionStore  # noqa: E402
 from .tracking import (  # noqa: E402
     ActiveStore,
@@ -717,6 +724,11 @@ class Overlay(Gtk.Window):
         # it is, and falls back to wall elapsed when there is no daemon, so
         # a checkout with nothing installed still shows a timer.
         self.clocks = clocks if clocks is not None else EffectiveStore()
+        # Read once, because the only thing that changes it is a reboot, and
+        # a reboot takes this window with it. It says whether the boot clock
+        # in the file can be compared with the boot clock now, which is what
+        # turns a stamp into a span the countdown can run forward through.
+        self._boot_id = boot_id()
         # This process is the one that counts the time, and it is the only one
         # that may: two of them would credit the same second twice. It is this
         # one because it is single instanced by the lock claimed in main()
@@ -2131,14 +2143,8 @@ class Overlay(Gtk.Window):
         # Read once here and passed down, like the clock beside it, so the
         # countdown, the strip and the tracker cannot disagree about how far
         # through the session they are within one tick.
-        effort = effort_now(session, wall_ms, boot_ms, self.clocks)
-        effort_ms = effort.effective_ms
-        state = overlay_state(
-            session=session,
-            effective_ms=effort_ms,
-            now_wall_ms=wall_ms,
-            blocking=stored.allowlist.freeze if stored else (),
-        )
+        clock = clock_now(session, self.clocks)
+        effort = effort_from(clock, session, wall_ms, boot_ms)
         # A session that arrived from the phone brings the task the phone
         # insisted on before it would start. Taking it as the choice here is
         # what makes the two devices credit the same hours to the same thing;
@@ -2162,8 +2168,20 @@ class Overlay(Gtk.Window):
             active=self.active.load(),
             chosen=self.choices.load(),
         )
+        # Drawn after the reading and not before it, because the countdown is
+        # the banked figure plus whatever the seconds since the last report
+        # have earned, and only the tracker knows whether they were worked.
+        # The tracker itself is handed the banked figure: it decides what to
+        # write down, and nothing decides anything on a prediction.
+        drawn_ms = drawn_from(clock, session, wall_ms, boot_ms, self._boot_id, live.idle_ms)
+        state = overlay_state(
+            session=session,
+            effective_ms=drawn_ms,
+            now_wall_ms=wall_ms,
+            blocking=stored.allowlist.freeze if stored else (),
+        )
         self.apply(state)
-        self.apply_segments(segments_for(session, effort_ms))
+        self.apply_segments(segments_for(session, drawn_ms))
         board = bars_for(self.days.get(), live)
         self.apply_badge(studied_badge(live))
         self.apply_day(board.day)
