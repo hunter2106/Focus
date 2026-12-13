@@ -334,8 +334,14 @@ kitchen. So the floating timer also tracks whether you were there, and reports i
 the same window.
 
 The rule is one sentence. You are working at an instant when your last key
-press or mouse movement was less than ten seconds ago. Everything else follows
-from that, and the threshold appears in exactly one place.
+press or mouse movement was less than fifteen seconds ago. Everything else
+follows from that, and the threshold appears in exactly one place.
+
+Fifteen rather than ten because it is also `QUIET_MS`, the silence after which
+the timer says it is waiting on you. With ten, one pause had two numbers: the
+dot went hollow at ten seconds and the line beneath it counted the silence
+from fifteen, so nothing on screen agreed about when a pause had become an
+absence.
 
 Wayland is why this needs explaining. An ordinary application has no way to
 watch input it did not receive, which is the right decision and is what makes
@@ -415,7 +421,7 @@ must never cost a password.
 
 What it cannot do: reading a page of a book without touching anything is
 scored as not working. That is a real limit of measuring attention through a
-keyboard rather than something to be tuned away, and ten seconds is the
+keyboard rather than something to be tuned away, and fifteen seconds is the
 forgiving end of the range it is meant to sit in.
 
 ### The day's tasks, and how its hours divide
@@ -2007,7 +2013,7 @@ minutes you were at the desk for. The phone now keeps them too.
 
 The arithmetic is the laptop's, mirrored in `core/Activity.kt` and pinned by
 `activity.json`. The rule is stated once, in `isWorking`: you are here at an
-instant when your last input was less than ten seconds ago. `creditMs` is the
+instant when your last input was less than fifteen seconds ago. `creditMs` is the
 whole measurement, four lines, and the credit for a span is a single clamp
 rather than three branches with three chances to be wrong.
 
@@ -2051,8 +2057,8 @@ plainly:
   that reached it would have flipped the screen to a break while the apps were
   still held. A millisecond is invisible, and it leaves the phase index in the
   hands of the figure both devices share.
-- **It samples, so it ticks.** "You stopped touching the phone ten seconds
-  ago" cannot be computed from a start time; the absence of input has to be
+- **It samples, so it ticks.** "You stopped touching the phone fifteen
+  seconds ago" cannot be computed from a start time; the absence of input has to be
   looked at while nothing is happening. So `FocusService` runs a loop for the
   length of a session and only for its length, at five seconds against the
   laptop's one, because the laptop was already ticking for its clock and this
@@ -2063,7 +2069,7 @@ plainly:
   a timer, because `InputWatch` refuses input with the screen off and a sample
   taken then can find nothing. That is strictly less work than before, which
   ran the loop through screen off in order to credit nothing.
-- **Reading without touching reads as away.** Ten seconds of stillness is
+- **Reading without touching reads as away.** Fifteen seconds of stillness is
   already away, and that is the forgiving end of what was asked for. It is a
   real limit of measuring attention through a touchscreen, not a number to be
   tuned until the figures look nicer.

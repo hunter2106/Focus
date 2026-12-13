@@ -74,9 +74,11 @@ CLAIM_STALE_MS = REPORT_STALE_MS
 #: How long the clock may stand still before it is worth saying out loud.
 #:
 #: A reporter speaks every five seconds and calls you present if your last
-#: input was under ten seconds ago, so fifteen seconds of nothing credited is
-#: the first moment that cannot be sampling slack. Below it, saying "waiting
-#: on you" would blink on every pause for thought.
+#: input was under fifteen seconds ago, so fifteen seconds with nothing
+#: credited is three reporting intervals of silence and cannot be sampling
+#: slack. Below it, saying "waiting on you" would blink on every pause for
+#: thought. The same fifteen as IDLE_THRESHOLD_MS, deliberately: one pause,
+#: one number, and the timer stops counting and starts saying so in step.
 QUIET_MS = 15_000
 
 

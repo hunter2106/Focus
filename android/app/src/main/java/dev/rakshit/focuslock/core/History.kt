@@ -80,10 +80,11 @@ fun stateFor(
 /**
  * One day's bar.
  *
- * workedMs is the part of the day your last input was under ten seconds ago.
- * watchedMs is the part something was actually looking, which is not the same
- * as the part of the day that passed: a focus block the tracker never saw is
- * neither worked nor watched, because nothing was there to have an opinion.
+ * workedMs is the part of the day your last input was under fifteen seconds
+ * ago. watchedMs is the part something was actually looking, which is not
+ * the same as the part of the day that passed: a focus block the tracker
+ * never saw is neither worked nor watched, because nothing was there to have
+ * an opinion.
  *
  * The gap between them is the day's sitting without working, and it is the
  * one figure the chart could not show before: a bar could say you did three

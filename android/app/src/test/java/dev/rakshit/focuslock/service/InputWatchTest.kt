@@ -37,7 +37,10 @@ class InputWatchTest {
         InputWatch.record(10_000L, screenOn = true)
         assertEquals(0L, InputWatch.idleMs(10_000L))
         assertEquals(3_000L, InputWatch.idleMs(13_000L))
-        assertEquals(IDLE_THRESHOLD_MS, InputWatch.idleMs(20_000L))
+        // A plain subtraction, and deliberately not written as the threshold:
+        // the two were the same number once, and the day the threshold moved
+        // this test failed for a reason that had nothing to do with it.
+        assertEquals(10_000L, InputWatch.idleMs(20_000L))
     }
 
     @Test
@@ -52,7 +55,9 @@ class InputWatchTest {
         InputWatch.record(20_000L, screenOn = true)
         InputWatch.record(30_000L, screenOn = false)
         assertEquals("the pocket event did not move it", 10_000L, InputWatch.idleMs(30_000L))
-        assertFalse(isWorking(InputWatch.idleMs(30_000L)!!))
+        // And far enough past the real input to be away, which is the point:
+        // the stamp the pocket event did not move is the one being read.
+        assertFalse(isWorking(InputWatch.idleMs(40_000L)!!))
     }
 
     @Test

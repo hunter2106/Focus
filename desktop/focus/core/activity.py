@@ -28,11 +28,17 @@ from .plan import MINUTE_MS, FocusPlan, PhaseKind
 # How long a stillness has to last before it stops counting as work. Below
 # this you are reading a line or thinking; above it you have left.
 #
-# Ten seconds is the forgiving end of what was asked for. It is also short
-# enough to be honest: reading a page of a book without touching anything will
-# be scored as not working, and that is a real limit of measuring attention
-# through a keyboard rather than a bug to be tuned away.
-IDLE_THRESHOLD_MS = 10_000
+# Fifteen seconds, and the same fifteen everywhere: it is also how long the
+# clock may stand still before the timer says so, in QUIET_MS. Two numbers
+# for one pause meant the dot went hollow at ten while the line underneath
+# still counted the silence from fifteen, and nothing on screen agreed about
+# when a pause had become an absence.
+#
+# It is the forgiving end of what was asked for, and still short enough to be
+# honest: reading a page of a book without touching anything will be scored
+# as not working, and that is a real limit of measuring attention through a
+# keyboard rather than a bug to be tuned away.
+IDLE_THRESHOLD_MS = 15_000
 THRESHOLD_RANGE = (5_000, 120_000)
 
 # A span longer than this is not credited at all, in either direction. The

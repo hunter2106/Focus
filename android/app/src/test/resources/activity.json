@@ -87,7 +87,7 @@
   ],
   "credit": [
     {
-      "clamped_threshold_ms": 10000,
+      "clamped_threshold_ms": 15000,
       "current": {
         "idle_ms": 0,
         "now_ms": 11000
@@ -98,12 +98,12 @@
         "now_ms": 10000
       },
       "previous_working": true,
-      "threshold_ms": 10000,
+      "threshold_ms": 15000,
       "watched_ms": 1000,
       "worked_ms": 1000
     },
     {
-      "clamped_threshold_ms": 10000,
+      "clamped_threshold_ms": 15000,
       "current": {
         "idle_ms": 1500,
         "now_ms": 11000
@@ -114,76 +114,76 @@
         "now_ms": 10000
       },
       "previous_working": true,
-      "threshold_ms": 10000,
+      "threshold_ms": 15000,
       "watched_ms": 1000,
       "worked_ms": 1000
     },
     {
-      "clamped_threshold_ms": 10000,
+      "clamped_threshold_ms": 15000,
       "current": {
         "idle_ms": 10600,
         "now_ms": 11000
       },
-      "current_working": false,
+      "current_working": true,
       "previous": {
         "idle_ms": 0,
         "now_ms": 10000
       },
       "previous_working": true,
-      "threshold_ms": 10000,
-      "watched_ms": 1000,
-      "worked_ms": 400
-    },
-    {
-      "clamped_threshold_ms": 10000,
-      "current": {
-        "idle_ms": 10000,
-        "now_ms": 11000
-      },
-      "current_working": false,
-      "previous": {
-        "idle_ms": 0,
-        "now_ms": 10000
-      },
-      "previous_working": true,
-      "threshold_ms": 10000,
+      "threshold_ms": 15000,
       "watched_ms": 1000,
       "worked_ms": 1000
     },
     {
-      "clamped_threshold_ms": 10000,
+      "clamped_threshold_ms": 15000,
+      "current": {
+        "idle_ms": 10000,
+        "now_ms": 11000
+      },
+      "current_working": true,
+      "previous": {
+        "idle_ms": 0,
+        "now_ms": 10000
+      },
+      "previous_working": true,
+      "threshold_ms": 15000,
+      "watched_ms": 1000,
+      "worked_ms": 1000
+    },
+    {
+      "clamped_threshold_ms": 15000,
       "current": {
         "idle_ms": 11000,
         "now_ms": 11000
       },
-      "current_working": false,
+      "current_working": true,
       "previous": {
         "idle_ms": 0,
         "now_ms": 10000
       },
       "previous_working": true,
-      "threshold_ms": 10000,
+      "threshold_ms": 15000,
       "watched_ms": 1000,
-      "worked_ms": 0
+      "worked_ms": 1000
     },
     {
-      "clamped_threshold_ms": 10000,
+      "clamped_threshold_ms": 15000,
       "current": {
         "idle_ms": 10999,
         "now_ms": 11000
       },
-      "current_working": false,
+      "current_working": true,
       "previous": {
         "idle_ms": 0,
         "now_ms": 10000
       },
       "previous_working": true,
-      "threshold_ms": 10000,
+      "threshold_ms": 15000,
       "watched_ms": 1000,
-      "worked_ms": 1
+      "worked_ms": 1000
     },
     {
-      "clamped_threshold_ms": 10000,
+      "clamped_threshold_ms": 15000,
       "current": {
         "idle_ms": 9500,
         "now_ms": 11000
@@ -194,12 +194,12 @@
         "now_ms": 10000
       },
       "previous_working": true,
-      "threshold_ms": 10000,
+      "threshold_ms": 15000,
       "watched_ms": 1000,
       "worked_ms": 1000
     },
     {
-      "clamped_threshold_ms": 10000,
+      "clamped_threshold_ms": 15000,
       "current": {
         "idle_ms": 21000,
         "now_ms": 11000
@@ -210,28 +210,28 @@
         "now_ms": 10000
       },
       "previous_working": false,
-      "threshold_ms": 10000,
+      "threshold_ms": 15000,
       "watched_ms": 1000,
       "worked_ms": 0
     },
     {
-      "clamped_threshold_ms": 10000,
+      "clamped_threshold_ms": 15000,
       "current": {
-        "idle_ms": 11000,
+        "idle_ms": 16000,
         "now_ms": 11000
       },
       "current_working": false,
       "previous": {
-        "idle_ms": 10000,
+        "idle_ms": 15000,
         "now_ms": 10000
       },
       "previous_working": false,
-      "threshold_ms": 10000,
+      "threshold_ms": 15000,
       "watched_ms": 1000,
       "worked_ms": 0
     },
     {
-      "clamped_threshold_ms": 10000,
+      "clamped_threshold_ms": 15000,
       "current": {
         "idle_ms": 0,
         "now_ms": 11000
@@ -242,12 +242,12 @@
         "now_ms": 10000
       },
       "previous_working": false,
-      "threshold_ms": 10000,
+      "threshold_ms": 15000,
       "watched_ms": 1000,
       "worked_ms": 1000
     },
     {
-      "clamped_threshold_ms": 10000,
+      "clamped_threshold_ms": 15000,
       "current": {
         "idle_ms": 100,
         "now_ms": 25000
@@ -258,12 +258,12 @@
         "now_ms": 10000
       },
       "previous_working": false,
-      "threshold_ms": 10000,
+      "threshold_ms": 15000,
       "watched_ms": 15000,
       "worked_ms": 15000
     },
     {
-      "clamped_threshold_ms": 10000,
+      "clamped_threshold_ms": 15000,
       "current": {
         "idle_ms": 0,
         "now_ms": 60000
@@ -274,12 +274,12 @@
         "now_ms": 10000
       },
       "previous_working": true,
-      "threshold_ms": 10000,
+      "threshold_ms": 15000,
       "watched_ms": 0,
       "worked_ms": 0
     },
     {
-      "clamped_threshold_ms": 10000,
+      "clamped_threshold_ms": 15000,
       "current": {
         "idle_ms": 0,
         "now_ms": 40000
@@ -290,12 +290,12 @@
         "now_ms": 10000
       },
       "previous_working": true,
-      "threshold_ms": 10000,
+      "threshold_ms": 15000,
       "watched_ms": 30000,
       "worked_ms": 30000
     },
     {
-      "clamped_threshold_ms": 10000,
+      "clamped_threshold_ms": 15000,
       "current": {
         "idle_ms": 0,
         "now_ms": 40001
@@ -306,12 +306,12 @@
         "now_ms": 10000
       },
       "previous_working": true,
-      "threshold_ms": 10000,
+      "threshold_ms": 15000,
       "watched_ms": 0,
       "worked_ms": 0
     },
     {
-      "clamped_threshold_ms": 10000,
+      "clamped_threshold_ms": 15000,
       "current": {
         "idle_ms": 0,
         "now_ms": 10000
@@ -322,12 +322,12 @@
         "now_ms": 10000
       },
       "previous_working": true,
-      "threshold_ms": 10000,
+      "threshold_ms": 15000,
       "watched_ms": 0,
       "worked_ms": 0
     },
     {
-      "clamped_threshold_ms": 10000,
+      "clamped_threshold_ms": 15000,
       "current": {
         "idle_ms": 0,
         "now_ms": 9000
@@ -338,12 +338,12 @@
         "now_ms": 10000
       },
       "previous_working": true,
-      "threshold_ms": 10000,
+      "threshold_ms": 15000,
       "watched_ms": 0,
       "worked_ms": 0
     },
     {
-      "clamped_threshold_ms": 10000,
+      "clamped_threshold_ms": 15000,
       "current": {
         "idle_ms": -5000,
         "now_ms": 11000
@@ -354,7 +354,7 @@
         "now_ms": 10000
       },
       "previous_working": false,
-      "threshold_ms": 10000,
+      "threshold_ms": 15000,
       "watched_ms": 1000,
       "worked_ms": 1000
     },
@@ -407,7 +407,7 @@
       "worked_ms": 1000
     },
     {
-      "clamped_threshold_ms": 10000,
+      "clamped_threshold_ms": 15000,
       "current": {
         "idle_ms": 5000,
         "now_ms": 15000
@@ -418,12 +418,12 @@
         "now_ms": 10000
       },
       "previous_working": true,
-      "threshold_ms": 10000,
+      "threshold_ms": 15000,
       "watched_ms": 5000,
       "worked_ms": 5000
     },
     {
-      "clamped_threshold_ms": 10000,
+      "clamped_threshold_ms": 15000,
       "current": {
         "idle_ms": 2000,
         "now_ms": 15000
@@ -434,7 +434,7 @@
         "now_ms": 10000
       },
       "previous_working": true,
-      "threshold_ms": 10000,
+      "threshold_ms": 15000,
       "watched_ms": 5000,
       "worked_ms": 5000
     }
@@ -628,7 +628,7 @@
       }
     }
   ],
-  "idle_threshold_ms": 10000,
+  "idle_threshold_ms": 15000,
   "max_gap_ms": 30000,
   "note": "Generated by tools/write_activity.py. Do not edit by hand.",
   "records": [
