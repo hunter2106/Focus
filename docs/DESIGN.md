@@ -1125,6 +1125,18 @@ explanation page, and higher priority allow rules let the session's own sites
 through. Only `main_frame` is touched, so an allowed page can still load its
 own scripts and images from a CDN.
 
+**The redirect is what costs a permission.** `declarativeNetRequest` covers
+allow and block rules implicitly, and nothing else: a redirect rule applies
+only on hosts the extension has access to, so blocking every site by sending
+it to an explanation means asking for `<all_urls>`. Without that entry Chrome
+accepts the catch-all, lists it, and never matches it, which is exactly how
+this extension spent its first weeks blocking nothing at all while looking
+installed and correct. The alternative is a `block` action, which needs no
+access and shows Chrome's own error page: no task name, no reason, and no way
+back. Two tests hold the pair together, one pinning the catch-all as a
+redirect and one asking the manifest for whatever access the rules it emits
+turn out to need.
+
 **It fails open.** A break, no session, an unreachable daemon, or a reply this
 build cannot parse all produce no rules at all. A blocker stuck on is worse
 than one stuck off, because the person it traps cannot work and cannot easily
@@ -1427,12 +1439,14 @@ the user." Focus never draws anything over anything; it holds it for the
 background start alone.
 
 The cost is a permission. Mirroring tabs cannot be done without reading them,
-so the extension now asks for `tabs` and Chrome says so on the prompt as "Read
-your browsing history". The test that used to forbid that permission was
-changed deliberately rather than quietly, and still forbids the larger thing:
-`scripting`, `webRequest`, `<all_urls>`, `cookies` and `history` stay refused,
-so the extension sees that a tab exists, its title and its url, and nothing
-inside it.
+so the extension asks for `tabs` and Chrome says so on the prompt as "Read
+your browsing history". Blocking by redirect costs the other one, `<all_urls>`,
+read out as "Read and change all your data on all websites". Both tests that
+forbade those were changed deliberately rather than quietly, and what they
+still forbid is what would make those warnings true: `scripting`, `webRequest`,
+`cookies` and `history` stay refused and there is no content script, so nothing
+of this extension ever runs inside a page. It sees that a tab exists, its title
+and its url, and nothing inside it.
 
 ## How it works
 

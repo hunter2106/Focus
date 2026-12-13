@@ -10,7 +10,8 @@
     "tabs"
   ],
   "host_permissions": [
-    "http://127.0.0.1:46337/*"
+    "http://127.0.0.1:46337/*",
+    "<all_urls>"
   ],
   "background": {
     "service_worker": "src/background.js",

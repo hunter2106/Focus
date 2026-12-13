@@ -63,7 +63,10 @@ uninstall protection.
 ### 3. Chrome
 
 Load `extension/` unpacked at `chrome://extensions`. Manifest V3, no build
-step.
+step. It asks to read your browsing history, to mirror open tabs to the phone,
+and to change data on all websites, which is what Chrome requires before a
+blocked page can be redirected to an explanation. It has no content script and
+cannot read what is on a page.
 
 ### 4. Pair the phone
 
@@ -155,7 +158,7 @@ cd android && ./gw :app:testDebugUnitTest   # 584 unit tests
 ```
 
 ```bash
-cd extension && npm test                  # 90 tests
+cd extension && npm test                  # 91 tests
 ```
 
 Each Python test module runs in its own process; GTK keeps global state that

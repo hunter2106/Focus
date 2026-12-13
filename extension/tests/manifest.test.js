@@ -4,7 +4,8 @@ import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { BLOCKED_PAGE } from "../src/rules.js";
+import { BLOCKED_PAGE, rulesFor } from "../src/rules.js";
+import { running } from "../src/session.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const manifest = JSON.parse(readFileSync(join(root, "manifest.json"), "utf8"));
@@ -32,27 +33,57 @@ describe("the manifest", () => {
     ]);
   });
 
-  it("asks for no host permission beyond the daemon on loopback", () => {
-    // An extension that can block every site and also read every site is a
-    // much bigger thing to trust than one that cannot.
-    assert.deepEqual(manifest.host_permissions, ["http://127.0.0.1:46337/*"]);
+  it("asks for the host access its own rules need to apply", () => {
+    // The daemon on loopback, and then every site, which is the price of the
+    // blocked page. Chrome's declarativeNetRequest permission covers allow
+    // and block rules implicitly and nothing else: a redirect is applied only
+    // on hosts the extension has access to. Without this entry the catch all
+    // is accepted, listed, and silently never matched, which is how this
+    // extension spent its first weeks blocking nothing at all.
+    assert.deepEqual(manifest.host_permissions, [
+      "http://127.0.0.1:46337/*",
+      "<all_urls>",
+    ]);
+  });
+
+  it("grants the access every action it emits needs", () => {
+    // The pairing, rather than the two facts separately. rules.js decides to
+    // redirect and the manifest decides what may be redirected, and a change
+    // to either one alone is the bug. Switching the catch all to a block
+    // would make this pass with no host access at all, which is the point:
+    // the test asks what the rules need, not what they are.
+    const implicit = new Set(["allow", "allowAllRequests", "block", "upgradeScheme"]);
+    const needing = rulesFor(running({ phase: "focus", domains: ["leetcode.com"] }))
+      .map((rule) => rule.action.type)
+      .filter((type) => !implicit.has(type));
+    for (const type of new Set(needing)) {
+      assert.ok(
+        manifest.host_permissions.includes("<all_urls>"),
+        `a ${type} rule only applies on hosts the extension can access`,
+      );
+    }
   });
 
   it("does not ask to read or change what is on a page", () => {
-    // This list used to include "tabs", and it was removed deliberately
-    // rather than quietly: mirroring the open tabs to the phone cannot be
-    // done without reading them, and Chrome will say so on the permission
-    // prompt as "Read your browsing history". That is the whole cost of the
-    // feature and it is paid once, visibly.
+    // This list used to include "tabs", and then "<all_urls>", and both were
+    // given up deliberately rather than quietly. Mirroring the open tabs
+    // cannot be done without reading them, and redirecting a blocked
+    // navigation to an explanation cannot be done without access to the host
+    // being blocked. Chrome says so on the prompt, as "Read your browsing
+    // history" and "Read and change all your data on all websites", and that
+    // is the whole cost of the two features, paid once and visibly.
     //
-    // What stays refused is the much larger thing: reading or changing the
-    // contents of a page, the cookies on it, or the history behind it. The
-    // extension sees that a tab exists, its title and its url, and nothing
-    // inside it.
-    const asked = [...(manifest.permissions ?? []), ...(manifest.host_permissions ?? [])];
-    for (const unwanted of ["scripting", "webRequest", "<all_urls>", "cookies", "history"]) {
+    // What stays refused is what would make those warnings true. There is no
+    // scripting permission and no content script, so nothing of this
+    // extension ever runs inside a page: it sees that a tab exists, its title
+    // and its url, and not one byte of what is in it. No cookies, no history,
+    // and no webRequest, which is the permission that would let it read the
+    // traffic rather than only rule on it.
+    const asked = [...(manifest.permissions ?? [])];
+    for (const unwanted of ["scripting", "webRequest", "cookies", "history"]) {
       assert.ok(!asked.includes(unwanted), `should not ask for ${unwanted}`);
     }
+    assert.equal(manifest.content_scripts, undefined);
   });
 
   it("reaches the daemon's tabs route on the same loopback host permission", () => {
