@@ -1667,22 +1667,35 @@ and a test keeps it that way.
 The hero does the one thing a screenshot cannot: it shows how big the window
 is. A screenshot of a 320 px window fills whatever space the page gives it,
 so it reads as an application you switch to rather than a card that sits over
-your work. The stage holds a 1440 x 900 desktop drawn in percentages with the
-timer at 320 of them, and moves between two states with a single transform on
-the whole layout: scaled up about the window's own centre, which crops the
-desktop away and leaves the timer alone and legible, and scaled back to one,
-which reveals the desktop and leaves the timer at a fifth of its width.
+your work. The stage holds a 2560 x 1440 desktop drawn in percentages with the
+window at 320 of them, tucked into the top right corner where it really sits,
+and moves between two states with a single transform on the whole layout:
+scaled up about the window's own centre, which crops the desktop away and
+leaves the timer alone and legible, and scaled back to one, which reveals the
+desktop and leaves the window at an eighth of its width. That eighth is the
+point. It is measured off a screenshot of the real desktop, not chosen to
+look good, and it is small enough to be surprising.
 
 One transform rather than an animated width, because scaling the layout keeps
 everything inside it in proportion and gives the browser one compositor
 property to animate. It plays once by itself, has a button that replays it,
 and under `prefers-reduced-motion` it lands in the second state with no
-movement at all, since that is the state carrying the information.
+movement at all, since that is the state carrying the information. Below
+900 px the comparison is dropped for the picture alone: a whole screen across
+a phone would put the window at about a hundred pixels and show nothing.
 
-The two numbers it is made of, the screen and the window, are CSS custom
-properties and the width is derived from them. `--card` is checked against
-`CARD_WIDTH` in `desktop/focus/overlay.py`, so widening the real window and
-not the page fails rather than quietly making the comparison a lie.
+Five numbers say the whole thing, and everything else is a `calc` off them:
+the screen, `--screen` by `--screen-h`; the window, `--card`; and the render
+it is drawn with, `--shot-w` by `--shot-h`. The window's footprint, the point
+the zoom turns about and the distance it travels are all derived, so there is
+no percentage that can be right today and wrong the first time one of those
+five moves. `--card` is checked against `CARD_WIDTH` in
+`desktop/focus/overlay.py` and `--shot-*` against the PNG's own header, so
+widening the real window or reshooting it fails rather than quietly making
+the comparison a lie.
+
+The download buttons sit under the stage rather than beside it. The picture
+is the argument; the buttons are what you do once it has landed.
 
 ## Tests
 

@@ -151,29 +151,64 @@ class TheNumbersItQuotesAreTheRealOnes(unittest.TestCase):
 class TheHeroShowsTheWindowAtItsRealSize(unittest.TestCase):
     """
     The hero's whole point is the second state: the timer parked on a
-    screen at the size it really takes. That is a claim about the app, so
-    it is held to the app's own figure rather than to a number somebody
-    typed into a stylesheet once.
+    screen at the size it really takes. That is a claim about the app and
+    about a screen, so every number in it is held to the thing it came
+    from rather than to a figure somebody typed into a stylesheet once.
     """
+
+    def var(self, name: str) -> int:
+        found = re.search(rf"--{name}: *([\d.]+);", PAGE)
+        self.assertIsNotNone(found, f"the stage does not say what --{name} is")
+        return int(found.group(1))
 
     def card_width(self) -> int:
         overlay = (ROOT / "desktop" / "focus" / "overlay.py").read_text()
         return int(re.search(r"^CARD_WIDTH = (\d+)$", overlay, re.M).group(1))
 
+    def png_size(self, name: str) -> tuple:
+        # A PNG says its own size in the IHDR, sixteen bytes in. Reading it
+        # beats trusting a number beside the <img>.
+        head = (ROOT / "docs" / "img" / f"{name}.png").read_bytes()[16:24]
+        return int.from_bytes(head[:4], "big"), int.from_bytes(head[4:], "big")
+
     def test_the_width_it_draws_is_the_window_s_own(self):
-        drawn = int(re.search(r"--card: (\d+)", PAGE).group(1))
         self.assertEqual(
-            self.card_width(), drawn,
+            self.card_width(), self.var("card"),
             "the hero draws the window at a width the window does not have",
         )
 
-    def test_and_the_caption_says_that_same_number(self):
-        self.assertIn(f"{self.card_width()} px wide", PAGE)
+    def test_the_render_it_places_is_the_render_it_measures(self):
+        # --shot-* is how the picture's own height becomes a footprint on
+        # the screen. Reshooting the window at another size without saying
+        # so here would leave the comparison quietly wrong.
+        self.assertEqual(
+            self.png_size("laptop-timer"), (self.var("shot-w"), self.var("shot-h")),
+            "the stage measures a render that is not the one on the page",
+        )
 
-    def test_the_picture_is_sized_from_those_numbers_rather_than_typed(self):
-        # A percentage typed in by hand would be right today and wrong the
-        # first time either number moves, with nothing to say so.
-        self.assertIn("width: calc(var(--card) / var(--screen) * 100%)", PAGE)
+    def test_the_caption_says_both_figures_the_comparison_is_made_of(self):
+        self.assertIn(f"{self.card_width()} px wide", PAGE)
+        self.assertIn(f"{self.var('screen')} px screen", PAGE)
+
+    def test_the_footprint_is_derived_rather_than_measured_off_a_picture(self):
+        # The one failure this guards against: a percentage that is right
+        # today and wrong the first time a number above it moves, with
+        # nothing to say so. Everything the zoom needs is a calc.
+        for derived in (
+            "--w: calc(var(--card) / var(--screen) * 100%)",
+            "--ox: calc(100% - var(--edge) - var(--w) / 2)",
+            "--oy: calc(var(--top) + var(--h) / 2)",
+            "aspect-ratio: var(--screen) / var(--screen-h)",
+            "width: var(--w)",
+        ):
+            with self.subTest(derived=derived):
+                self.assertIn(derived, PAGE)
+
+    def test_the_zoom_turns_about_the_window_it_is_zooming_into(self):
+        # Origin and travel both read the same box, so they cannot come
+        # apart and leave the window sliding out of frame.
+        self.assertIn("transform-origin: var(--ox) var(--oy)", PAGE)
+        self.assertIn("translate(calc(81% - var(--ox)), calc(44% - var(--oy)))", PAGE)
 
     def test_it_has_both_states_and_a_way_between_them(self):
         for piece in ('class="stage"', 'class="screen"', 'class="float"', 'id="stagePlay"'):
@@ -181,6 +216,14 @@ class TheHeroShowsTheWindowAtItsRealSize(unittest.TestCase):
                 self.assertIn(piece, PAGE)
         self.assertIn(".stage.out .screen", PAGE, "nothing describes the second state")
         self.assertIn("classList.toggle('out'", PAGE, "nothing moves between them")
+
+    def test_the_picture_comes_before_what_it_is_selling(self):
+        # The window at its real size is the argument; the download buttons
+        # are what you do once it has been made.
+        self.assertLess(
+            PAGE.index('class="stage"'), PAGE.index('class="cta"'),
+            "the hero's picture has fallen below the download buttons",
+        )
 
     def test_motion_can_be_turned_off(self):
         # Both halves: the transitions go away, and the page lands in the
