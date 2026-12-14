@@ -65,25 +65,6 @@
   @media (max-width: 940px) { .hero { padding: 30px 0 0; } }
   .herocta { margin-top: 30px; }
 
-  /* ---- the monitor the stage stands in ----
-     The claim is about a screen, so it is made on one. The frame is in the
-     page's own greys and carries no badge: it is furniture, and the eye
-     should stay on the window inside it. Below 900px it goes the same way
-     the comparison does. */
-  .monitor { margin: 52px 0 0; }
-  .bezel { position: relative; padding: 1.05% 1.05% 2.5%;
-           border-radius: 18px; background: linear-gradient(168deg, #262b34, #12151b 64%);
-           box-shadow: 0 0 0 1px #2e3440, inset 0 1px 0 rgba(255,255,255,.055),
-                       0 50px 95px rgba(0,0,0,.62); }
-  .bezel::after { content: ""; position: absolute; left: 50%; bottom: .9%; width: 6px; height: 6px;
-                  margin-left: -3px; border-radius: 50%; background: var(--amber); opacity: .3;
-                  box-shadow: 0 0 8px rgba(255,138,31,.55); }
-  .neck { width: 11%; height: 32px; margin: 0 auto;
-          background: linear-gradient(90deg, #15181f, #242a34 38%, #242a34 62%, #13161c);
-          clip-path: polygon(16% 0, 84% 0, 100% 100%, 0 100%); }
-  .foot { width: 26%; height: 11px; margin: 0 auto; border-radius: 3px 3px 11px 11px;
-          background: linear-gradient(90deg, #161a21, #272d37 46%, #191d25);
-          box-shadow: 0 18px 28px rgba(0,0,0,.55); }
   .eyebrow { font-size: 11.5px; letter-spacing: .18em; text-transform: uppercase; color: var(--faint); margin: 0 0 22px; }
   .eyebrow b { color: var(--amber); font-weight: 400; }
   h1 {
@@ -109,6 +90,30 @@
            box-shadow: 0 0 0 1px var(--hair-2), 0 30px 80px rgba(0,0,0,.7); }
   .phone img { display: block; width: 100%; border-radius: 20px; }
   @media (max-width: 940px) { .phone { width: 280px; margin: 0 auto; } }
+
+  /* ---- the laptop the stage is the screen of ----
+     The claim it makes is about a screen, so it is made on one. Lid, chin
+     and deck are drawn in the page's own greys and carry no badge: the
+     frame is furniture, and the eye should stay on the window inside it.
+     It goes below 900px the same way the comparison does. */
+  .laptop { margin: 52px 0 0; }
+  .lid { position: relative; padding: 1.5% 1% 1.9%;
+         border-radius: 13px 13px 3px 3px; background: linear-gradient(168deg, #2b313a, #15181f 70%);
+         box-shadow: 0 0 0 1px #333a46, inset 0 1px 0 rgba(255,255,255,.07),
+                     0 44px 80px rgba(0,0,0,.6); }
+  /* the camera, and the light that says the thing is awake */
+  .lid::before { content: ""; position: absolute; top: .62%; left: 50%; margin-left: -2px;
+                 width: 4px; height: 4px; border-radius: 50%; background: #39424f;
+                 box-shadow: inset 0 0 0 1px rgba(0,0,0,.6); }
+  .lid::after { content: ""; position: absolute; bottom: .62%; left: 50%; margin-left: -2.5px;
+                width: 5px; height: 5px; border-radius: 50%; background: var(--amber);
+                opacity: .3; box-shadow: 0 0 8px rgba(255,138,31,.5); }
+  .deck { position: relative; width: 105%; margin: 0 -2.5%; height: 15px;
+          border-radius: 0 0 11px 11px; box-shadow: 0 18px 30px rgba(0,0,0,.55);
+          background: linear-gradient(180deg, #2a313b, #161b23 55%, #0d1016); }
+  /* the cut-out you open it by */
+  .deck::after { content: ""; position: absolute; left: 50%; top: 0; width: 12%; margin-left: -6%;
+                 height: 5px; border-radius: 0 0 7px 7px; background: #0a0d12; }
 
   /* ---- the hero's stage ----
      One transform does the whole thing. The screen is a 2560 x 1440 desktop
@@ -143,16 +148,20 @@
     overflow: hidden; background: linear-gradient(150deg, #141821, #0a0c11 60%);
     box-shadow: inset 0 0 0 1px rgba(0,0,0,.55), inset 0 0 70px rgba(0,0,0,.45);
   }
-  /* 81% / 44% is where the window is parked while it fills the frame: far
-     enough right and high enough that the magnified desktop still covers
-     every edge, so the zoom never shows the stage behind it. */
+  /* Zoomed in, the window is in the middle of the frame: the desk is not
+     drawn yet, so there is nothing behind it to hold the edges of, and the
+     pull-back becomes a move to the corner as well as a shrink. */
   .screen { position: absolute; inset: 0; transform-origin: var(--ox) var(--oy);
-            transform: translate(calc(81% - var(--ox)), calc(44% - var(--oy))) scale(2.8);
+            transform: translate(calc(50% - var(--ox)), calc(50% - var(--oy))) scale(2.6);
             transition: transform 1150ms cubic-bezier(.22,.72,.2,1); }
   .stage.out .screen { transform: none; }
 
-  .desk { position: absolute; inset: 0; opacity: 0; transition: opacity 650ms ease 260ms; }
-  .stage.out .desk { opacity: 1; }
+  /* The desk waits for the transform to finish. Half way through the move
+     the screen does not reach the right of the frame yet, and a menu bar
+     that stops short of the edge gives the whole thing away. Going back it
+     leaves at once, which is why the delay is only on arriving. */
+  .desk { position: absolute; inset: 0; opacity: 0; transition: opacity 180ms ease; }
+  .stage.out .desk { opacity: 1; transition: opacity 520ms ease 980ms; }
   .menubar { position: absolute; top: 0; left: 0; right: 0; height: 2.3%; display: flex; align-items: center;
              gap: 2%; padding: 0 1.4%; background: rgba(0,0,0,.55); font-size: .62cqw; color: var(--faint); }
   .menubar em { font-style: normal; color: var(--dim); }
@@ -187,9 +196,9 @@
     /* A whole screen across a phone puts the window at about a hundred
        pixels, which shows nothing. The picture alone, at a size it can be
        read at, says more than the comparison would. */
-    .monitor { margin-top: 28px; }
-    .bezel { padding: 0; border-radius: 0; background: none; box-shadow: none; }
-    .bezel::after, .neck, .foot { display: none; }
+    .laptop { margin-top: 28px; }
+    .lid { padding: 0; border-radius: 0; background: none; box-shadow: none; }
+    .lid::before, .lid::after, .deck { display: none; }
     .stage { aspect-ratio: auto; background: none; box-shadow: none; overflow: visible; container-type: normal; }
     .screen { position: static; transform: none; }
     .desk, .stagebtn { display: none; }
@@ -358,8 +367,8 @@
     <!-- The timer at the size it is read at, then at the size it takes on a
          screen. The second is the thing a screenshot cannot say: it is a
          small window that sits over your work, not an app you switch to. -->
-    <div class="monitor">
-      <div class="bezel">
+    <div class="laptop">
+      <div class="lid">
         <div class="stage" id="stage">
           <div class="screen">
             <div class="desk" aria-hidden="true">
@@ -375,8 +384,7 @@
           <p class="stagecap" id="stageCap">320 px wide on a 2560 px screen · always on top, over whatever you are working in.</p>
         </div>
       </div>
-      <div class="neck" aria-hidden="true"></div>
-      <div class="foot" aria-hidden="true"></div>
+      <div class="deck" aria-hidden="true"></div>
     </div>
 
     <div class="hero">

@@ -1671,8 +1671,9 @@ your work. The stage holds a 2560 x 1440 desktop drawn in percentages with the
 window at 320 of them, tucked into the top right corner where it really sits,
 and moves between two states with a single transform on the whole layout:
 scaled up about the window's own centre, which crops the desktop away and
-leaves the timer alone and legible, and scaled back to one, which reveals the
-desktop and leaves the window at an eighth of its width. That eighth is the
+leaves the timer alone in the middle of the screen, and scaled back to one,
+which reveals the desktop and drops the window into the corner at an eighth
+of its width. That eighth is the
 point. It is measured off a screenshot of the real desktop, not chosen to
 look good, and it is small enough to be surprising.
 
@@ -1698,11 +1699,18 @@ The page opens on it: the stage is the first thing in the document, above
 the version line, the headline and the download buttons alike. The picture is
 the argument, and everything else is what you read once it has landed.
 
-The stage stands in a monitor, because the claim it makes is about a screen.
-The bezel, the chin with its power light, the neck and the foot are drawn in
-the page's own greys and carry no badge: the frame is furniture, and a test
-keeps the stage inside it rather than beside it. The whole frame goes below
-900 px, the same way the comparison does.
+The stage is the screen of a laptop, because the claim it makes is about a
+screen. The lid, the camera, the chin with its power light and the deck are
+drawn in the page's own greys and carry no badge: the frame is furniture, and
+a test keeps the stage inside it rather than beside it. The whole frame goes
+below 900 px, the same way the comparison does.
+
+Zoomed in, the window sits in the middle of the lid. It can, because the desk
+is not drawn in that state: the magnified screen does not reach the right of
+the frame, and there is nothing there to notice. That is also why the desk
+arrives on a delay longer than the transform and leaves with none, since a
+menu bar that stops short of the edge halfway through the move would give the
+whole thing away.
 
 ## Tests
 

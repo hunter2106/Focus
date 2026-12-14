@@ -204,11 +204,12 @@ class TheHeroShowsTheWindowAtItsRealSize(unittest.TestCase):
             with self.subTest(derived=derived):
                 self.assertIn(derived, PAGE)
 
-    def test_the_zoom_turns_about_the_window_it_is_zooming_into(self):
+    def test_the_zoom_turns_about_the_window_and_leaves_it_centred(self):
         # Origin and travel both read the same box, so they cannot come
-        # apart and leave the window sliding out of frame.
+        # apart and leave the window sliding out of frame, and the box it
+        # travels to is the middle of the screen.
         self.assertIn("transform-origin: var(--ox) var(--oy)", PAGE)
-        self.assertIn("translate(calc(81% - var(--ox)), calc(44% - var(--oy)))", PAGE)
+        self.assertIn("translate(calc(50% - var(--ox)), calc(50% - var(--oy)))", PAGE)
 
     def test_it_has_both_states_and_a_way_between_them(self):
         for piece in ('class="stage"', 'class="screen"', 'class="float"', 'id="stagePlay"'):
@@ -228,18 +229,16 @@ class TheHeroShowsTheWindowAtItsRealSize(unittest.TestCase):
                     f"the hero's picture has fallen below {later}",
                 )
 
-    def test_the_screen_is_drawn_inside_the_monitor_s_frame(self):
+    def test_the_screen_is_drawn_inside_the_laptop_s_lid(self):
         # The frame is only honest while it holds the thing it frames: a
-        # bezel that drifts away from the stage is a picture of a monitor
-        # with a screenshot beside it.
-        frame = PAGE[PAGE.index('class="monitor"'):PAGE.index('class="hero"')]
+        # lid that drifts away from the stage is a picture of a laptop with
+        # a screenshot beside it.
+        frame = PAGE[PAGE.index('class="laptop"'):PAGE.index('class="hero"')]
         self.assertLess(
-            frame.index('class="bezel"'), frame.index('class="stage"'),
-            "the stage is not inside the bezel",
+            frame.index('class="lid"'), frame.index('class="stage"'),
+            "the stage is not inside the lid",
         )
-        for part in ('class="neck"', 'class="foot"'):
-            with self.subTest(part=part):
-                self.assertIn(part, frame)
+        self.assertIn('class="deck"', frame)
 
     def test_motion_can_be_turned_off(self):
         # Both halves: the transitions go away, and the page lands in the
@@ -247,6 +246,32 @@ class TheHeroShowsTheWindowAtItsRealSize(unittest.TestCase):
         # looks nice.
         self.assertIn("@media (prefers-reduced-motion: reduce)", PAGE)
         self.assertIn("prefers-reduced-motion: reduce", PAGE.split("<script>")[-1])
+
+
+class TheStylesheetStillCoversThePage(unittest.TestCase):
+    """
+    One file holds the markup and the stylesheet, and editing it in place
+    can take a rule out from under something that is still on the page.
+    That failure is silent: the page loads, and a heading quietly falls
+    back to the body font. Every class the markup uses has to be a class
+    the stylesheet knows about.
+    """
+
+    def test_every_class_the_page_uses_is_styled(self):
+        style = PAGE[PAGE.index("<style>"):PAGE.index("</style>")]
+        body = PAGE[PAGE.index("</style>"):]
+        used = set()
+        for group in re.findall(r'class="([^"]+)"', body):
+            used.update(group.split())
+        self.assertGreater(len(used), 40, "the markup scan found almost nothing")
+        for name in sorted(used):
+            with self.subTest(css_class=name):
+                # assertTrue, not assertRegex: a failure here should name
+                # the class, not print the whole stylesheet back.
+                self.assertTrue(
+                    re.search(r"\." + re.escape(name) + r"(?![\w-])", style),
+                    f"the page uses .{name} and nothing styles it",
+                )
 
 
 if __name__ == "__main__":
