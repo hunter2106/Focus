@@ -1694,8 +1694,15 @@ five moves. `--card` is checked against `CARD_WIDTH` in
 widening the real window or reshooting it fails rather than quietly making
 the comparison a lie.
 
-The download buttons sit under the stage rather than beside it. The picture
-is the argument; the buttons are what you do once it has landed.
+The page opens on it: the stage is the first thing in the document, above
+the version line, the headline and the download buttons alike. The picture is
+the argument, and everything else is what you read once it has landed.
+
+The stage stands in a monitor, because the claim it makes is about a screen.
+The bezel, the chin with its power light, the neck and the foot are drawn in
+the page's own greys and carry no badge: the frame is furniture, and a test
+keeps the stage inside it rather than beside it. The whole frame goes below
+900 px, the same way the comparison does.
 
 ## Tests
 

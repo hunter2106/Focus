@@ -217,13 +217,29 @@ class TheHeroShowsTheWindowAtItsRealSize(unittest.TestCase):
         self.assertIn(".stage.out .screen", PAGE, "nothing describes the second state")
         self.assertIn("classList.toggle('out'", PAGE, "nothing moves between them")
 
-    def test_the_picture_comes_before_what_it_is_selling(self):
-        # The window at its real size is the argument; the download buttons
-        # are what you do once it has been made.
+    def test_the_picture_comes_before_everything_it_is_selling(self):
+        # The window at its real size is the argument. The version line, the
+        # headline and the download buttons are all things you read once it
+        # has been made, so the page opens on the screen and nothing else.
+        for later in ('class="eyebrow"', "<h1>", 'class="cta"'):
+            with self.subTest(later=later):
+                self.assertLess(
+                    PAGE.index('class="stage"'), PAGE.index(later),
+                    f"the hero's picture has fallen below {later}",
+                )
+
+    def test_the_screen_is_drawn_inside_the_monitor_s_frame(self):
+        # The frame is only honest while it holds the thing it frames: a
+        # bezel that drifts away from the stage is a picture of a monitor
+        # with a screenshot beside it.
+        frame = PAGE[PAGE.index('class="monitor"'):PAGE.index('class="hero"')]
         self.assertLess(
-            PAGE.index('class="stage"'), PAGE.index('class="cta"'),
-            "the hero's picture has fallen below the download buttons",
+            frame.index('class="bezel"'), frame.index('class="stage"'),
+            "the stage is not inside the bezel",
         )
+        for part in ('class="neck"', 'class="foot"'):
+            with self.subTest(part=part):
+                self.assertIn(part, frame)
 
     def test_motion_can_be_turned_off(self):
         # Both halves: the transitions go away, and the page lands in the
