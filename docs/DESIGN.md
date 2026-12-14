@@ -1695,6 +1695,17 @@ five moves. `--card` is checked against `CARD_WIDTH` in
 widening the real window or reshooting it fails rather than quietly making
 the comparison a lie.
 
+A phone stands beside the laptop, bottom edges on the same line, showing the
+same session at the same instant. It is markup rather than a photograph for
+the reason the extension's two pages are: a screenshot of that screen is
+somebody's real day, it cannot be read at the size a phone takes beside a
+laptop, and nothing would notice it going stale. Its clock is held to the
+render's: the instant tools/shoot_overlay.py shoots the window at is read out
+of that file and formatted the way Format.kt formats it, so reshooting the
+laptop at another moment and leaving the phone alone fails rather than
+putting two different sessions side by side under a headline about one. The
+words on it are read out of the app's own strings.xml.
+
 The page opens on it: the stage is the first thing in the document, above
 the version line, the headline and the download buttons alike. The picture is
 the argument, and everything else is what you read once it has landed.

@@ -248,6 +248,52 @@ class TheHeroShowsTheWindowAtItsRealSize(unittest.TestCase):
         self.assertIn("prefers-reduced-motion: reduce", PAGE.split("<script>")[-1])
 
 
+class ThePhoneShowsTheSameSessionAsTheLaptop(unittest.TestCase):
+    """
+    The hero's claim is one session on two devices, so the two pictures
+    have to be the same instant. The laptop is a render, shot by
+    tools/shoot_overlay.py at a particular point in a particular plan; the
+    phone is markup. Reshooting the render at another moment and leaving
+    the phone where it was would leave the page quietly showing two
+    different sessions side by side, which is the one thing it says
+    cannot happen.
+    """
+
+    def phone(self) -> str:
+        return PAGE[PAGE.index('class="phone"'):PAGE.index('class="hero"')]
+
+    def test_its_clock_is_the_render_s_own_instant(self):
+        tool = (ROOT / "tools" / "shoot_overlay.py").read_text()
+        minutes = int(re.search(r"focus_minutes=(\d+)", tool).group(1))
+        whole, part = re.search(
+            r"effort_ms=(\d+) \* MINUTE_MS \+ ([\d_]+)", tool,
+        ).groups()
+        earned = int(whole) * 60_000 + int(part.replace("_", ""))
+        left = minutes * 60_000 - earned
+        # formatClock in android/.../core/Format.kt, which is how the phone
+        # writes this: whole seconds, rounded up, m:ss under an hour.
+        seconds = (left + 999) // 1000
+        self.assertIn(
+            f"{seconds // 60}:{seconds % 60:02d}", self.phone(),
+            "the phone and the laptop are showing different moments",
+        )
+
+    def test_its_words_are_the_app_s_own_words(self):
+        strings = (ROOT / "android" / "app" / "src" / "main" / "res"
+                   / "values" / "strings.xml").read_text()
+        phone = self.phone()
+        for name in ("phase_focus", "action_end_session",
+                     "tab_timer", "tab_apps", "tab_pc", "tab_setup"):
+            with self.subTest(string=name):
+                said = re.search(
+                    rf'<string name="{name}">([^<]+)</string>', strings,
+                ).group(1)
+                self.assertIn(
+                    f">{said}<", phone,
+                    f"the phone does not say what the app calls {name}",
+                )
+
+
 class TheStylesheetStillCoversThePage(unittest.TestCase):
     """
     One file holds the markup and the stylesheet, and editing it in place
