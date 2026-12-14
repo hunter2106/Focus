@@ -1625,6 +1625,45 @@ Four things worth remembering about this combination:
   9.9.3, both published since the last check. A toolchain bump is worth its own
   commit and its own build rather than riding along with a library one.
 
+## The page, and why its arrows are generated
+
+`docs/index.html` is a static page with no build step, and the parts of it
+that describe the window are drawn rather than written:
+
+- `tools/shoot_overlay.py` renders the real widget tree into a cairo surface
+  at 2x and, beside the PNG, writes a JSON of where every part of the window
+  landed in that picture, down to the text of each label. Nothing is
+  photographed, so there is no tooltip, no cursor and no crop.
+- `tools/draw_guide.py` reads that JSON and emits the figures straight into
+  the page between markers: the screenshot, a leader to each part, and the
+  words beside it.
+
+The point of the second tool is that no arrow is placed by hand. A callout
+names a part and the part's own rectangle decides where its line starts, so
+moving a row in the window moves its arrow on the next run, and a callout
+naming a part the window no longer has fails loudly instead of pointing at
+empty space. Drawing the same figures in a drawing program would have meant
+a binary nobody can diff and coordinates that go stale in silence.
+
+Two things follow from having no build step. The figures are inline SVG
+rather than `<img>`, because an `<img>` cannot load the screenshot it
+contains or inherit the page's type; and below 860px the gutters are hidden
+by CSS, the picture stands alone, and the callouts become a numbered list,
+because a 1500px drawing squeezed into a phone makes the words unreadable
+rather than small.
+
+The extension's two pages, the blocked screen and the popup, are rebuilt in
+the page's own markup instead of photographed. They are HTML to begin with,
+so a copy stays sharp at any size and takes the page's theme. The cost is
+that a copy can go stale, which `desktop/tests/test_page.py` is there to
+stop: the headline, the reason string and every popup button are checked
+against the extension's own files, along with the threshold the page quotes
+in words and every `focusctl` command it shows.
+
+The example day in the screenshots is Study, Project and Work. It used to be
+the author's real task list, which is not a thing to put on a public page,
+and a test keeps it that way.
+
 ## Tests
 
 ### The phone

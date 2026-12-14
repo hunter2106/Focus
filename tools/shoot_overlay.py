@@ -61,13 +61,21 @@ BLOCKING = ("discord", "telegram-desktop", "slack", "vlc")
 
 
 def example_day() -> Day:
+    """
+    A day nobody has to recognise.
+
+    Three plain tasks and round hours, because this is what the website and
+    the README show: a real day would put somebody's actual work on a public
+    page, and a reader learning the layout does not need to read a task name
+    to understand a bar.
+    """
     return Day(
         tasks=(
-            Task(name="DSA: segment trees and range queries", minutes=180),
-            Task(name="Study"),
-            Task(name="Job"),
+            Task(name="Study", minutes=180),
+            Task(name="Project", minutes=150),
+            Task(name="Work", minutes=90),
         ),
-        daily_minutes=360,
+        daily_minutes=420,
     )
 
 
@@ -123,6 +131,95 @@ def build(window, effort_ms: int, focus_wall_ms: int, worked_ms: int,
     window.refresh_tasks()
 
 
+#: The parts of the window the guide points at, by the name it points with.
+#:
+#: Attribute paths rather than a walk of the tree, because a callout that
+#: found its target by position would move to whatever happened to be there
+#: after the next layout change, and nothing would say so.
+PROBED = {
+    "clock": "clock",
+    "phase": "detail",
+    "effort": "studied",
+    "session_bar": "bar",
+    "blocks": "segments.box",
+    "controls": "controls",
+    "play": "start_button",
+    "stop": "stop_button",
+    "history": "details_button",
+    "today": "day_strip.box",
+    "desk": "desk_strip.box",
+    "tasks": "task_box",
+    "holding": "holding",
+    "settings_toggle": "settings_toggle",
+    "settings": "settings",
+    "custom_row": "custom_row",
+    "picker": "task_row",
+    "add_task": "add_row",
+    "daily_minutes": "daily_minutes",
+    "block_minutes": "block_minutes",
+}
+
+
+def reach(window, path: str):
+    thing = window
+    for step in path.split("."):
+        thing = getattr(thing, step)
+    return thing
+
+
+def probe(window, child, scale: int) -> dict:
+    """
+    Where every part the guide names ended up, in the pixels of the file.
+
+    The figures on the website draw their leaders from this rather than from
+    numbers typed into a drawing program. A label moved two pixels moves its
+    arrow with it on the next run, and an arrow can never point at a part
+    that is no longer there: a missing attribute is an error here rather
+    than a line into empty space.
+    """
+    origin = child.get_allocation()
+    found = {}
+    for name, path in PROBED.items():
+        widget = reach(window, path)
+        # Mapped, not visible. A widget inside the folded settings panel is
+        # still "visible" in its own right and keeps the allocation it had
+        # when the panel was open, so asking the folded window for the day
+        # spinner's box answers with a rectangle that is not on the picture.
+        if not widget.get_mapped():
+            continue
+        box = widget.get_allocation()
+        found[name] = [
+            (box.x - origin.x) * scale,
+            (box.y - origin.y) * scale,
+            box.width * scale,
+            box.height * scale,
+        ]
+
+    # And every piece of text on the picture, so a figure can point at a row
+    # the window names rather than at a container the window happens to put
+    # it in. "Work for" is a label beside three buttons and is not an
+    # attribute of anything; pointing at it by its words is both the most
+    # obvious way to write the callout and the one that breaks loudly when
+    # the words change.
+    def walk(widget):
+        if not widget.get_mapped():
+            return
+        if isinstance(widget, Gtk.Label) and widget.get_text().strip():
+            box = widget.get_allocation()
+            found["text:" + widget.get_text().strip()] = [
+                (box.x - origin.x) * scale,
+                (box.y - origin.y) * scale,
+                box.width * scale,
+                box.height * scale,
+            ]
+        if isinstance(widget, Gtk.Container):
+            for inner in widget.get_children():
+                walk(inner)
+
+    walk(child)
+    return found
+
+
 def shoot(path: pathlib.Path, scale: int, collapsed: bool) -> None:
     store = SessionStore(pathlib.Path(_HOME) / "session.json")
     window = overlay_module.Overlay(store)
@@ -162,6 +259,15 @@ def shoot(path: pathlib.Path, scale: int, collapsed: bool) -> None:
     child.draw(context)
     surface.write_to_png(str(path))
     print(f"wrote {path} at {width * scale}x{height * scale} ({scale}x)")
+
+    where = path.with_suffix(".json")
+    where.write_text(json.dumps({
+        "image": path.name,
+        "width": width * scale,
+        "height": height * scale,
+        "parts": probe(window, child, scale),
+    }, indent=2, sort_keys=True) + "\n")
+    print(f"wrote {where} with {len(json.loads(where.read_text())['parts'])} parts")
 
 
 def main() -> int:

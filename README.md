@@ -30,7 +30,8 @@ you, so it can lie; what the design guarantees is that lying cannot make a
 block end sooner than it does today.
 
 Full reasoning, trade-offs and the things that were tried and rejected are in
-[docs/DESIGN.md](docs/DESIGN.md).
+[docs/DESIGN.md](docs/DESIGN.md). The guide, with the window's parts named,
+is at [hunter2106.github.io/Focus](https://hunter2106.github.io/Focus).
 
 ## Install
 
@@ -150,7 +151,7 @@ The two halves share no code. `desktop/focus/core/plan.py` mirrors
 they cannot drift apart unnoticed.
 
 ```bash
-python3 desktop/tests/run.py                # 1763 tests, no dependencies
+python3 desktop/tests/run.py                # 1772 tests, no dependencies
 ```
 
 ```bash
