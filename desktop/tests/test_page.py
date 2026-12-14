@@ -148,5 +148,47 @@ class TheNumbersItQuotesAreTheRealOnes(unittest.TestCase):
         )
 
 
+class TheHeroShowsTheWindowAtItsRealSize(unittest.TestCase):
+    """
+    The hero's whole point is the second state: the timer parked on a
+    screen at the size it really takes. That is a claim about the app, so
+    it is held to the app's own figure rather than to a number somebody
+    typed into a stylesheet once.
+    """
+
+    def card_width(self) -> int:
+        overlay = (ROOT / "desktop" / "focus" / "overlay.py").read_text()
+        return int(re.search(r"^CARD_WIDTH = (\d+)$", overlay, re.M).group(1))
+
+    def test_the_width_it_draws_is_the_window_s_own(self):
+        drawn = int(re.search(r"--card: (\d+)", PAGE).group(1))
+        self.assertEqual(
+            self.card_width(), drawn,
+            "the hero draws the window at a width the window does not have",
+        )
+
+    def test_and_the_caption_says_that_same_number(self):
+        self.assertIn(f"{self.card_width()} px wide", PAGE)
+
+    def test_the_picture_is_sized_from_those_numbers_rather_than_typed(self):
+        # A percentage typed in by hand would be right today and wrong the
+        # first time either number moves, with nothing to say so.
+        self.assertIn("width: calc(var(--card) / var(--screen) * 100%)", PAGE)
+
+    def test_it_has_both_states_and_a_way_between_them(self):
+        for piece in ('class="stage"', 'class="screen"', 'class="float"', 'id="stagePlay"'):
+            with self.subTest(piece=piece):
+                self.assertIn(piece, PAGE)
+        self.assertIn(".stage.out .screen", PAGE, "nothing describes the second state")
+        self.assertIn("classList.toggle('out'", PAGE, "nothing moves between them")
+
+    def test_motion_can_be_turned_off(self):
+        # Both halves: the transitions go away, and the page lands in the
+        # state that carries the information rather than the one that only
+        # looks nice.
+        self.assertIn("@media (prefers-reduced-motion: reduce)", PAGE)
+        self.assertIn("prefers-reduced-motion: reduce", PAGE.split("<script>")[-1])
+
+
 if __name__ == "__main__":
     unittest.main()

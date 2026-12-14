@@ -1664,6 +1664,26 @@ The example day in the screenshots is Study, Project and Work. It used to be
 the author's real task list, which is not a thing to put on a public page,
 and a test keeps it that way.
 
+The hero does the one thing a screenshot cannot: it shows how big the window
+is. A screenshot of a 320 px window fills whatever space the page gives it,
+so it reads as an application you switch to rather than a card that sits over
+your work. The stage holds a 1440 x 900 desktop drawn in percentages with the
+timer at 320 of them, and moves between two states with a single transform on
+the whole layout: scaled up about the window's own centre, which crops the
+desktop away and leaves the timer alone and legible, and scaled back to one,
+which reveals the desktop and leaves the timer at a fifth of its width.
+
+One transform rather than an animated width, because scaling the layout keeps
+everything inside it in proportion and gives the browser one compositor
+property to animate. It plays once by itself, has a button that replays it,
+and under `prefers-reduced-motion` it lands in the second state with no
+movement at all, since that is the state carrying the information.
+
+The two numbers it is made of, the screen and the window, are CSS custom
+properties and the width is derived from them. `--card` is checked against
+`CARD_WIDTH` in `desktop/focus/overlay.py`, so widening the real window and
+not the page fails rather than quietly making the comparison a lie.
+
 ## Tests
 
 ### The phone
