@@ -16,6 +16,16 @@ import pathlib
 import tempfile
 import unittest
 
+
+def repo_root() -> pathlib.Path:
+    for candidate in pathlib.Path(__file__).resolve().parents:
+        if (candidate / ".git").exists():
+            return candidate
+    raise AssertionError("no .git above this file")
+
+
+ROOT = repo_root()
+
 from focus.core import relay as rules
 from focus.core.api import Request
 from focus.relay import RELAY_CLIENT, RelayAgent, agent_for, configured_url
@@ -215,6 +225,52 @@ class TheLoopSurvivesEverythingItCanBeHanded(unittest.TestCase):
         self.assertEqual(it.once(), rules.REFUSED)
         self.assertEqual(it.transport.sent, [], "it went to the relay with no token")
         self.assertEqual(it.waited, [rules.LONGEST_WAIT_MS])
+
+
+class ThePhoneIsToldTheDoorItShouldUse(unittest.TestCase):
+    """
+    One address is configured and two doors are cut in it. This end
+    registers and polls at the base; the phone sends the PC's own paths
+    under /pc, which is where the relay mounts them.
+
+    Working the second out of the first means the daemon is configured
+    once. Writing both down would mean a phone that could be told an
+    address answering "no such route" to everything, which from the phone
+    looks exactly like a relay that is down.
+    """
+
+    def test_the_phone_is_sent_under_the_prefix_the_relay_mounts(self):
+        from focus.relay import PHONE_PREFIX, phone_url
+
+        self.assertEqual(
+            phone_url("https://r.example.com/relay"),
+            "https://r.example.com/relay" + PHONE_PREFIX,
+        )
+
+    def test_a_trailing_slash_does_not_become_a_double_one(self):
+        from focus.relay import phone_url
+
+        self.assertEqual(phone_url("https://r.example.com/relay/"),
+                         "https://r.example.com/relay/pc")
+        self.assertEqual(phone_url("  https://r.example.com/relay  "),
+                         "https://r.example.com/relay/pc")
+
+    def test_no_relay_means_no_door_rather_than_a_bare_prefix(self):
+        from focus.relay import phone_url
+
+        # Or a phone would be told "/pc" and race it as an address.
+        self.assertEqual(phone_url(""), "")
+        self.assertEqual(phone_url("   "), "")
+
+    def test_the_prefix_is_the_one_the_relay_actually_serves(self):
+        # The two ends of this are in different languages and different
+        # repositories' worth of distance apart, so the one that is a
+        # string in both is checked against the other.
+        from focus.relay import PHONE_PREFIX
+
+        served = (ROOT / "cloud" / "functions" / "relay" / "index.ts").read_text()
+        self.assertIn(f'route.startsWith("{PHONE_PREFIX}")', served,
+                      "the relay no longer mounts the PC's paths where the daemon says")
 
 
 class TheRendezvousIsOffUntilItIsAskedFor(unittest.TestCase):

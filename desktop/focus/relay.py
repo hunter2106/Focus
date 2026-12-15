@@ -34,6 +34,23 @@ from .core.api import Request
 #: it, and a feature that reaches the internet should be asked for.
 CONFIG_PATH = pathlib.Path("/etc/focus/relay.json")
 
+#: Where the phone sends the PC's own paths, under the base this daemon
+#: uses. The relay mounts them there: /relay is where this end registers
+#: and polls, and /relay/pc/session is the phone asking for /session.
+#:
+#: One config value and two doors, so the daemon works the phone's out of
+#: its own rather than asking for both. The two drifting apart would be a
+#: phone told an address that answers "no such route" to everything, which
+#: looks exactly like a relay that is down.
+PHONE_PREFIX = "/pc"
+
+
+def phone_url(base: str) -> str:
+    """Where the phone should ask, given where this daemon asks, or empty."""
+    trimmed = base.strip().rstrip("/")
+    return f"{trimmed}{PHONE_PREFIX}" if trimmed else ""
+
+
 #: The client every relayed call is attributed to. Not a loopback address, so
 #: a remote caller gets none of the things this daemon only lets itself do,
 #: and one fixed string, so the whole relay is a single witness: a claim
