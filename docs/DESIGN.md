@@ -1733,6 +1733,14 @@ things that would go wrong quietly:
   the pointer clicked, and the finger that taps the blocked app is aimed
   from that app's own tile rather than from a figure beside it.
 
+The hand is the one drawing on this page by somebody else. It was mine for a
+while and it was bad: a blob with a stick on it, which is what happens when
+something that has to be recognised in a sixth of a second is drawn by
+whoever happens to be holding the file. It is now Twemoji's pointing hand
+and its splayed hand, one swapped for the other the moment the block screen
+answers. CC-BY asks for a mention, so there is one in the footer rather than
+in a comment, and a test keeps it there.
+
 The desk is five windows, because three of them are the point. A desktop
 with a timer on it says the timer exists; a desktop where Discord, slack and
 telegram-desktop are still open, tinted red and crossed through, says what

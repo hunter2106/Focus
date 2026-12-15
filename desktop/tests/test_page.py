@@ -609,6 +609,27 @@ class BothDevicesShowOneSession(unittest.TestCase):
         self.assertIn("Social", self.hero(), "nothing on the home screen is blocked")
 
 
+class TheBorrowedArtIsCredited(unittest.TestCase):
+    """
+    The hands on the phone are the only thing on this page drawn by
+    somebody else. CC-BY asks for a mention, and a mention in a comment
+    nobody reads is not really one, so it is in the footer with the rest
+    of the small print.
+    """
+
+    def test_the_hands_are_on_the_page_and_so_is_who_drew_them(self):
+        hero = PAGE[PAGE.index('class="rig"'):PAGE.index('<footer')]
+        self.assertIn('class="hand"', hero, "the phone has no hand")
+        for part in ('class="point"', 'class="open"'):
+            with self.subTest(part=part):
+                self.assertIn(part, hero, "the hand has lost one of its two shapes")
+        footer = PAGE[PAGE.index('<footer'):]
+        for credit in ("twemoji", "cc-by", "github.com/jdecked/twemoji"):
+            with self.subTest(credit=credit):
+                self.assertIn(credit, footer.lower(),
+                              "the borrowed drawing is not credited where it can be read")
+
+
 class TheStylesheetStillCoversThePage(unittest.TestCase):
     """
     One file holds the markup and the stylesheet, and editing it in place
