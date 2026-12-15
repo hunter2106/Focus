@@ -99,38 +99,6 @@
   .rig { display: flex; align-items: flex-end; gap: 2.4%; margin: 52px 0 0; }
   .rig .laptop { flex: 1 1 auto; min-width: 0; }
   .laptop { margin: 0; }
-
-  /* ---- the phone, drawn rather than photographed ----
-     The same instant as the render on the laptop: one session, two devices.
-     It is markup for the same reason the extension's pages are: a photo of
-     a phone screen is somebody's real day, it cannot be read at this size,
-     and nothing notices when it stops matching the app. Everything inside
-     is in cqw, so the mock holds together at any width. */
-  .phone { flex: 0 0 18.5%; container-type: inline-size; }
-  .pframe { border-radius: 9cqw; padding: 1.8cqw; background: linear-gradient(160deg, #2b313a, #14171d);
-            box-shadow: 0 0 0 1px #333a46, 0 30px 60px rgba(0,0,0,.6); }
-  .pscreen { border-radius: 7.4cqw; background: #0c0e13; padding: 6cqw 5cqw 0; overflow: hidden;
-             font-family: var(--sans); color: #e7eaf0; }
-  .ptitle { font-size: 7cqw; font-weight: 700; letter-spacing: -.02em; }
-  .ring { position: relative; width: 62cqw; margin: 4cqw auto 3cqw; }
-  .ring svg { display: block; width: 100%; transform: rotate(-90deg); }
-  .ring .trough { fill: none; stroke: #343a45; stroke-width: 9; }
-  .ring .run { fill: none; stroke: #8ab4f8; stroke-width: 9; stroke-linecap: round; }
-  .rtext { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: .6cqw; }
-  .rlabel { font-size: 4.6cqw; letter-spacing: .1em; text-transform: uppercase; color: #9aa3b2; }
-  .rclock { font-size: 16cqw; font-weight: 500; line-height: 1; letter-spacing: -.02em; }
-  .rsub { font-size: 4.4cqw; color: #9aa3b2; }
-  .pend { display: block; width: 100%; border: 0; border-radius: 6cqw; padding: 3.4cqw 0;
-          background: #272d38; color: #e7eaf0; font: inherit; font-size: 5cqw; text-align: center; }
-  .pbars { margin: 4cqw 0 0; }
-  .pbar { margin-bottom: 3.4cqw; }
-  .pbar .row { display: flex; justify-content: space-between; gap: 2cqw; font-size: 4.4cqw; }
-  .pbar .row em { font-style: normal; color: #9aa3b2; white-space: nowrap; }
-  .pbar i { display: block; height: 1.6cqw; margin-top: 1.4cqw; border-radius: 1cqw; background: #272d38; }
-  .pbar i::before { content: ""; display: block; width: var(--p); height: 100%; border-radius: 1cqw; background: #8ab4f8; }
-  .pnav { display: flex; justify-content: space-between; margin: 5cqw -1cqw 0; padding: 2.6cqw 0 3.4cqw;
-          border-top: 1px solid #1b1f28; font-size: 4cqw; color: #78808f; }
-  .pnav b { font-weight: 400; color: #0c0e13; background: #8ab4f8; border-radius: 4cqw; padding: .8cqw 2.4cqw; }
   .lid { position: relative; padding: 1.5% 1% 1.9%;
          border-radius: 13px 13px 3px 3px; background: linear-gradient(168deg, #2b313a, #15181f 70%);
          box-shadow: 0 0 0 1px #333a46, inset 0 1px 0 rgba(255,255,255,.07),
@@ -165,7 +133,8 @@
   .stage {
     /* The screen this is a picture of, and the window standing on it.
        --card is CARD_WIDTH in desktop/focus/overlay.py and --shot-* is the
-       render in img/laptop-timer.png; tests fail if either drifts. */
+       render in img/laptop-timer.png, which the card below is drawn at the
+       proportions of; tests fail if either drifts. */
     --screen: 2560; --screen-h: 1440;
     --card: 320;
     --shot-w: 640; --shot-h: 866;
@@ -206,30 +175,252 @@
   .win .bar i { width: 2.6%; aspect-ratio: 1; border-radius: 50%; background: #2a3342; }
   .win .lines { padding: 5% 5%; display: grid; gap: 6%; }
   .win .lines s { height: 2px; border-radius: 2px; background: #1c2330; text-decoration: none; display: block; }
-  .w1 { left: 3.5%; top: 8%; width: 44%; height: 64%; }
-  .w2 { left: 24%; top: 40%; width: 42%; height: 50%; }
+  .w2 { left: 31%; top: 46%; width: 42%; height: 46%; }
+  .w3 { left: 60%; top: 25%; width: 29%; height: 33%; }
 
-  .float { position: absolute; right: var(--edge); top: var(--top); width: var(--w); }
-  .float img { display: block; width: 100%; border-radius: 4px;
-               box-shadow: 0 0 0 1px rgba(255,138,31,.35), 0 18px 50px rgba(0,0,0,.7); }
+  /* ---- the browser the mirror follows ----
+     The tabs are the point of this window: "Follow the laptop" opens the
+     page the laptop moves to, so the thing the cursor clicks has to be a
+     tab and the phone has to open that tab's page. The active one is
+     written once, as data-tab on the desk, and the tab strip and the
+     phone's browser both read it. */
+  .w1 { left: 3.5%; top: 7%; width: 52%; height: 66%; }
+  .tabs { display: flex; align-items: stretch; height: 9%; padding: .6% .6% 0; gap: .5%; background: #151a24; }
+  .tab { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 4%;
+         padding: 0 2.4%; border-radius: .7cqw .7cqw 0 0; background: #11151d;
+         font-size: .52cqw; line-height: 1; color: #5c6677; white-space: nowrap; overflow: hidden;
+         transition: background 160ms ease, color 160ms ease; }
+  .tab::before { content: ""; flex: none; width: .55cqw; aspect-ratio: 1; border-radius: 2px; background: #2a3342; }
+  .tab u { text-decoration: none; overflow: hidden; text-overflow: ellipsis; }
+  .desk[data-tab="0"] .tab:nth-child(1), .desk[data-tab="1"] .tab:nth-child(2),
+  .desk[data-tab="2"] .tab:nth-child(3), .desk[data-tab="3"] .tab:nth-child(4) {
+    background: #1b2230; color: var(--ink);
+  }
+  .desk[data-tab="0"] .tab:nth-child(1)::before, .desk[data-tab="1"] .tab:nth-child(2)::before,
+  .desk[data-tab="2"] .tab:nth-child(3)::before, .desk[data-tab="3"] .tab:nth-child(4)::before {
+    background: var(--amber);
+  }
+  .omni { height: 7%; margin: .8% 1.2% 0; border-radius: .6cqw; background: #11151d;
+          display: flex; align-items: center; padding: 0 1.6%; font-size: .5cqw; color: #5c6677; }
+
+  /* The pointer. One transform, set from the reel, so the path between two
+     clicks is the browser's own easing rather than a list of positions. */
+  /* --cx and --cy are plain numbers, read as a percentage across the
+     screen and a percentage down it. A percentage inside translate() would
+     be a share of the arrow, so both are turned into cqw, which is a share
+     of the stage, and the vertical one through the screen's own ratio. */
+  .cursor { position: absolute; left: 0; top: 0; width: 1.5cqw; z-index: 3;
+            transform: translate(calc(var(--cx, 50) * 1cqw),
+                                 calc(var(--cy, 50) * var(--screen-h) / var(--screen) * 1cqw));
+            transition: transform 620ms cubic-bezier(.33,.1,.25,1), opacity 240ms ease;
+            opacity: 0; filter: drop-shadow(0 2px 3px rgba(0,0,0,.7)); }
+  .desk[data-cursor="on"] .cursor { opacity: 1; }
+  .tapring { position: absolute; left: 0; top: 0; width: 3cqw; aspect-ratio: 1; margin: -1.5cqw 0 0 -1.5cqw;
+             border-radius: 50%; border: .18cqw solid var(--amber); opacity: 0; z-index: 3;
+             transform: translate(calc(var(--cx, 50) * 1cqw),
+                                  calc(var(--cy, 50) * var(--screen-h) / var(--screen) * 1cqw)) scale(.3); }
+  .desk[data-click="on"] .tapring { animation: tapped 520ms ease-out; }
+  @keyframes tapped {
+    from { opacity: .9; transform: translate(calc(var(--cx) * 1cqw),
+                 calc(var(--cy) * var(--screen-h) / var(--screen) * 1cqw)) scale(.3); }
+    to   { opacity: 0;  transform: translate(calc(var(--cx) * 1cqw),
+                 calc(var(--cy) * var(--screen-h) / var(--screen) * 1cqw)) scale(1.1); }
+  }
+
+  /* ---- the floating timer, rebuilt rather than photographed ----
+     It was a render of the real window, which cannot change phase, and a
+     card frozen at one instant beside a phone that is running the session
+     is the one thing this page says cannot happen. So it is markup, at the
+     render's own proportions and the overlay's own palette: aspect-ratio
+     reads --shot-*, which a test holds to the pixels of the PNG, and the
+     colours below are the ones in desktop/focus/overlay.py. The render
+     itself is still on the page, further down, where a still can be read.
+
+     Everything inside is in cqw of the card's own width, so the whole
+     thing is one drawing that scales with the screen it stands on. */
+  .float { position: absolute; right: var(--edge); top: var(--top); width: var(--w);
+           container-type: inline-size; }
+  .tcard { aspect-ratio: var(--shot-w) / var(--shot-h); display: flex; flex-direction: column;
+          border-radius: 4.4cqw; border: .63cqw solid rgba(255,255,255,.14);
+          background: linear-gradient(180deg, #232329, #16161a);
+          box-shadow: 0 18px 50px rgba(0,0,0,.7);
+          padding: 3.1cqw 4.4cqw 2.5cqw; font-family: var(--mono); line-height: 1.25;
+          transition: border-color 400ms ease, background 400ms ease, box-shadow 400ms ease; }
+  .rig[data-phase="focus"] .tcard { border-color: rgba(249,115,22,.55);
+          background: linear-gradient(180deg, #2e1d10, #17151a);
+          box-shadow: 0 0 9cqw rgba(249,115,22,.22), 0 18px 50px rgba(0,0,0,.7); }
+  .rig[data-phase="break"] .tcard { border-color: rgba(34,197,94,.55);
+          background: linear-gradient(180deg, #11291b, #15181a);
+          box-shadow: 0 0 9cqw rgba(34,197,94,.20), 0 18px 50px rgba(0,0,0,.7); }
+  .ctop { display: flex; align-items: center; font-size: 3.8cqw; }
+  .ctop .worked { color: rgba(250,250,250,.35); font-size: 3.4cqw; }
+  .ctop .worked::before { content: ""; display: inline-block; width: 1.9cqw; aspect-ratio: 1;
+                          border-radius: 50%; background: var(--green); margin-right: 1.2cqw;
+                          vertical-align: middle; }
+  .ctop .shut { margin-left: auto; color: rgba(250,250,250,.4); }
+  .phaselabel { margin: 0 auto; font-weight: 700; letter-spacing: .08em; font-size: 3.9cqw;
+                color: rgba(250,250,250,.45); }
+  .rig[data-phase="focus"] .phaselabel { color: #fb923c; }
+  .rig[data-phase="break"] .phaselabel { color: #4ade80; }
+  .cclock { text-align: center; font-size: 10.6cqw; font-weight: 700; letter-spacing: -.02em;
+            margin: 1cqw 0 .4cqw; color: rgba(250,250,250,.68); }
+  .rig[data-phase="focus"] .cclock { color: #fdba74; }
+  .rig[data-phase="break"] .cclock { color: #86efac; }
+  .cdetail { text-align: center; font-size: 2.8cqw; white-space: nowrap; overflow: hidden; color: rgba(250,250,250,.4); }
+  .cbtns { display: flex; justify-content: center; gap: 2.4cqw; margin: 2.6cqw 0; }
+  .cbtns i { width: 9.4cqw; height: 6.9cqw; border-radius: 2.5cqw; background: rgba(255,255,255,.08); }
+  .pips { display: flex; align-items: center; gap: .8cqw; }
+  .pips s { flex: 1 1 0; height: 2.2cqw; border-radius: .7cqw; background: rgba(255,255,255,.10);
+            text-decoration: none; transition: background 400ms ease; }
+  .pips s.done { background: rgba(249,115,22,.95); }
+  .pips s.now { background: rgba(253,186,116,1); }
+  .cnote { font-size: 3.1cqw; color: rgba(250,250,250,.45); margin-top: 1.4cqw; }
+  .csep { height: .32cqw; background: rgba(255,255,255,.12); margin: 2.4cqw 0 1.8cqw; }
+  .trow { margin-bottom: 1.5cqw; }
+  .trow .line { display: flex; gap: 1.6cqw; font-size: 3.3cqw; color: rgba(250,250,250,.75); }
+  .trow .line em { font-style: normal; margin-left: auto; color: rgba(250,250,250,.55); white-space: nowrap; }
+  .trow b { display: block; height: 2.2cqw; margin-top: .9cqw; border-radius: .7cqw;
+            background: rgba(255,255,255,.08); }
+  .trow b::before { content: ""; display: block; height: 100%; width: var(--p); border-radius: .7cqw;
+                    background: var(--c, rgba(250,250,250,.35)); transition: width 600ms ease; }
+  .bday { --c: #4ade80; } .bdesk { --c: #a78bfa; } .bnow { --c: #38bdf8; } .bnext { --c: #f59e0b; }
+  .holding { font-size: 3.1cqw; color: rgba(250,250,250,.45); white-space: nowrap;
+             overflow: hidden; text-overflow: ellipsis; margin-top: auto; }
+  .csettings { display: flex; align-items: center; gap: 1.6cqw; margin-top: 2cqw;
+               font-size: 3.4cqw; color: rgba(250,250,250,.8); }
+  .csettings s { margin-left: auto; width: 4cqw; height: 4cqw; border-radius: 1.2cqw;
+                 background: rgba(255,255,255,.08); text-decoration: none; }
+
+  /* ---- the phone ----
+     Markup for the same reason the card is, and the same reason the
+     extension's pages are: a photograph of this screen is somebody's real
+     day, it cannot be read at this size, and nothing notices when it stops
+     matching the app. The screen is held at the aspect of the real
+     screenshot in img/phone-timer.png so the views cannot change its
+     height between them, and everything inside is in cqw. */
+  .phone { flex: 0 0 18.5%; container-type: inline-size; }
+  .pframe { position: relative; border-radius: 9cqw; padding: 1.8cqw;
+            background: linear-gradient(160deg, #2b313a, #14171d);
+            box-shadow: 0 0 0 1px #333a46, 0 30px 60px rgba(0,0,0,.6); }
+  .pscreen { --phone-w: 1220; --phone-h: 2507;
+             position: relative; aspect-ratio: var(--phone-w) / var(--phone-h);
+             border-radius: 7.4cqw; background: #0c0e13; overflow: hidden;
+             font-family: var(--sans); color: #e7eaf0; }
+  .pview { position: absolute; inset: 0; padding: 0 5cqw; opacity: 0; visibility: hidden;
+           transform: translateY(2cqw); transition: opacity 220ms ease, transform 220ms ease, visibility 220ms; }
+  .pview.on { opacity: 1; visibility: visible; transform: none; }
+  .pstatus { display: flex; align-items: center; gap: 1.6cqw; padding: 2.6cqw .6cqw 1.4cqw;
+             font-size: 3.4cqw; color: #78808f; }
+  .pstatus b { font-weight: 500; }
+  .pstatus s { margin-left: auto; width: 3cqw; height: 3cqw; border-radius: .8cqw;
+               background: #3a414e; text-decoration: none; }
+  .ptitle { font-size: 7cqw; font-weight: 700; letter-spacing: -.02em; }
+  .ring { position: relative; width: 62cqw; margin: 5cqw auto 4cqw; }
+  .ring svg { display: block; width: 100%; transform: rotate(-90deg); }
+  .ring .trough { fill: none; stroke: #343a45; stroke-width: 9; }
+  .ring .run { fill: none; stroke: #8ab4f8; stroke-width: 9; stroke-linecap: round;
+               transition: stroke-dasharray 400ms linear, stroke 400ms ease; }
+  .rig[data-phase="break"] .ring .run { stroke: #5ddc8b; }
+  .rtext { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: .6cqw; }
+  .rlabel { font-size: 4.6cqw; letter-spacing: .1em; text-transform: uppercase; color: #9aa3b2; }
+  .rclock { font-size: 16cqw; font-weight: 500; line-height: 1; letter-spacing: -.02em; }
+  .rsub { font-size: 4.4cqw; color: #9aa3b2; }
+  .pend { display: block; width: 100%; border: 0; border-radius: 6cqw; padding: 3.4cqw 0;
+          background: #272d38; color: #e7eaf0; font: inherit; font-size: 5cqw; text-align: center; }
+  .pbars { margin: 5cqw 0 0; }
+  .pbar { margin-bottom: 4cqw; }
+  .pbar .row { display: flex; justify-content: space-between; gap: 2cqw; font-size: 4.4cqw; }
+  .pbar .row em { font-style: normal; color: #9aa3b2; white-space: nowrap; }
+  .pbar i { display: block; height: 1.6cqw; margin-top: 1.4cqw; border-radius: 1cqw; background: #272d38; }
+  .pbar i::before { content: ""; display: block; width: var(--p); height: 100%; border-radius: 1cqw; background: #8ab4f8; }
+  .pnav { position: absolute; left: 4cqw; right: 4cqw; bottom: 0; display: flex; justify-content: space-between;
+          padding: 2.6cqw 0 3.4cqw; border-top: 1px solid #1b1f28; font-size: 4cqw; color: #78808f; }
+  .pnav b { font-weight: 400; color: #0c0e13; background: #8ab4f8; border-radius: 4cqw; padding: .8cqw 2.4cqw; }
+
+  /* the browser the laptop opens here */
+  .purl { display: flex; align-items: center; gap: 2cqw; margin: 1cqw 0 4cqw;
+          border-radius: 5cqw; background: #1a1f28; padding: 2.4cqw 4cqw; font-size: 3.8cqw; color: #9aa3b2; }
+  .purl s { width: 2.6cqw; height: 2.6cqw; border-radius: .8cqw; background: #3a414e; text-decoration: none; }
+  .ppage h4 { font-family: var(--sans); font-size: 5.6cqw; line-height: 1.25; margin: 0 0 3cqw;
+              font-weight: 700; letter-spacing: -.02em; }
+  .ppage s { display: block; height: 1.8cqw; border-radius: 1cqw; background: #1b2029;
+             margin-bottom: 2.6cqw; text-decoration: none; }
+  .ppage .blk { height: 26cqw; border-radius: 3cqw; background: #141922; margin: 4cqw 0; }
+
+  /* the home screen a blocked app is tapped from */
+  .pgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5cqw 3cqw; margin-top: 10cqw; }
+  .app { text-align: center; font-size: 3cqw; color: #9aa3b2; }
+  .app u { display: block; width: 100%; aspect-ratio: 1; border-radius: 4.4cqw; margin-bottom: 1.4cqw;
+           background: #222835; text-decoration: none; }
+  .app.social u { background: linear-gradient(145deg, #f0598a, #9b5cf6); }
+  .app.social { color: #e7eaf0; }
+  .pdock { position: absolute; left: 9cqw; right: 9cqw; bottom: 5cqw; display: flex; gap: 5cqw; }
+  .pdock s { flex: 1 1 0; aspect-ratio: 1; border-radius: 4.4cqw; background: #1b2029; text-decoration: none; }
+
+  /* the block screen, which is the app's own three lines */
+  .pblock { display: grid; align-content: center; justify-items: center; height: 100%;
+            padding: 0 6cqw; text-align: center; }
+  .pblock .head { font-size: 7cqw; font-weight: 700; letter-spacing: -.02em; }
+  .pblock .big { font-size: 20cqw; font-weight: 500; margin: 5cqw 0; letter-spacing: -.03em; }
+  .pblock .says { font-size: 4.6cqw; color: #9aa3b2; line-height: 1.45; }
+
+  /* the feed that opens on a break, and nothing else of it */
+  .pfeed { padding-top: 2cqw; }
+  .pfeed .top { display: flex; align-items: center; gap: 2.4cqw; font-size: 5cqw; font-weight: 700;
+                letter-spacing: -.02em; margin-bottom: 4cqw; }
+  .pfeed .top u { width: 7cqw; aspect-ratio: 1; border-radius: 2.4cqw; text-decoration: none;
+                  background: linear-gradient(145deg, #f0598a, #9b5cf6); }
+  .post { border-radius: 3cqw; background: #141922; padding: 3cqw; margin-bottom: 3.4cqw; }
+  .post .pic { height: 30cqw; border-radius: 2cqw; background: #1d222c; margin-bottom: 2.6cqw; }
+  .post s { display: block; height: 1.8cqw; border-radius: 1cqw; background: #1b2029;
+            margin-bottom: 2cqw; text-decoration: none; }
+
+  /* what the plan finishing says, in the words the notification uses */
+  .pdone { display: grid; align-content: center; justify-items: center; height: 100%;
+           padding: 0 7cqw; text-align: center; }
+  .pdone .tick { width: 17cqw; aspect-ratio: 1; border-radius: 50%; margin-bottom: 5cqw;
+                 border: .9cqw solid var(--green); }
+  .pdone .head { font-size: 6.4cqw; font-weight: 700; letter-spacing: -.02em; margin-bottom: 2.6cqw; }
+  .pdone .says { font-size: 4.4cqw; color: #9aa3b2; line-height: 1.45; }
+
+  /* ---- the hand ----
+     It reaches in from the bottom right, taps, and pulls back. The shock is
+     the only drawn joke on the page and it earns its place: a block screen
+     on its own is a picture of a message, and what the app actually does is
+     stop a hand. */
+  .hand { position: absolute; right: -4%; bottom: -6%; width: 56%; z-index: 4;
+          transform: translate(34%, 56%) rotate(10deg); opacity: 0;
+          transition: transform 520ms cubic-bezier(.3,.9,.3,1), opacity 300ms ease;
+          filter: drop-shadow(0 8px 16px rgba(0,0,0,.6)); pointer-events: none; }
+  .rig[data-hand="reach"] .hand { opacity: 1; transform: translate(-4%, 14%) rotate(0deg); }
+  .rig[data-hand="tap"] .hand { opacity: 1; transform: translate(-8%, 2%) rotate(-3deg); }
+  .rig[data-hand="shock"] .hand { opacity: 1; transform: translate(8%, 30%) rotate(18deg); }
+  .hand .skin { fill: #d9a07a; }
+  .hand .edge { fill: none; stroke: #a9754f; stroke-width: 3; stroke-linejoin: round; }
+  .shock { opacity: 0; transition: opacity 180ms ease; }
+  .rig[data-hand="shock"] .shock { opacity: 1; }
+  .shock .mark { fill: var(--amber); font: 700 44px var(--sans); }
+  .shock .spark { stroke: var(--amber); stroke-width: 7; stroke-linecap: round; }
 
   .stagebtn { position: absolute; left: 14px; bottom: 14px; z-index: 2; border: 1px solid var(--hair-2);
               background: rgba(10,12,17,.82); backdrop-filter: blur(6px); color: var(--dim);
               font-family: var(--mono); font-size: 11.5px; padding: 7px 13px; border-radius: 8px; cursor: pointer; }
   .stagebtn:hover { color: var(--amber); border-color: var(--amber); }
+  /* The caption is the reel's narration: one line per beat, saying what the
+     thing on screen is. It sits over the desk, which is why it only shows
+     once the desk has arrived. */
   .stagecap { position: absolute; right: 16px; bottom: 18px; margin: 0; max-width: 52%; text-align: right;
               font-size: 11.5px; color: var(--faint); opacity: 0; transition: opacity 200ms ease; }
-  /* The delay belongs to arriving, not to leaving: going back to the large
-     state should take the caption with it rather than leave it behind. */
   .stage.out .stagecap { opacity: 1; transition: opacity 500ms ease 700ms; }
 
   @media (prefers-reduced-motion: reduce) {
-    .screen, .desk, .stagecap { transition: none; }
+    .screen, .desk, .stagecap, .cursor, .hand, .pview, .tcard, .trow b::before, .ring .run { transition: none; }
+    .desk[data-click="on"] .tapring { animation: none; }
   }
   @media (max-width: 900px) {
     /* A whole screen across a phone puts the window at about a hundred
-       pixels, which shows nothing. The picture alone, at a size it can be
-       read at, says more than the comparison would. */
+       pixels, which shows nothing. The two devices alone, at a size they
+       can be read at, say more than the comparison would. */
     .rig { display: block; margin-top: 28px; }
     .phone { width: 58%; max-width: 230px; margin: 26px auto 0; }
     .laptop { margin-top: 0; }
@@ -241,7 +432,6 @@
     .float { position: static; width: 100%; max-width: 300px; margin: 0 auto; }
     .stagecap { position: static; text-align: center; max-width: none; opacity: 1; margin-top: 14px; }
   }
-
   /* ---- terminal ---- */
   .term { border: 1px solid var(--hair); border-radius: 10px; background: var(--panel); overflow: hidden; }
   .term .top { display: flex; align-items: center; gap: 8px; padding: 9px 13px; border-bottom: 1px solid var(--hair); background: var(--panel-2); }
@@ -402,53 +592,167 @@
     <!-- The timer at the size it is read at, then at the size it takes on a
          screen. The second is the thing a screenshot cannot say: it is a
          small window that sits over your work, not an app you switch to. -->
-    <div class="rig">
+    <!-- The timer at the size it is read at, then at the size it takes on a
+         screen, and then a whole session running on both devices at once.
+         What a screenshot cannot say is all of the motion: that the window
+         shrinks out of the way, that the page you switch to on the laptop
+         opens on the phone, that the app you reach for does not. -->
+    <div class="rig" id="rig" data-phase="ready" data-hand="off">
       <div class="laptop">
         <div class="lid">
           <div class="stage" id="stage">
             <div class="screen">
-              <div class="desk" aria-hidden="true">
-                <div class="menubar"><span>Activities</span><em>Terminal</em><span class="t">9:41</span></div>
-                <div class="win w1"><div class="bar"><i></i><i></i><i></i></div><div class="lines"><s style="width:62%"></s><s style="width:38%"></s><s style="width:74%"></s><s style="width:50%"></s><s style="width:66%"></s><s style="width:29%"></s></div></div>
-                <div class="win w2"><div class="bar"><i></i><i></i><i></i></div><div class="lines"><s style="width:80%"></s><s style="width:55%"></s><s style="width:70%"></s></div></div>
+              <div class="desk" id="desk" aria-hidden="true" data-tab="0" data-cursor="off" data-click="off">
+                <div class="menubar"><span>Activities</span><em>Firefox</em><span class="t">9:41</span></div>
+                <div class="win w3"><div class="bar"><i></i><i></i><i></i></div><div class="lines"><s style="width:70%"></s><s style="width:44%"></s><s style="width:58%"></s><s style="width:31%"></s></div></div>
+                <div class="win w1">
+                  <div class="tabs">
+                    <div class="tab" data-title="Course index" data-url="example.edu/course"><u>Course index</u></div>
+                    <div class="tab" data-title="Lecture 12 · trees" data-url="example.edu/lecture-12"><u>Lecture 12 · trees</u></div>
+                    <div class="tab" data-title="Problem set 4" data-url="example.edu/set-4"><u>Problem set 4</u></div>
+                    <div class="tab" data-title="Notes · graphs" data-url="example.edu/notes"><u>Notes · graphs</u></div>
+                  </div>
+                  <div class="omni">example.edu</div>
+                  <div class="lines"><s style="width:62%"></s><s style="width:38%"></s><s style="width:74%"></s><s style="width:50%"></s><s style="width:66%"></s><s style="width:29%"></s></div>
+                </div>
+                <div class="win w2"><div class="bar"><i></i><i></i><i></i></div><div class="lines"><s style="width:80%"></s><s style="width:55%"></s><s style="width:70%"></s><s style="width:44%"></s></div></div>
+                <i class="tapring" id="tapring"></i>
+                <svg class="cursor" id="cursor" viewBox="0 0 24 32">
+                  <path d="M2 1 L2 25 L8 19.5 L12 29 L16.5 27 L12.5 18 L20.5 17.5 Z"
+                        fill="#f2f5f9" stroke="#0a0c11" stroke-width="1.6" stroke-linejoin="round"/>
+                </svg>
               </div>
+              <!-- The floating timer. Drawn, not photographed: it has to be
+                   able to change phase. img/laptop-timer.png is the render
+                   its proportions and its palette are held to. -->
               <div class="float">
-                <img src="img/laptop-timer.png" alt="The floating timer, seven minutes into a block" width="320">
+                <div class="tcard">
+                  <div class="ctop">
+                    <span class="worked">8:30</span>
+                    <b class="phaselabel" data-phase-label="laptop">Ready</b>
+                    <span class="shut">&times;</span>
+                  </div>
+                  <div class="cclock" data-clock>25:00</div>
+                  <div class="cdetail"><span data-position>1 of 7</span> · <span data-left>1:55:00</span> of work left · <span data-earliest>11:36</span> earliest</div>
+                  <div class="cbtns"><i></i><i></i><i></i></div>
+                  <div class="pips"><s data-pip="1"></s><s data-pip="2"></s><s data-pip="3"></s><s data-pip="4"></s></div>
+                  <div class="cnote" data-blocknote>Block 1 of 4</div>
+                  <div class="csep"></div>
+                  <div class="trow"><div class="line"><span>Today</span><em>2:14:00 / 7:00:00</em></div><b class="bday" style="--p:31.9%"></b></div>
+                  <div class="trow"><div class="line"><span>At the desk</span><em>8:30 / 11:20</em></div><b class="bdesk" style="--p:75%"></b></div>
+                  <div class="trow"><div class="line"><span>Study</span><em>2:14:00 / 3:00:00</em></div><b class="bnow" style="--p:74.4%"></b></div>
+                  <div class="trow"><div class="line"><span>Project</span><em>0:00 / 2:30:00</em></div><b class="bnext" style="--p:0%"></b></div>
+                  <div class="trow"><div class="line"><span>Work</span><em>0:00 / 1:30:00</em></div><b style="--p:0%"></b></div>
+                  <div class="csep"></div>
+                  <div class="holding" data-holding></div>
+                  <div class="csettings">&#9881; Settings<s></s></div>
+                </div>
               </div>
             </div>
-            <button class="stagebtn" type="button" id="stagePlay">Start the block</button>
+            <button class="stagebtn" type="button" id="stagePlay">Pause</button>
             <p class="stagecap" id="stageCap">320 px wide on a 2560 px screen · always on top, over whatever you are working in.</p>
           </div>
         </div>
         <div class="deck" aria-hidden="true"></div>
       </div>
-      <!-- The same session, the same instant, on the phone. Markup rather
-           than a screenshot: a photograph of this screen is somebody's real
-           day, and nothing would notice it going stale. -->
+      <!-- The same session, the same second, on the phone. Six screens,
+           because the session is the thing being shown and the session
+           moves: the timer, the page the laptop opened here, the home
+           screen, the block, the feed that opens on a break, the end. -->
       <div class="phone">
         <div class="pframe">
-          <div class="pscreen">
-            <div class="ptitle">Focus</div>
-            <div class="ring">
-              <svg viewBox="0 0 100 100" aria-hidden="true">
-                <circle class="trough" cx="50" cy="50" r="44"></circle>
-                <circle class="run" cx="50" cy="50" r="44" stroke-dasharray="79.6 276.5"></circle>
-              </svg>
-              <div class="rtext">
-                <span class="rlabel">Focus</span>
-                <b class="rclock">17:48</b>
-                <span class="rsub">1 of 7</span>
+          <div class="pscreen" id="pscreen">
+
+            <div class="pview on" data-view="timer">
+              <div class="pstatus"><b>9:41</b><s></s></div>
+              <div class="ptitle">Focus</div>
+              <div class="ring">
+                <svg viewBox="0 0 100 100" aria-hidden="true">
+                  <circle class="trough" cx="50" cy="50" r="44"></circle>
+                  <circle class="run" cx="50" cy="50" r="44" data-arc stroke-dasharray="0 276.5"></circle>
+                </svg>
+                <div class="rtext">
+                  <span class="rlabel" data-phase-label="phone">Ready</span>
+                  <b class="rclock" data-clock>25:00</b>
+                  <span class="rsub" data-position>1 of 7</span>
+                </div>
+              </div>
+              <div class="pend">End session</div>
+              <div class="pbars">
+                <div class="pbar"><div class="row"><span>Today</span><em>2 h 14 min / 7 h</em></div><i style="--p:31.9%"></i></div>
+                <div class="pbar"><div class="row"><span>Study</span><em>2 h 14 min / 3 h</em></div><i style="--p:74.4%"></i></div>
+                <div class="pbar"><div class="row"><span>Project</span><em>0 min / 2 h 30 min</em></div><i style="--p:0%"></i></div>
+                <div class="pbar"><div class="row"><span>Work</span><em>0 min / 1 h 30 min</em></div><i style="--p:0%"></i></div>
+              </div>
+              <div class="pnav"><b>Timer</b><span>Apps</span><span>PC</span><span>Setup</span></div>
+            </div>
+
+            <div class="pview" data-view="mirror">
+              <div class="pstatus"><b>9:41</b><s></s></div>
+              <div class="purl"><s></s><span data-mirror-url>example.edu</span></div>
+              <div class="ppage">
+                <h4 data-mirror-title>Course index</h4>
+                <s style="width:88%"></s><s style="width:72%"></s>
+                <div class="blk"></div>
+                <s style="width:94%"></s><s style="width:61%"></s><s style="width:80%"></s>
               </div>
             </div>
-            <div class="pend">End session</div>
-            <div class="pbars">
-              <div class="pbar"><div class="row"><span>Today</span><em>2 h 14 min / 7 h</em></div><i style="--p:31.9%"></i></div>
-              <div class="pbar"><div class="row"><span>Study</span><em>2 h 14 min / 3 h</em></div><i style="--p:74.4%"></i></div>
-              <div class="pbar"><div class="row"><span>Project</span><em>0 min / 2 h 30 min</em></div><i style="--p:0%"></i></div>
-              <div class="pbar"><div class="row"><span>Work</span><em>0 min / 1 h 30 min</em></div><i style="--p:0%"></i></div>
+
+            <div class="pview" data-view="home">
+              <div class="pstatus"><b>9:41</b><s></s></div>
+              <div class="pgrid">
+                <div class="app"><u></u>Mail</div>
+                <div class="app"><u></u>Maps</div>
+                <div class="app social"><u></u>Social</div>
+                <div class="app"><u></u>Notes</div>
+                <div class="app"><u></u>Camera</div>
+                <div class="app"><u></u>Music</div>
+                <div class="app"><u></u>Files</div>
+                <div class="app"><u></u>Focus</div>
+              </div>
+              <div class="pdock"><s></s><s></s><s></s><s></s></div>
             </div>
-            <div class="pnav"><b>Timer</b><span>Apps</span><span>PC</span><span>Setup</span></div>
+
+            <div class="pview" data-view="blocked">
+              <div class="pblock">
+                <div class="head">Focus is running</div>
+                <div class="big" data-clock>25:00</div>
+                <div class="says">Social will still be there at the break.</div>
+              </div>
+            </div>
+
+            <div class="pview" data-view="social">
+              <div class="pstatus"><b>9:41</b><s></s></div>
+              <div class="pfeed">
+                <div class="top"><u></u>Social</div>
+                <div class="post"><div class="pic"></div><s style="width:82%"></s><s style="width:54%"></s></div>
+                <div class="post"><div class="pic"></div><s style="width:70%"></s><s style="width:88%"></s></div>
+              </div>
+            </div>
+
+            <div class="pview" data-view="done">
+              <div class="pdone">
+                <div class="tick"></div>
+                <div class="head">Session complete</div>
+                <div class="says">The whole plan is done. Blocked apps are open again.</div>
+              </div>
+            </div>
+
           </div>
+          <svg class="hand" id="hand" viewBox="0 0 220 260" aria-hidden="true">
+            <g class="shock">
+              <text class="mark" x="20" y="52">!</text>
+              <path class="spark" d="M68 30 L58 14 M96 24 L96 6 M122 32 L134 16"/>
+            </g>
+            <path class="skin" d="M118 54 c0 -14 22 -14 22 0 l0 74 l10 -34 c5 -15 26 -8 22 7
+                                   l-20 78 c-7 26 -24 44 -52 44 c-30 0 -52 -22 -52 -52 l0 -58
+                                   c0 -14 20 -14 20 0 l0 26 l0 -74 c0 -14 21 -14 21 0 l0 66 l0 -84
+                                   c0 -14 21 -14 21 0 l0 84 z"/>
+            <path class="edge" d="M118 54 c0 -14 22 -14 22 0 l0 74 l10 -34 c5 -15 26 -8 22 7
+                                   l-20 78 c-7 26 -24 44 -52 44 c-30 0 -52 -22 -52 -52 l0 -58
+                                   c0 -14 20 -14 20 0 l0 26 l0 -74 c0 -14 21 -14 21 0 l0 66 l0 -84
+                                   c0 -14 21 -14 21 0 l0 84 z"/>
+          </svg>
         </div>
       </div>
     </div>
@@ -789,29 +1093,279 @@ sudo systemctl enable --now focus-daemon</pre></div>
   </div>
 </footer>
 
+<!-- The reel, as one storyboard rather than a pile of timeouts.
+     Every beat says only what changes at it; everything else carries
+     forward. The clock is not written down beat by beat: it is declared at
+     the ends of a phase and worked out in between, so it cannot say one
+     thing on the laptop and another on the phone, and a phase cannot end
+     at a number that is not zero, unless the beat is marked as a cut: the
+     reel shows two of the four blocks and then cuts to the end of the
+     session, the way the caption before it says it will. The labels are
+     here, not in the script,
+     because the two devices genuinely use different words for the same
+     state and both sets are checked against the apps they come from. -->
+<script type="application/json" id="reel">
+{
+  "plan": { "focusMinutes": 25, "shortBreakMinutes": 5, "longBreakMinutes": 15,
+            "focusBlocksPerSet": 4, "sets": 1 },
+  "wallClock": "9:41",
+  "holding": "Discord, telegram-desktop, slack, vlc",
+  "labels": {
+    "laptop": { "ready": "Idle", "focus": "Focus", "break": "Break", "done": "Done" },
+    "phone":  { "ready": "Ready", "focus": "Focus", "break": "Break", "done": "Ready" }
+  },
+  "loop": 34000,
+  "beats": [
+    { "at": 0, "zoom": "in", "phase": "ready", "n": 1, "left": 1500,
+      "view": "timer", "tab": 0, "cursor": null, "hand": "off",
+      "cap": "Four blocks of twenty-five minutes. Nothing is held until you start it." },
+    { "at": 1600, "zoom": "out", "phase": "focus", "n": 1, "left": 1500,
+      "cap": "Start it on either device and the other joins the same session." },
+    { "at": 3300, "cursor": [27, 50],
+      "cap": "320 px of screen, parked over the work and always on top of it." },
+    { "at": 4500, "cursor": [23.0, 10.0] },
+    { "at": 5100, "tab": 1, "click": true },
+    { "at": 5600, "view": "mirror",
+      "cap": "Follow the laptop: the page you move to on the laptop opens here." },
+    { "at": 7400, "cursor": [35.9, 10.0] },
+    { "at": 8000, "tab": 2, "click": true },
+    { "at": 8500, "still": true,
+      "cap": "Switch again and it follows, for as long as the block is running." },
+    { "at": 10300, "cursor": [27, 50], "view": "home", "hand": "reach",
+      "cap": "Pick the phone up and it is the same session, and the same list of apps." },
+    { "at": 11500, "hand": "tap" },
+    { "at": 12000, "view": "blocked", "hand": "shock",
+      "cap": "The app you picked does not open. It is still there at the break." },
+    { "at": 14600, "hand": "off" },
+    { "at": 15600, "view": "timer",
+      "cap": "Nothing on the phone ends the block early, and nothing on the laptop does." },
+    { "at": 17900, "left": 0 },
+    { "at": 18000, "phase": "break", "n": 2, "left": 300,
+      "cap": "The block ends, and the break starts on both of them at the same second." },
+    { "at": 19600, "view": "home", "hand": "reach" },
+    { "at": 20600, "hand": "tap" },
+    { "at": 21100, "view": "social", "hand": "off",
+      "cap": "On a break it just opens. That is the bargain the whole thing rests on." },
+    { "at": 23400, "left": 0 },
+    { "at": 23500, "phase": "focus", "n": 3, "left": 1500, "view": "timer",
+      "cap": "The break ends and everything closes again, on both of them at once." },
+    { "at": 25000, "cursor": [48.8, 10.0] },
+    { "at": 25600, "tab": 3, "click": true },
+    { "at": 26100, "view": "mirror",
+      "cap": "Block two of four. It carries on like this until the plan is finished." },
+    { "at": 27900, "left": 1100 },
+    { "at": 28000, "phase": "done", "n": 7, "left": 0, "view": "done", "cut": true,
+      "cursor": null, "hand": "off",
+      "cap": "Session complete. Everything that was being held opens again." },
+    { "at": 30400, "zoom": "in", "phase": "ready", "n": 1, "left": 1500,
+      "view": "timer", "tab": 0,
+      "cap": "Four blocks of twenty-five minutes. Nothing is held until you start it." }
+  ]
+}
+</script>
 <script>
-  // The hero's two states. One class on the stage, so the transition is
-  // described once in CSS and this only says when.
+  // The hero's reel. One storyboard above, one painter below: this file
+  // says when, the stylesheet says what each state looks like, and nothing
+  // here knows a colour or a position.
   (function () {
+    var node = document.getElementById('reel');
+    var rig = document.getElementById('rig');
     var stage = document.getElementById('stage');
+    var desk = document.getElementById('desk');
+    var pscreen = document.getElementById('pscreen');
+    var cursor = document.getElementById('cursor');
+    var tapring = document.getElementById('tapring');
     var button = document.getElementById('stagePlay');
-    if (!stage || !button) return;
-    function show(out) {
-      stage.classList.toggle('out', out);
-      button.textContent = out ? 'Show it again' : 'Start the block';
-      button.setAttribute('aria-pressed', String(out));
-    }
-    button.addEventListener('click', function () {
-      show(!stage.classList.contains('out'));
-    });
-    // Once, by itself, so the comparison is seen without asking for it. A
-    // reader who prefers less motion lands in the state it ends in, which
-    // is the one carrying the information.
-    var still = window.matchMedia('(prefers-reduced-motion: reduce)');
-    if (still.matches) show(true);
-    else setTimeout(function () { show(true); }, 1700);
-  })();
+    var caption = document.getElementById('stageCap');
+    if (!node || !rig || !stage || !button) return;
 
+    var reel = JSON.parse(node.textContent);
+    var plan = reel.plan;
+    var phases = plan.focusBlocksPerSet * plan.sets * 2 - 1;
+    var blocks = plan.focusBlocksPerSet * plan.sets;
+    var beats = reel.beats;
+    var NOTES = ['at', 'click', 'still', 'cut'];
+
+    // m:ss, or h:mm:ss once there is an hour of it. The same shape as
+    // format_clock in desktop/focus/core and formatClock in android/.
+    function clock(seconds) {
+      var s = Math.max(0, Math.round(seconds));
+      var m = Math.floor(s / 60), h = Math.floor(m / 60);
+      var tail = (m % 60) + ':' + ('0' + (s % 60)).slice(-2);
+      return h ? h + ':' + ('0' + (m % 60)).slice(-2) + ':' + ('0' + (s % 60)).slice(-2) : tail;
+    }
+    // How long a phase of the plan runs, in seconds. Odd phases are focus.
+    function spanOf(n) {
+      return (n % 2 ? plan.focusMinutes : plan.shortBreakMinutes) * 60;
+    }
+    // Everything the plan has left to run from the middle of phase n, which
+    // is what the window's second figure counts, breaks included.
+    function sessionLeft(n, left) {
+      var total = left;
+      for (var i = n + 1; i <= phases; i++) total += spanOf(i);
+      return total;
+    }
+    function wallPlus(seconds) {
+      var parts = reel.wallClock.split(':');
+      var m = (+parts[0] * 60 + +parts[1] + Math.round(seconds / 60)) % 1440;
+      return Math.floor(m / 60) + ':' + ('0' + (m % 60)).slice(-2);
+    }
+
+    // The state at a moment: every beat up to it, applied in order. The
+    // clock alone is interpolated, and only between two beats of the same
+    // phase, so a phase always reaches zero and never counts through its
+    // own end into the next one.
+    function at(t) {
+      var state = {}, last = null, index = 0;
+      for (var i = 0; i < beats.length; i++) {
+        if (beats[i].at > t) break;
+        index = i;
+        // at, click, still and cut are notes about the beat rather than
+        // state it leaves behind, so they are not carried forward.
+        for (var key in beats[i]) {
+          if (NOTES.indexOf(key) < 0) state[key] = beats[i][key];
+        }
+        if ('left' in beats[i]) last = { at: beats[i].at, left: beats[i].left, phase: state.phase };
+      }
+      state.beat = index;
+      if (last) {
+        var next = null;
+        for (var j = index + 1; j < beats.length; j++) {
+          if ('left' in beats[j]) { next = beats[j]; break; }
+        }
+        var sameSpan = next && (!('phase' in next) || next.phase === last.phase);
+        state.left = sameSpan && next.at > last.at
+          ? last.left + (next.left - last.left) * (t - last.at) / (next.at - last.at)
+          : last.left;
+      }
+      return state;
+    }
+
+    var views = [].slice.call(pscreen.querySelectorAll('.pview'));
+    var clocks = [].slice.call(document.querySelectorAll('[data-clock]'));
+    var labels = [].slice.call(document.querySelectorAll('[data-phase-label]'));
+    var pips = [].slice.call(document.querySelectorAll('[data-pip]'));
+    var tabs = [].slice.call(desk.querySelectorAll('.tab'));
+    var arc = document.querySelector('[data-arc]');
+    var ARC = 2 * Math.PI * 44;
+    var painted = -1;
+
+    function paint(state) {
+      rig.dataset.phase = state.phase;
+      rig.dataset.hand = state.hand;
+      stage.classList.toggle('out', state.zoom === 'out');
+      desk.dataset.tab = String(state.tab);
+      desk.dataset.cursor = state.cursor ? 'on' : 'off';
+      if (state.cursor) {
+        cursor.style.setProperty('--cx', state.cursor[0]);
+        cursor.style.setProperty('--cy', state.cursor[1]);
+        tapring.style.setProperty('--cx', state.cursor[0]);
+        tapring.style.setProperty('--cy', state.cursor[1]);
+      }
+      views.forEach(function (view) { view.classList.toggle('on', view.dataset.view === state.view); });
+
+      // The page the phone opened is the laptop's own tab, read off the tab
+      // itself rather than written down twice. Follow the laptop opens what
+      // the laptop is on, so the two cannot be allowed to say different
+      // things here either.
+      var open = tabs[state.tab];
+      document.querySelector('[data-mirror-title]').textContent = open.dataset.title;
+      document.querySelector('[data-mirror-url]').textContent = open.dataset.url;
+
+      // One line writes every clock on the page, so the two devices cannot
+      // drift apart: that they agree is the claim, not a coincidence.
+      var face = clock(state.left);
+      clocks.forEach(function (el) { el.textContent = face; });
+      labels.forEach(function (el) { el.textContent = reel.labels[el.dataset.phaseLabel][state.phase]; });
+
+      var running = state.phase === 'focus' || state.phase === 'break';
+      var span = spanOf(state.n);
+      document.querySelectorAll('[data-position]').forEach(function (el) {
+        el.textContent = state.n + ' of ' + phases;
+      });
+      document.querySelector('[data-left]').textContent =
+        clock(sessionLeft(state.n, state.left));
+      document.querySelector('[data-earliest]').textContent =
+        wallPlus(sessionLeft(state.n, state.left));
+      document.querySelector('[data-blocknote]').textContent =
+        'Block ' + Math.ceil(state.n / 2) + ' of ' + blocks;
+      document.querySelector('[data-holding]').textContent = !running ? ''
+        : (state.phase === 'focus' ? 'Holding ' + reel.holding : 'Holding nothing');
+      pips.forEach(function (pip) {
+        var which = +pip.dataset.pip, here = Math.ceil(state.n / 2);
+        pip.className = !running || which > here ? ''
+          : (which < here || state.phase === 'break' ? 'done' : 'now');
+      });
+      if (arc) {
+        var done = running ? 1 - state.left / span : 0;
+        arc.setAttribute('stroke-dasharray', (ARC * done).toFixed(1) + ' ' + ARC.toFixed(1));
+      }
+      if (caption && state.cap) caption.textContent = state.cap;
+
+      // The click ripple is an event, not a state: it fires on arriving at
+      // the beat and has to be restarted by hand to play twice.
+      if (state.beat !== painted) {
+        painted = state.beat;
+        if (beats[state.beat].click) {
+          desk.dataset.click = 'off';
+          void desk.offsetWidth;
+          desk.dataset.click = 'on';
+        }
+      }
+    }
+
+    var still = window.matchMedia('(prefers-reduced-motion: reduce)');
+    if (still.matches) {
+      // One frame, the one that carries the most of what this is for: the
+      // window pulled back to its real size, and the phone showing the page
+      // the laptop is on. No reel, no hand, nothing moving.
+      for (var i = 0; i < beats.length; i++) if (beats[i].still) paint(at(beats[i].at));
+      button.remove();
+      return;
+    }
+
+    var started = 0, held = 0, running = false, frame = 0;
+    function tick(now) {
+      if (!running) return;
+      if (!started) started = now;
+      paint(at((now - started) % reel.loop));
+      frame = requestAnimationFrame(tick);
+    }
+    function play() {
+      if (running) return;
+      running = true;
+      started = 0;
+      frame = requestAnimationFrame(function (now) { started = now - held; tick(now); });
+      button.textContent = 'Pause';
+      button.setAttribute('aria-pressed', 'false');
+    }
+    function pause(now) {
+      if (!running) return;
+      running = false;
+      cancelAnimationFrame(frame);
+      held = started ? ((now || performance.now()) - started) % reel.loop : held;
+      button.textContent = 'Play it again';
+      button.setAttribute('aria-pressed', 'true');
+    }
+
+    var byHand = false;
+    button.addEventListener('click', function () {
+      byHand = running;
+      if (running) pause(); else play();
+    });
+    // A reel that keeps running under a page somebody is reading is only a
+    // distraction, so it stops as soon as it is off screen and picks up
+    // where it left off, unless it was paused on purpose.
+    if (window.IntersectionObserver) {
+      new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) { if (!byHand) play(); } else if (running) pause();
+        });
+      }, { threshold: 0.2 }).observe(stage);
+    }
+    paint(at(0));
+    play();
+  })();
   document.querySelectorAll('.copy').forEach(function (button) {
     button.addEventListener('click', function () {
       var clone = button.parentElement.querySelector('pre').cloneNode(true);

@@ -1664,47 +1664,93 @@ The example day in the screenshots is Study, Project and Work. It used to be
 the author's real task list, which is not a thing to put on a public page,
 and a test keeps it that way.
 
-The hero does the one thing a screenshot cannot: it shows how big the window
-is. A screenshot of a 320 px window fills whatever space the page gives it,
-so it reads as an application you switch to rather than a card that sits over
-your work. The stage holds a 2560 x 1440 desktop drawn in percentages with the
-window at 320 of them, tucked into the top right corner where it really sits,
-and moves between two states with a single transform on the whole layout:
-scaled up about the window's own centre, which crops the desktop away and
-leaves the timer alone in the middle of the screen, and scaled back to one,
-which reveals the desktop and drops the window into the corner at an eighth
-of its width. That eighth is the
-point. It is measured off a screenshot of the real desktop, not chosen to
-look good, and it is small enough to be surprising.
+The hero does the two things a screenshot cannot. The first is scale: a
+screenshot of a 320 px window fills whatever space the page gives it, so it
+reads as an application you switch to rather than a card that sits over your
+work. The stage holds a 2560 x 1440 desktop drawn in percentages with the
+window at 320 of them, tucked into the top right corner where it really
+sits, and moves between two states with a single transform on the whole
+layout: scaled up about the window's own centre, which crops the desktop
+away and leaves the timer alone in the middle of the screen, and scaled back
+to one, which reveals the desktop and drops the window into the corner at an
+eighth of its width. That eighth is the point. It is measured off a
+screenshot of the real desktop, not chosen to look good, and it is small
+enough to be surprising.
 
 One transform rather than an animated width, because scaling the layout keeps
 everything inside it in proportion and gives the browser one compositor
-property to animate. It plays once by itself, has a button that replays it,
-and under `prefers-reduced-motion` it lands in the second state with no
-movement at all, since that is the state carrying the information. Below
-900 px the comparison is dropped for the picture alone: a whole screen across
-a phone would put the window at about a hundred pixels and show nothing.
+property to animate. Below 900 px the frame is dropped for the two devices
+alone: a whole screen across a phone would put the window at about a hundred
+pixels and show nothing.
 
-Five numbers say the whole thing, and everything else is a `calc` off them:
+Five numbers say the whole of that, and everything else is a `calc` off them:
 the screen, `--screen` by `--screen-h`; the window, `--card`; and the render
-it is drawn with, `--shot-w` by `--shot-h`. The window's footprint, the point
-the zoom turns about and the distance it travels are all derived, so there is
-no percentage that can be right today and wrong the first time one of those
-five moves. `--card` is checked against `CARD_WIDTH` in
-`desktop/focus/overlay.py` and `--shot-*` against the PNG's own header, so
+it is drawn at the shape of, `--shot-w` by `--shot-h`. The window's
+footprint, the point the zoom turns about and the distance it travels are all
+derived, so there is no percentage that can be right today and wrong the
+first time one of those five moves. `--card` is checked against `CARD_WIDTH`
+in `desktop/focus/overlay.py` and `--shot-*` against the PNG's own header, so
 widening the real window or reshooting it fails rather than quietly making
-the comparison a lie.
+the comparison a lie. The phone beside it is held to the shape of
+`img/phone-timer.png` the same way, since six screens share one frame and
+none of them may decide its height.
 
-A phone stands beside the laptop, bottom edges on the same line, showing the
-same session at the same instant. It is markup rather than a photograph for
-the reason the extension's two pages are: a screenshot of that screen is
-somebody's real day, it cannot be read at the size a phone takes beside a
-laptop, and nothing would notice it going stale. Its clock is held to the
-render's: the instant tools/shoot_overlay.py shoots the window at is read out
-of that file and formatted the way Format.kt formats it, so reshooting the
-laptop at another moment and leaving the phone alone fails rather than
-putting two different sessions side by side under a headline about one. The
-words on it are read out of the app's own strings.xml.
+The second thing is the session. A still of either device is a picture of a
+state, and what this is for is a thing that moves between states on two
+devices at once, so the stage plays a reel of one: the window pulling back
+out of the way as the block starts, the pointer moving between the laptop's
+tabs with the phone opening each page as it goes, a hand reaching for a
+blocked app and being turned away, the break arriving on both at the same
+second and that same app opening, and the plan finishing. It runs about
+thirty-four seconds and loops.
+
+The reel is a storyboard rather than a pile of timeouts: one JSON block in
+the page, read by the script below it. A beat says only what changes at it
+and everything else carries forward, which keeps the storyboard readable as
+a storyboard. Three things are not written in it at all, because they are
+the things that would go wrong quietly:
+
+- **The clock.** It is declared at the ends of a phase and worked out in
+  between, and only between two beats of the same phase, so a phase cannot
+  count past its own end into the next one. One line in the painter writes
+  every clock on the page from that one figure, which is why the window and
+  the phone cannot show two different moments side by side under a headline
+  about one session. A test reads the storyboard, follows it the way the
+  painter does, and fails if a clock ever counts upwards or a phase ends at
+  something other than zero. The reel shows two of the four blocks and then
+  cuts to the end of the session; that cut is marked in the beat, so the one
+  jump the reader will see is declared rather than discovered.
+- **The plan.** 25 and 5 and four blocks come out of the storyboard's `plan`,
+  which is checked against the defaults in `core/FocusPlan.kt`. "1 of 7" is
+  then arithmetic, not a number somebody typed: four blocks and the breaks
+  between them.
+- **The page the phone opens.** Follow the laptop opens whatever page the
+  laptop moves to, so the phone's browser reads its title and address off the
+  laptop's own tab rather than keeping a second copy.
+
+Everything the reel says in words is the app's own words. The window's phase
+labels are `PHASE_LABELS` in `core/display.py` and the phone's are
+`strings.xml`, and they genuinely differ, which is the point of keeping both:
+the window says Idle where the phone says Ready. The detail line's shape is
+`display.py`'s, the holding line's is `overlay.py`'s, and the block screen is
+`BlockActivity`'s two strings with the app the hand reached for in the gap.
+
+The window on the stage is markup rather than the render it used to be. It
+had to be: a card frozen at one instant beside a phone running a session is
+exactly the thing this page says cannot happen, and a PNG cannot change
+phase. It is drawn at the render's own proportions and in the overlay's own
+palette, and the render itself is still on the page further down, where a
+still can be read. The phone is markup for the reason the extension's two
+pages are: a screenshot of that screen is somebody's real day, it cannot be
+read at the size a phone takes beside a laptop, and nothing would notice it
+going stale.
+
+The reel stops when it is off screen and picks up where it left off, because
+a loop running under a page somebody is reading is only a distraction, and
+there is a button to stop it by hand. Under `prefers-reduced-motion` it does
+not run at all: the page lands on the one beat marked as the still, the
+window pulled back to its real size with the phone showing the page the
+laptop is on, and the button is taken away.
 
 The page opens on it: the stage is the first thing in the document, above
 the version line, the headline and the download buttons alike. The picture is
@@ -1722,6 +1768,13 @@ the frame, and there is nothing there to notice. That is also why the desk
 arrives on a delay longer than the transform and leaves with none, since a
 menu bar that stops short of the edge halfway through the move would give the
 whole thing away.
+
+One more failure this page has had twice is worth naming, because both times
+it was silent. A rule can be taken out from under something still on the
+page, and a new block can name a class the page already uses somewhere else:
+the timer window came out with the padding of a section card, because both
+were called `.card`. Two tests cover the pair. Every class the markup uses
+has to be styled, and no class may be styled by two plain rules of its own.
 
 ## Tests
 

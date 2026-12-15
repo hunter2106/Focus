@@ -178,12 +178,30 @@ class TheHeroShowsTheWindowAtItsRealSize(unittest.TestCase):
         )
 
     def test_the_render_it_places_is_the_render_it_measures(self):
-        # --shot-* is how the picture's own height becomes a footprint on
-        # the screen. Reshooting the window at another size without saying
-        # so here would leave the comparison quietly wrong.
+        # --shot-* is how the window's own height becomes a footprint on
+        # the screen, and the card is drawn to it rather than to whatever
+        # its contents happen to come to. The window on the hero is markup
+        # because it has to be able to change phase, so the real render is
+        # what holds it to a shape: reshoot it at another size without
+        # saying so here and the comparison goes quietly wrong.
         self.assertEqual(
             self.png_size("laptop-timer"), (self.var("shot-w"), self.var("shot-h")),
             "the stage measures a render that is not the one on the page",
+        )
+        self.assertIn(
+            ".tcard { aspect-ratio: var(--shot-w) / var(--shot-h)", PAGE,
+            "the window on the hero is no longer the render's shape",
+        )
+
+    def test_the_phone_is_drawn_at_the_shape_of_a_phone_screen(self):
+        # Six screens share one frame, so the frame cannot be allowed to
+        # take its height from whichever of them is showing.
+        self.assertIn("aspect-ratio: var(--phone-w) / var(--phone-h)", PAGE)
+        found = re.search(r"--phone-w: (\d+); --phone-h: (\d+);", PAGE)
+        self.assertIsNotNone(found, "the phone does not say what shape it is")
+        self.assertEqual(
+            self.png_size("phone-timer"), (int(found.group(1)), int(found.group(2))),
+            "the phone is not the shape of the screenshot it was measured from",
         )
 
     def test_the_caption_says_both_figures_the_comparison_is_made_of(self):
@@ -248,50 +266,222 @@ class TheHeroShowsTheWindowAtItsRealSize(unittest.TestCase):
         self.assertIn("prefers-reduced-motion: reduce", PAGE.split("<script>")[-1])
 
 
-class ThePhoneShowsTheSameSessionAsTheLaptop(unittest.TestCase):
+def reel() -> dict:
+    """The storyboard the hero plays, as the page's own script reads it."""
+    block = re.search(
+        r'<script type="application/json" id="reel">(.*?)</script>', PAGE, re.DOTALL,
+    )
+    assert block, "the page has no reel"
+    return json.loads(block.group(1))
+
+
+REEL = reel()
+
+
+def resolved():
     """
-    The hero's claim is one session on two devices, so the two pictures
-    have to be the same instant. The laptop is a render, shot by
-    tools/shoot_overlay.py at a particular point in a particular plan; the
-    phone is markup. Reshooting the render at another moment and leaving
-    the phone where it was would leave the page quietly showing two
-    different sessions side by side, which is the one thing it says
-    cannot happen.
+    Every beat with the keys earlier beats left standing, which is what the
+    page's own painter does. Written here too because a test that only
+    reads what each beat says would miss the thing that goes wrong: a key
+    dropped three beats ago and still in force.
+    """
+    state, out = {}, []
+    for beat in REEL["beats"]:
+        for key, value in beat.items():
+            if key not in ("at", "click", "still", "cut"):
+                state[key] = value
+        out.append(dict(state, at=beat["at"]))
+    return out
+
+
+class TheReelIsOneStoryboard(unittest.TestCase):
+    """
+    The hero is a reel of a whole session now, which is a lot of state to
+    get wrong quietly: a clock that counts past the end of its own phase, a
+    view nothing draws, a plan that is not the app's plan, a loop that
+    lands somewhere other than where it started and jumps on the way round.
+
+    None of it is written down twice. The beats say only what changes, the
+    clock is declared at the ends of a phase and worked out in between, and
+    the plan is the one in the app. These hold that to the sources.
     """
 
-    def phone(self) -> str:
-        return PAGE[PAGE.index('class="phone"'):PAGE.index('class="hero"')]
+    def plan_defaults(self) -> dict:
+        kotlin = (ROOT / "android" / "app" / "src" / "main" / "java" / "dev"
+                  / "rakshit" / "focuslock" / "core" / "FocusPlan.kt").read_text()
+        return {
+            name: int(re.search(rf"val {name}: Int = (\d+)", kotlin).group(1))
+            for name in ("focusMinutes", "shortBreakMinutes", "longBreakMinutes",
+                         "focusBlocksPerSet", "sets")
+        }
 
-    def test_its_clock_is_the_render_s_own_instant(self):
-        tool = (ROOT / "tools" / "shoot_overlay.py").read_text()
-        minutes = int(re.search(r"focus_minutes=(\d+)", tool).group(1))
-        whole, part = re.search(
-            r"effort_ms=(\d+) \* MINUTE_MS \+ ([\d_]+)", tool,
-        ).groups()
-        earned = int(whole) * 60_000 + int(part.replace("_", ""))
-        left = minutes * 60_000 - earned
-        # formatClock in android/.../core/Format.kt, which is how the phone
-        # writes this: whole seconds, rounded up, m:ss under an hour.
-        seconds = (left + 999) // 1000
-        self.assertIn(
-            f"{seconds // 60}:{seconds % 60:02d}", self.phone(),
-            "the phone and the laptop are showing different moments",
-        )
+    def test_the_plan_it_runs_is_the_plan_the_app_starts_with(self):
+        # "1 of 7" is not a number anybody typed: four blocks and the breaks
+        # between them is seven phases, and it comes out of these.
+        self.assertEqual(self.plan_defaults(), REEL["plan"])
 
-    def test_its_words_are_the_app_s_own_words(self):
+    def test_the_words_for_a_phase_are_each_device_s_own(self):
+        # They genuinely differ. The window says Idle, the phone says Ready,
+        # and showing one device's word on the other would be a small lie
+        # that nobody would ever notice by looking.
+        display = (ROOT / "desktop" / "focus" / "core" / "display.py").read_text()
+        laptop = REEL["labels"]["laptop"]
+        for kind, said in re.findall(r"PhaseKind\.(\w+): \"([^\"]+)\"", display):
+            if kind == "FOCUS":
+                self.assertEqual(laptop["focus"], said)
+            if kind == "SHORT_BREAK":
+                self.assertEqual(laptop["break"], said)
+        for word in (laptop["ready"], laptop["done"]):
+            self.assertIn(f'"{word}"', display,
+                          f"the window never says {word}")
+
         strings = (ROOT / "android" / "app" / "src" / "main" / "res"
                    / "values" / "strings.xml").read_text()
-        phone = self.phone()
-        for name in ("phase_focus", "action_end_session",
-                     "tab_timer", "tab_apps", "tab_pc", "tab_setup"):
+        phone = REEL["labels"]["phone"]
+        for name, key in (("phase_focus", "focus"), ("phase_short_break", "break"),
+                          ("phase_ready", "ready"), ("phase_ready", "done")):
+            said = re.search(rf'<string name="{name}">([^<]+)</string>', strings).group(1)
+            self.assertEqual(phone[key], said,
+                             f"the phone does not say what the app calls {name}")
+
+    def test_it_runs_forwards_and_fits_inside_its_own_loop(self):
+        times = [beat["at"] for beat in REEL["beats"]]
+        self.assertEqual(times, sorted(set(times)), "two beats share a moment")
+        self.assertLess(times[-1], REEL["loop"], "a beat falls after the loop ends")
+
+    def test_the_end_of_the_loop_is_the_start_of_it(self):
+        # A reel that stops somewhere else and cuts back is a reel with a
+        # flicker in it once a minute. The last beat has to leave every
+        # piece of state where the first one puts it.
+        first, last = resolved()[0], resolved()[-1]
+        for key in sorted(set(first) | set(last)):
+            if key in ("at", "cap"):
+                continue
+            with self.subTest(key=key):
+                self.assertEqual(first[key], last[key],
+                                 f"the loop comes back round with a different {key}")
+        self.assertEqual(first["cap"], last["cap"], "the caption jumps at the loop")
+
+    def test_a_phase_never_changes_without_saying_what_is_left_of_it(self):
+        # The clock is interpolated between the beats that declare it, so a
+        # phase change with no figure of its own would carry the last one's
+        # countdown into a phase it does not belong to.
+        for beat, state in zip(REEL["beats"], resolved()):
+            if "phase" in beat or "n" in beat:
+                with self.subTest(at=beat["at"]):
+                    self.assertIn("left", beat,
+                                  "a phase starts without a clock to run")
+
+    def test_no_phase_counts_past_its_own_length_or_its_own_end(self):
+        spans = {"focus": REEL["plan"]["focusMinutes"] * 60,
+                 "break": REEL["plan"]["shortBreakMinutes"] * 60}
+        timed = [(beat["at"], beat["left"], state["phase"])
+                 for beat, state in zip(REEL["beats"], resolved()) if "left" in beat]
+        for _, left, phase in timed:
+            with self.subTest(phase=phase, left=left):
+                self.assertLessEqual(left, spans.get(phase, left),
+                                     "the clock starts above the length of the phase")
+        cuts = {beat["at"] for beat in REEL["beats"] if beat.get("cut")}
+        for (_, left, phase), (at, next_left, next_phase) in zip(timed, timed[1:]):
+            if phase == next_phase:
+                self.assertLessEqual(next_left, left,
+                                     f"the {phase} clock counts upwards")
+            elif phase in spans and at not in cuts:
+                # A phase that changes mid-count is a jump the reader will
+                # see. The reel is allowed exactly one, where it cuts from
+                # the second block to the end of the session, and it has to
+                # say so rather than leave it to be noticed.
+                self.assertEqual(left, 0,
+                                 f"the {phase} phase ends at {left}, not at zero")
+
+    def test_every_screen_it_calls_for_is_a_screen_that_exists(self):
+        drawn = set(re.findall(r'<div class="pview[^"]*" data-view="(\w+)"', PAGE))
+        self.assertEqual(len(drawn), 6, "the phone has lost a screen")
+        for state in resolved():
+            with self.subTest(at=state["at"]):
+                self.assertIn(state["view"], drawn)
+
+    def test_every_tab_it_clicks_is_a_tab_on_the_screen(self):
+        tabs = re.findall(r'<div class="tab" data-title="([^"]+)" data-url="([^"]+)"', PAGE)
+        self.assertGreater(len(tabs), 2, "a browser with two tabs shows nothing to follow")
+        for state in resolved():
+            with self.subTest(at=state["at"]):
+                self.assertIn(state["tab"], range(len(tabs)))
+                if state["cursor"]:
+                    across, down = state["cursor"]
+                    self.assertTrue(0 <= across <= 100 and 0 <= down <= 100,
+                                    "the pointer leaves the screen")
+
+    def test_there_is_one_frame_for_a_reader_who_wants_no_motion(self):
+        still = [beat for beat in REEL["beats"] if beat.get("still")]
+        self.assertEqual(len(still), 1, "reduced motion has no single frame to land on")
+        self.assertIn("still", PAGE.split("</script>")[-2],
+                      "nothing in the script looks for that frame")
+
+
+class BothDevicesShowOneSession(unittest.TestCase):
+    """
+    The hero's claim is one session on two devices. The laptop's window and
+    the phone are both markup now, which means the page could show two
+    different moments side by side without anything breaking. It cannot,
+    because neither clock is written in the markup: one line fills every
+    one of them from the same figure.
+    """
+
+    def hero(self) -> str:
+        return PAGE[PAGE.index('class="rig"'):PAGE.index('class="hero"')]
+
+    def script(self) -> str:
+        return PAGE.split("</script>")[-2]
+
+    def test_no_clock_on_the_page_is_written_by_hand(self):
+        faces = self.hero().count("data-clock")
+        self.assertGreaterEqual(faces, 3, "the devices have stopped sharing a clock")
+        self.assertIn(
+            "clocks.forEach(function (el) { el.textContent = face; });", self.script(),
+            "the clocks are no longer filled from one figure",
+        )
+
+    def test_the_window_s_own_lines_are_the_shapes_the_app_writes(self):
+        display = (ROOT / "desktop" / "focus" / "core" / "display.py").read_text()
+        for phrase in ("of work left", "earliest"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, display, "display.py no longer writes this")
+                self.assertIn(phrase, self.hero(), "the window on the page has dropped it")
+        overlay = (ROOT / "desktop" / "focus" / "overlay.py").read_text()
+        self.assertIn('f"Holding {state.holding}"', overlay)
+        self.assertIn("'Holding ' + reel.holding", self.script())
+
+    def test_the_phone_s_words_are_the_app_s_own_words(self):
+        strings = (ROOT / "android" / "app" / "src" / "main" / "res"
+                   / "values" / "strings.xml").read_text()
+        hero = self.hero()
+        for name in ("action_end_session", "tab_timer", "tab_apps", "tab_pc",
+                     "tab_setup", "block_heading", "notification_complete_title",
+                     "notification_complete_text"):
             with self.subTest(string=name):
                 said = re.search(
                     rf'<string name="{name}">([^<]+)</string>', strings,
                 ).group(1)
                 self.assertIn(
-                    f">{said}<", phone,
-                    f"the phone does not say what the app calls {name}",
+                    said, hero, f"the phone does not say what the app calls {name}",
                 )
+
+    def test_the_block_screen_says_what_the_block_screen_says(self):
+        # The one screen on the page that is an argument rather than a
+        # picture: an app opening and being turned away. Its two lines are
+        # the activity's own, filled with the app the hand reaches for.
+        strings = (ROOT / "android" / "app" / "src" / "main" / "res"
+                   / "values" / "strings.xml").read_text()
+        waits = re.search(
+            r'<string name="block_app_waits">([^<]+)</string>', strings,
+        ).group(1)
+        hero = self.hero()
+        self.assertIn('data-view="blocked"', hero, "the phone has no block screen")
+        blocked = hero[hero.index('data-view="blocked"'):hero.index('data-view="social"')]
+        named = re.search(r'<div class="says">(.*?)</div>', blocked).group(1)
+        self.assertEqual(waits.replace("%1$s", "Social"), named)
+        self.assertIn("Social", self.hero(), "nothing on the home screen is blocked")
 
 
 class TheStylesheetStillCoversThePage(unittest.TestCase):
@@ -317,6 +507,39 @@ class TheStylesheetStillCoversThePage(unittest.TestCase):
                 self.assertTrue(
                     re.search(r"\." + re.escape(name) + r"(?![\w-])", style),
                     f"the page uses .{name} and nothing styles it",
+                )
+
+    def test_no_two_rules_quietly_claim_the_same_class(self):
+        """
+        The other half of the same failure, and the one that is harder to
+        see: a new block names a class the page already uses somewhere
+        else, and whichever rule comes last wins. .card did exactly this,
+        and the timer window came out with the padding of a section card.
+        Rules inside a media query are a class being restated on purpose,
+        so only the plain ones are counted.
+        """
+        style = PAGE[PAGE.index("<style>"):PAGE.index("</style>")]
+        style = re.sub(r"/\*.*?\*/", "", style, flags=re.DOTALL)
+        # @media and @keyframes hold rules of their own; drop them whole.
+        plain, depth, kept = [], 0, []
+        for piece in re.split(r"(@[a-z-]+[^{}]*\{|\{|\})", style):
+            if piece.startswith("@"):
+                depth += 1
+            elif piece == "{":
+                if depth:
+                    depth += 1
+            elif piece == "}":
+                depth = max(0, depth - 1)
+            elif not depth:
+                kept.append(piece)
+        for piece in kept:
+            plain.extend(part.strip() for part in piece.split(","))
+        bare = [part[1:] for part in plain if re.fullmatch(r"\.[a-zA-Z][\w-]*", part)]
+        for name in sorted(set(bare)):
+            with self.subTest(css_class=name):
+                self.assertEqual(
+                    bare.count(name), 1,
+                    f".{name} is styled by {bare.count(name)} rules of its own",
                 )
 
 
