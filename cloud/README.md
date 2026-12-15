@@ -135,6 +135,43 @@ clearing, so a typo at the PC cannot leave the phone reachable from nowhere.
 places knew how and only one of them could be taught about a prefix. It takes
 `Endpoint.baseUrl` now.
 
+## Who pays for it
+
+The relay is the only part of this that costs anything to run, so it is the
+only part with a gate. Everything local stays free and account free: the
+cable and your own wifi have to work with no internet and no Google.
+
+The phone sends two things. The pairing token says **which PC**; a Google
+backed token says **who is paying**. Separate on purpose, because folding
+them together would mean a laptop you could not reach because you had not
+signed in to anything.
+
+`subscriptions` has one row per account and is written by nothing the apps
+can reach: a webhook from the payment processor will own it, and until
+there is one it is written by hand. A person may read their own row and no
+other. `entitled(owner)` is the single answer to whether the relay should
+carry an account's calls, so the function and the page cannot come to
+different conclusions about the same row; it is callable by nobody but the
+service role, because it takes any uuid and would otherwise let one signed
+in person ask whether another is paying.
+
+## Before Google sign in works
+
+Supabase needs a Google OAuth client, which only you can create. It is five
+minutes, once:
+
+1. Open <https://console.cloud.google.com/apis/credentials> and make a
+   project if there is not one.
+2. **Configure consent screen**, External, fill in the app name and your
+   email, and save. It can stay in Testing.
+3. **Create credentials** then **OAuth client ID**, type **Web
+   application**.
+4. Under **Authorised redirect URIs** add exactly:
+   `https://cldgjoksfrezetafghct.supabase.co/auth/v1/callback`
+5. Create it, and copy the **Client ID** and **Client secret**.
+6. In Supabase, **Authentication** then **Sign In / Up** then **Google**:
+   turn it on, paste both, and save.
+
 ## Not done yet
 
 - Encrypting the call bodies between the devices.
