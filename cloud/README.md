@@ -68,8 +68,34 @@ A free project pauses after a week with no activity. The PC's poll is also the
 heartbeat, so a project that is being used does not pause, and one that has
 not been used for a week is one with no PC to reach anyway.
 
+## The PC's end
+
+`desktop/focus/relay.py`, started by the daemon beside the HTTP server and
+the mDNS advertisement. It registers, polls, and answers each call through
+`SessionServer.respond_to`, which is the same method the socket uses, so
+there is one place that decides what the API does and the relay is not a
+second one.
+
+Off unless `/etc/focus/relay.json` says otherwise:
+
+```json
+{ "url": "https://cldgjoksfrezetafghct.functions.supabase.co/relay" }
+```
+
+A plain `http://` address is refused: this is the path that leaves the
+building and the token travels on it.
+
+Relayed calls arrive as the client `relay`, which is not a loopback address,
+so they get none of the things this machine only lets itself do, and they are
+one witness rather than many, which is what stops a sender posing as several
+and raising the effort it can credit.
+
+What it does about each failure is in `core/relay.py` as values, tested
+without a network: a poll that worked goes straight back round, a pairing the
+relay has forgotten is registered again, a refused token waits for a person,
+and anything else doubles from a second to a minute.
+
 ## Not done yet
 
-- The PC side: a loop that registers, polls, answers from `core/api.handle`.
 - The phone side: handing `candidates()` the relay as the cloud endpoint.
 - Encrypting the call bodies between the devices.
