@@ -281,7 +281,7 @@ def needs_token(method: str, path: str, from_loopback: bool) -> bool:
     if from_loopback and method == "GET" and path == "/session":
         return False
     if from_loopback and path in (
-        "/progress", "/tabs", "/focus", "/history", "/unlock", "/lock"
+        "/progress", "/tabs", "/focus", "/history", "/unlock", "/lock", "/devices"
     ):
         # Whatever the method, because the route itself refuses anything that
         # is not loopback, so this cannot widen what is reachable. Exempting
