@@ -22,12 +22,22 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable
 
+import secrets
+
 from .addresses import lan_addresses
+from .core.devices import admit, forget
 from .claims import LOCAL, REMOTE, ClaimBox
 from .core.access import AccessLog
-from .core.api import Request, handle
+from .core.api import Request, handle, is_loopback
 from .daemon import now_boot_ms, now_wall_ms
-from .store import EffectiveStore, SessionStore, TokenStore, UnlockStore
+from .store import (
+    TOKEN_BYTES,
+    DeviceStore,
+    EffectiveStore,
+    SessionStore,
+    TokenStore,
+    UnlockStore,
+)
 
 DEFAULT_PORT = 46337
 TOKEN_HEADER = "X-Focus-Token"
@@ -42,6 +52,18 @@ DEFAULT_HOST = "::"
 # Enough for a session and an allowlist with room to spare, and small enough
 # that a body which is not one of those is rejected before being read.
 MAX_BODY = 64 * 1024
+
+
+def describe_reach(client: str) -> str:
+    """
+    How a device got here, in the words the window shows.
+
+    The relay names itself; everything else is an address, and the only
+    thing worth saying about an address is whether it is this machine.
+    """
+    if client == "relay":
+        return "over the internet"
+    return "on this machine" if is_loopback(client) else "on this network"
 
 
 def address_family_for(host: str) -> int:
@@ -100,6 +122,7 @@ class SessionServer:
         claims: ClaimBox | None = None,
         unlocks: UnlockStore | None = None,
         relay: str = "",
+        devices: DeviceStore | None = None,
     ):
         self.session_store = session_store
         self.token_store = token_store
@@ -108,6 +131,11 @@ class SessionServer:
         #: This machine's rendezvous, passed on to anything that asks what
         #: the session is, so a paired phone never has to be told by hand.
         self.relay = relay
+        #: The phones this daemon has let in. Read on every request that
+        #: needs a token, because a device forgotten in the window has to
+        #: stop working on the next request rather than at the next
+        #: restart, which is the whole promise of a Forget button.
+        self.devices = devices if devices is not None else DeviceStore()
         # The daemon's box when it has one. A box of its own otherwise, so
         # that a server built alone in a test accepts claims and drops them
         # rather than refusing to take one.
@@ -180,6 +208,7 @@ class SessionServer:
             history = self._history
             asked = self._asked
             window = self._window
+        known = self.devices.load()
         state = self.session_store.load()
         outcome = handle(
             request=request,
@@ -202,7 +231,28 @@ class SessionServer:
             # changes network, which is the moment somebody is most likely
             # to be pairing a phone.
             mine=lan_addresses(),
+            devices=known,
+            # Made here, because core/api.py does not get to generate
+            # secrets any more than it gets to read a clock, and only for
+            # the one path that could possibly need it.
+            fresh_token=(
+                secrets.token_urlsafe(TOKEN_BYTES)
+                if request.path.split("?", 1)[0].rstrip("/") == "/pair" else ""
+            ),
         )
+        if outcome.admits is not None:
+            name, key = outcome.admits
+            with self._lock:
+                admitted, _ = admit(
+                    self.devices.load(), name, key, now_wall_ms(),
+                    secrets.token_hex(8), reach=describe_reach(request.client),
+                )
+                self.devices.save(admitted)
+            self.log(f"paired: {name}")
+        if outcome.forgets is not None:
+            with self._lock:
+                self.devices.save(forget(self.devices.load(), outcome.forgets))
+            self.log("forgot a device")
         if outcome.sets_window:
             # Set rather than cleared, because closing a window is as much
             # an instruction as opening one: a wrong guess spends a try and

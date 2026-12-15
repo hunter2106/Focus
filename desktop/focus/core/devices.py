@@ -1,21 +1,17 @@
 """
-Which devices this machine has let in, and which are asking to be.
+Which devices this machine has let in.
 
-Pairing used to be a secret you carried from one screen to another. This is
-the other way round: the phone asks, and somebody at the PC says yes. A
-four character fingerprint is shown on both, so "allow" is answering a
-question about a phone you can see rather than about a request from
-somewhere.
+A single shared secret has no idea what a device is, so there was nothing
+to list and nothing to revoke: forgetting a phone meant changing the token
+and re-pairing everything that used it. Each device gets its own here, so
+forgetting one is forgetting one.
 
-That change is what makes a list of connections possible at all. A single
-shared secret has no idea what a device is, so there was nothing to list
-and nothing to revoke: forgetting a phone meant changing the token and
-re-pairing everything. Each device gets its own token here, so forgetting
-one is forgetting one.
+What lets a device in is the code, which is in core/pairing.py. Nothing in
+this file decides that; it only remembers who came through.
 
-Nothing in this file reads a clock, opens a socket, touches a file or
-generates a secret. Ids, tokens and fingerprints are handed in, because a
-pure function cannot make them and a tested one should not.
+Nothing here reads a clock, opens a socket, touches a file or generates a
+secret. Ids and tokens are handed in, because a pure function cannot make
+them and a tested one should not.
 """
 
 from __future__ import annotations
@@ -28,40 +24,10 @@ from dataclasses import dataclass, replace
 #: gone before you have forgotten asking.
 REQUEST_MS = 120_000
 
-#: How many requests may wait at once. Not a security boundary, a tidiness
-#: one: a list with fifty rows in it is a list nobody reads, and the fifty
-#: first would push the real one off the bottom.
-MAX_WAITING = 5
-
 #: How long a device may go unseen before the list stops claiming to know.
 #: Nothing is deleted at this point; it is only the difference between
 #: "last seen four minutes ago" and "last seen", which a reader needs.
 SEEN_RECENT_MS = 5 * 60_000
-
-#: Fingerprint characters. No vowels, so nothing spells anything, and no
-#: 0/O or 1/I, because the whole point is that two people compare it.
-ALPHABET = "23456789BCDFGHJKMNPQRSTVWXZ"
-FINGERPRINT_LENGTH = 4
-
-
-@dataclass(frozen=True)
-class Asking:
-    """A device that has asked to connect and is waiting."""
-
-    id: str
-    name: str
-    fingerprint: str
-    asked_wall_ms: int
-    #: How it reached this machine, for the line under the name. A phone on
-    #: the cable and a phone on wifi are different things to be asked about.
-    reach: str = ""
-
-    def expired(self, now_wall_ms: int) -> bool:
-        return now_wall_ms - self.asked_wall_ms >= REQUEST_MS
-
-    def left_ms(self, now_wall_ms: int) -> int:
-        return max(0, REQUEST_MS - (now_wall_ms - self.asked_wall_ms))
-
 
 @dataclass(frozen=True)
 class Device:
@@ -94,88 +60,31 @@ def clean_name(name: str) -> str:
     return text[:40] or "A device"
 
 
-def ask(
-    waiting: tuple[Asking, ...],
-    name: str,
-    now_wall_ms: int,
-    request_id: str,
-    fingerprint: str,
-    reach: str = "",
-) -> tuple[tuple[Asking, ...], Asking]:
-    """
-    Add a request, and return the list as it now is.
-
-    Expired ones are dropped on the way past, which is the only time
-    anything prunes them: there is no clock in here to do it on a timer and
-    no need for one, since nothing reads this list without also asking a
-    question that carries the time.
-    """
-    alive = tuple(one for one in waiting if not one.expired(now_wall_ms))
-    asked = Asking(
-        id=request_id,
-        name=clean_name(name),
-        fingerprint=fingerprint,
-        asked_wall_ms=now_wall_ms,
-        reach=reach,
-    )
-    # The newest is kept at the end, and the oldest falls off the front, so
-    # a device that floods this cannot push out the request somebody is
-    # about to allow by being louder than it.
-    return (alive + (asked,))[-MAX_WAITING:], asked
-
-
-def waiting_now(waiting: tuple[Asking, ...], now_wall_ms: int) -> tuple[Asking, ...]:
-    """The requests still worth showing."""
-    return tuple(one for one in waiting if not one.expired(now_wall_ms))
-
-
-def find_request(
-    waiting: tuple[Asking, ...], request_id: str, now_wall_ms: int
-) -> Asking | None:
-    """One live request by id, or None."""
-    for one in waiting:
-        if one.id == request_id and not one.expired(now_wall_ms):
-            return one
-    return None
-
-
-def approve(
-    waiting: tuple[Asking, ...],
+def admit(
     devices: tuple[Device, ...],
-    request_id: str,
+    name: str,
     token: str,
     now_wall_ms: int,
-) -> tuple[tuple[Asking, ...], tuple[Device, ...], Device | None]:
+    device_id: str,
+    reach: str = "",
+) -> tuple[tuple[Device, ...], Device]:
     """
-    Say yes to one request.
+    Let one device in, with a key of its own.
 
-    Returns the two lists as they now are and the device that was made, or
-    None when there was nothing to say yes to. An expired request is nothing
-    to say yes to: a window that has closed has closed, and the phone is
-    told to ask again rather than let in on a stale one.
+    A key of its own rather than the shared one, because that is the whole
+    of what makes the list worth having: forgetting a phone is forgetting a
+    phone, instead of changing the secret and re-pairing everything that
+    was using it.
     """
-    found = find_request(waiting, request_id, now_wall_ms)
-    left = tuple(one for one in waiting_now(waiting, now_wall_ms) if one.id != request_id)
-    if found is None:
-        return left, devices, None
-    device = Device(
-        id=found.id,
-        name=found.name,
+    made = Device(
+        id=device_id,
+        name=clean_name(name),
         token=token,
         added_wall_ms=now_wall_ms,
         last_seen_wall_ms=now_wall_ms,
-        last_reach=found.reach,
+        last_reach=reach,
     )
-    return left, devices + (device,), device
-
-
-def deny(
-    waiting: tuple[Asking, ...], request_id: str, now_wall_ms: int
-) -> tuple[Asking, ...]:
-    """Say no, which is only ever forgetting the request."""
-    return tuple(
-        one for one in waiting_now(waiting, now_wall_ms) if one.id != request_id
-    )
+    return devices + (made,), made
 
 
 def forget(devices: tuple[Device, ...], device_id: str) -> tuple[Device, ...]:

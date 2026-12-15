@@ -139,9 +139,10 @@ class Authentication(unittest.TestCase):
             Request("POST", "/pair", None, b'{"code": "481902"}',
                     "2401:4900:88cd:e5f2:aaa0:cc9:d12:ed94"),
             None, NOW, BOOT, EFFORT, TOKEN, window=window, mine=mine,
+            fresh_token="a-key-of-its-own",
         )
         self.assertEqual(outcome.status, 200)
-        self.assertEqual(outcome.payload["token"], TOKEN)
+        self.assertEqual(outcome.payload["token"], "a-key-of-its-own")
 
     def test_a_stranger_on_another_prefix_is_still_a_stranger(self):
         # The same ISP, a different home. Sharing the first half of an
@@ -186,11 +187,28 @@ class Authentication(unittest.TestCase):
         outcome = handle(
             Request("POST", "/pair", None, b'{"code": "481902"}', "192.168.1.26"),
             None, NOW, BOOT, EFFORT, TOKEN, window=window,
+            fresh_token="a-key-of-its-own",
         )
         self.assertEqual(outcome.status, 200)
-        self.assertEqual(outcome.payload["token"], TOKEN)
+        # Never the shared token. A device that came in on a code gets a
+        # key of its own, which is what makes forgetting it mean anything.
+        self.assertEqual(outcome.payload["token"], "a-key-of-its-own")
+        self.assertNotEqual(outcome.payload["token"], TOKEN)
+        self.assertEqual(outcome.admits, ("", "a-key-of-its-own"))
         self.assertTrue(outcome.sets_window)
         self.assertIsNone(outcome.window, "the window stayed open behind it")
+
+    def test_a_pc_that_cannot_make_a_key_says_so_rather_than_sharing_its_own(self):
+        # The failure that would be quiet and awful: falling back to the
+        # shared token would pair the phone with a key that cannot be
+        # revoked without unpairing everything.
+        window = open_window("481902", NOW)
+        outcome = handle(
+            Request("POST", "/pair", None, b'{"code": "481902"}', "192.168.1.26"),
+            None, NOW, BOOT, EFFORT, TOKEN, window=window,
+        )
+        self.assertEqual(outcome.status, 500)
+        self.assertNotIn("token", outcome.payload)
 
     def test_health_says_nothing_about_you_or_your_work(self):
         outcome = handle(Request("GET", "/health"), running(), NOW, BOOT, EFFORT, TOKEN)

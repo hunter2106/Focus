@@ -19,7 +19,7 @@ from focus.claims import LOCAL, REMOTE, ClaimBox
 from focus.core.api import Request
 from focus.server import TOKEN_HEADER, SessionServer, now_wall_ms
 from focus.core.unlock import Grant
-from focus.store import SessionStore, TokenStore, UnlockStore
+from focus.store import DeviceStore, SessionStore, TokenStore, UnlockStore
 
 
 class Harness(unittest.TestCase):
@@ -37,9 +37,14 @@ class Harness(unittest.TestCase):
         # because the developer happens to have no window unlocked is a test
         # that goes red the afternoon they do.
         self.unlocks = UnlockStore(box / "unlock.json")
+        # And its own device list, for the same reason: the default is a
+        # root owned file in /etc, so a test without this either cannot
+        # write it or writes the developer's real one.
+        self.devices = DeviceStore(box / "devices.json")
         self.server = SessionServer(
             self.sessions, self.tokens, host="127.0.0.1", port=0,
             log=self.logged.append, claims=self.claims, unlocks=self.unlocks,
+            devices=self.devices,
         )
 
 
@@ -206,7 +211,11 @@ class PairingWithACode(Harness):
 
         status, payload = self.offer("481902")
         self.assertEqual(status, 200)
-        self.assertEqual(payload["token"], self.token)
+        # Its own key, not the shared one, so forgetting this phone later
+        # is forgetting this phone.
+        self.assertNotEqual(payload["token"], self.token)
+        self.assertEqual(len(self.devices.load()), 1)
+        self.assertEqual(self.devices.load()[0].token, payload["token"])
 
     def test_the_same_code_does_not_work_twice(self):
         # The one that matters most: a code read off somebody's screen is
@@ -476,6 +485,7 @@ class ServingBothAddressFamilies(unittest.TestCase):
         tokens = TokenStore(box / "token")
         tokens.ensure()
         server = SessionServer(SessionStore(box / "s.json"), tokens, port=0,
+                               devices=DeviceStore(box / "devices.json"),
                                log=lambda _: None,
                                unlocks=UnlockStore(box / "unlock.json"))
         port = server.start()
@@ -498,6 +508,7 @@ class ServingBothAddressFamilies(unittest.TestCase):
         server = SessionServer(
             SessionStore(box / "s.json"), tokens, host="127.0.0.1", port=0,
             log=lambda _: None, unlocks=UnlockStore(box / "unlock.json"),
+            devices=DeviceStore(box / "devices.json"),
         )
         server.start()
         self.addCleanup(server.stop)
@@ -727,7 +738,8 @@ class TheClaimGetsFromTheSocketToTheLoop(Harness):
         # answering 500 to a reporter would be a worse way to say "there is
         # nobody to tell".
         alone = SessionServer(self.sessions, self.tokens, host="127.0.0.1", port=0,
-                              log=self.logged.append, unlocks=self.unlocks)
+                              log=self.logged.append, unlocks=self.unlocks,
+                              devices=self.devices)
         self._start_a_session()
         status, payload = alone.respond_to(
             Request("POST", "/progress", body=json.dumps({

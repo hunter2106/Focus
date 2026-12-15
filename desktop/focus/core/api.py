@@ -149,6 +149,17 @@ class Outcome:
     window: object | None = None
     sets_window: bool = False
 
+    #: The name and key of a device to write into the list, when a code was
+    #: just accepted. A pair rather than a Device because the id and the
+    #: time belong to the caller, which is also the thing that owns the
+    #: file: this function decides who may come in, not what the row says.
+    admits: tuple[str, str] | None = None
+
+    #: The id of a device to drop from the list, when somebody at the PC
+    #: asked for it. Its key stops working with it, which is the whole
+    #: point of each device having one.
+    forgets: str | None = None
+
     #: What the sender says it has watched you work in this session, when the
     #: request carried a claim. An intent like the rest: the daemon's loop
     #: owns the effort clock and this function does not get to move it.
@@ -599,6 +610,8 @@ def handle(
     relay: str = "",
     window=None,
     mine: tuple[str, ...] = (),
+    devices: tuple = (),
+    fresh_token: str = "",
 ) -> Outcome:
     """
     The whole decision.
@@ -621,8 +634,12 @@ def handle(
     # adopts and enforces from.
     effective_ms = clock.effective_ms if clock is not None else 0
 
-    if needs_token(request.method, path, request.from_loopback) and not token_matches(
-        request.token, token
+    # The shared token, or any one device's own. Both, rather than only the
+    # second, because the extension and focusctl use the shared one and a
+    # browser is not a device you pair.
+    if needs_token(request.method, path, request.from_loopback) and not (
+        token_matches(request.token, token)
+        or any(token_matches(request.token, one.token) for one in devices)
     ):
         return Outcome(401, {"error": "a valid token is required"})
 
@@ -837,9 +854,59 @@ def handle(
             return Outcome(
                 403, {"error": tried.why}, window=tried.window, sets_window=True,
             )
+        # A key of its own, not the shared one. That is what makes the
+        # list on the PC worth having: forgetting this phone later is
+        # forgetting this phone, rather than changing the secret and
+        # re-pairing everything that was using it.
+        #
+        # fresh_token is handed in because this function does not get to
+        # generate secrets, for the same reason it does not get to read a
+        # clock. With nothing handed in there is nothing to admit anybody
+        # with, and it says so rather than quietly falling back to the
+        # shared one.
+        if not fresh_token:
+            return Outcome(500, {"error": "this PC could not make a key for you"})
+        asked_name = str(asked.get("name", "")) if isinstance(asked, dict) else ""
         return Outcome(
-            200, {"token": token}, window=tried.window, sets_window=True,
+            200,
+            {"token": fresh_token},
+            window=tried.window,
+            sets_window=True,
+            admits=(asked_name, fresh_token),
         )
+
+    # ---- the list of devices, for the window on this machine -------------
+    #
+    # Loopback only, and no key in the answer. Anything on this machine can
+    # already read the shared token, so listing names and times is nothing
+    # new; handing out every paired device's own key would be, because one
+    # of those reaches this machine from outside the house.
+    if path == "/devices":
+        if not request.from_loopback:
+            return Outcome(403, {"error": "the device list is for this machine"})
+        if request.method == "GET":
+            return Outcome(200, {"devices": [
+                {
+                    "id": one.id,
+                    "name": one.name,
+                    "added_wall_ms": one.added_wall_ms,
+                    "last_seen_wall_ms": one.last_seen_wall_ms,
+                    "last_reach": one.last_reach,
+                    "seen_recently": one.seen_recently(now_wall_ms),
+                }
+                for one in devices
+            ]})
+        if request.method == "DELETE":
+            asked = _body_json(request.body)
+            which = str(asked.get("id", "")) if isinstance(asked, dict) else ""
+            if not which:
+                return Outcome(400, {"error": "which device?"})
+            if not any(one.id == which for one in devices):
+                # Idempotent on purpose: forgetting a device that is
+                # already gone is what the caller wanted either way.
+                return Outcome(200, {"forgotten": False})
+            return Outcome(200, {"forgotten": True}, forgets=which)
+        return Outcome(405, {"error": "method not allowed"})
 
     if path != "/session":
         return Outcome(404, {"error": "not found"})
