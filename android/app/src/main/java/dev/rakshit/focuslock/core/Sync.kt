@@ -581,6 +581,17 @@ sealed interface ApiResult {
     data class Ok(
         val session: RemoteSession?,
         val tabs: OpenTabs? = null,
+        /**
+         * The PC's rendezvous, beside the session for the same reason the
+         * tabs are: it is a fact about that machine and arrives whether or
+         * not a session is running.
+         *
+         * Null means the PC never mentioned it, which is what a build older
+         * than the relay does. Empty means it mentioned it and has none.
+         * The two are different instructions and [relayToAdopt] keeps them
+         * apart: one changes nothing, the other clears what is stored.
+         */
+        val relay: String? = null,
     ) : ApiResult
 
     /** The token was wrong or missing. Pairing needs redoing. */
@@ -601,16 +612,34 @@ sealed interface ApiResult {
  * empty session, since treating it as empty would have the phone quietly
  * adopt nothing and report success.
  */
+/**
+ * The rendezvous the PC named, or null if it named none.
+ *
+ * Null and empty are different answers and the caller acts on the
+ * difference, so this does not flatten them: a PC older than the relay has
+ * no such key and must not be read as one saying it has no relay.
+ */
+fun parseRelay(json: String): String? {
+    val root = try {
+        JSONObject(json)
+    } catch (error: Exception) {
+        return null
+    }
+    if (!root.has("relay") || root.isNull("relay")) return null
+    return root.optString("relay", "").trim()
+}
+
 fun readSessionResponse(status: Int, body: String): ApiResult = when (status) {
     200 -> {
         val parsed = parseSessionPayload(body)
         // Read from the same body either way, and never from the session.
         val tabs = parseOpenTabs(body)
+        val relay = parseRelay(body)
         when {
-            parsed != null -> ApiResult.Ok(parsed, tabs)
+            parsed != null -> ApiResult.Ok(parsed, tabs, relay)
             // A deliberate "nothing here" says so in the payload, and that is
             // the one case where failing to parse a session is not an error.
-            looksLikeNoSession(body) -> ApiResult.Ok(null, tabs)
+            looksLikeNoSession(body) -> ApiResult.Ok(null, tabs, relay)
             else -> ApiResult.Failed("the reply could not be read")
         }
     }

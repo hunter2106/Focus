@@ -99,6 +99,57 @@ class EndpointsTest {
     }
 
     @Test
+    fun `the pc is believed about where its own rendezvous is`() {
+        // The whole point: nobody types the address twice. The PC knows it,
+        // the phone is already asking the PC what it is doing, so the phone
+        // is told rather than asked.
+        assertEquals(
+            "https://relay.example.com/relay/pc",
+            relayToAdopt("https://relay.example.com/relay/pc", stored = ""),
+        )
+        // And it wins over whatever was typed here, because it is its relay.
+        assertEquals(
+            "https://new.example.com/relay/pc",
+            relayToAdopt("https://new.example.com/relay/pc", stored = "https://old.example.com/relay/pc"),
+        )
+    }
+
+    @Test
+    fun `a pc too old to have heard of this changes nothing`() {
+        // Null is what a build from before the relay sends, which is to say
+        // nothing at all. Reading that as "I have no relay" would wipe a
+        // working address every time the phone talked to an old laptop.
+        assertEquals(null, relayToAdopt(null, stored = "https://relay.example.com/relay/pc"))
+    }
+
+    @Test
+    fun `a pc that says it has none clears what is stored`() {
+        // Different from saying nothing, and it has to be: an address
+        // nothing is listening at is worse than no address, because the
+        // phone spends its last rung on it before reporting failure.
+        assertEquals("", relayToAdopt("", stored = "https://relay.example.com/relay/pc"))
+        assertEquals("", relayToAdopt("   ", stored = "https://relay.example.com/relay/pc"))
+    }
+
+    @Test
+    fun `saying the same thing again is not a change`() {
+        // Or the phone writes to its store on every poll for ever.
+        val same = "https://relay.example.com/relay/pc"
+        assertEquals(null, relayToAdopt(same, stored = same))
+        assertEquals(null, relayToAdopt("  $same  ", stored = same))
+    }
+
+    @Test
+    fun `an address that cannot be used is ignored rather than adopted`() {
+        // And in particular it does not clear a good one. A typo at the
+        // other end should not turn into a phone that can be reached from
+        // nowhere.
+        val good = "https://relay.example.com/relay/pc"
+        assertEquals(null, relayToAdopt("http://relay.example.com/relay/pc", stored = good))
+        assertEquals(null, relayToAdopt("relay.example.com", stored = good))
+    }
+
+    @Test
     fun `a pc that is both saved and discovered is raced once`() {
         val found = candidates(
             savedHost = "192.168.1.28",

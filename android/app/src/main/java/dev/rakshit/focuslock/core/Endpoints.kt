@@ -149,6 +149,38 @@ fun cloudEndpoint(url: String): Endpoint? {
 }
 
 /**
+ * What to store when the PC says where its rendezvous is, or null to leave
+ * what is stored alone.
+ *
+ * The point of this is that nobody types the address twice. The PC is the
+ * machine that knows its own, and the two are already talking every time
+ * they are on the same network, so the phone is told rather than asked and
+ * the field in the app is for the case where they never meet locally.
+ *
+ * Four answers, because there are four things the PC can be saying:
+ *
+ *  - it said nothing, being older than the idea: change nothing.
+ *  - it said the same thing again: change nothing, and in particular do not
+ *    write to the store on every poll.
+ *  - it said it has none: clear what is stored, because a stale address
+ *    nothing is listening at is worse than no address.
+ *  - it said something usable: take it. The PC wins over whatever was
+ *    typed here, because it is the PC's relay.
+ *
+ * Something unusable is treated as nothing said rather than as a clearing.
+ * Wiping a working address because the other end sent a typo would turn a
+ * small mistake there into a phone that cannot be reached from anywhere.
+ */
+fun relayToAdopt(said: String?, stored: String): String? {
+    if (said == null) return null
+    val trimmed = said.trim()
+    if (trimmed == stored.trim()) return null
+    if (trimmed.isEmpty()) return ""
+    if (cloudEndpoint(trimmed) == null) return null
+    return trimmed
+}
+
+/**
  * Why there is nothing to try, in words, or empty when there is.
  *
  * "It should not have any reason to not connect" is the goal, and this is the

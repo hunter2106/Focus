@@ -115,6 +115,22 @@ is how it is turned off, so there is no switch saying the same thing twice.
 Forgetting a PC forgets the relay too: a phone told to let go should not be
 left holding an address on the internet.
 
+Mostly the field is not used at all, because the PC says where its own
+rendezvous is in every answer about the session, and the phone takes its
+word for it. That is the whole point: the address is typed into the machine
+that has a keyboard, and the phone learns it the first time they are on the
+same network. Four things the PC can be saying, and they are not the same:
+
+| it said | the phone does |
+| --- | --- |
+| nothing, being older than the relay | nothing |
+| the same address again | nothing, and no write to the store |
+| it has none | clears what it had, since a stale address is worse than none |
+| a usable address | takes it, over anything typed here, because it is its relay |
+
+An address that cannot be used is treated as nothing said rather than as a
+clearing, so a typo at the PC cannot leave the phone reachable from nowhere.
+
 `FocusApi` used to build its own URL from a host and a port, which meant two
 places knew how and only one of them could be taught about a prefix. It takes
 `Endpoint.baseUrl` now.

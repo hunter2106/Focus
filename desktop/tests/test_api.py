@@ -70,8 +70,10 @@ def running(elapsed_ms=60_000, settings=None, task="DSA", freeze=("discord",)):
     )
 
 
-def ask(method, path, token=TOKEN, body=b"", state=None, clock=EFFORT):
-    return handle(Request(method, path, token, body), state, NOW, BOOT, clock, TOKEN)
+def ask(method, path, token=TOKEN, body=b"", state=None, clock=EFFORT, relay=""):
+    return handle(
+        Request(method, path, token, body), state, NOW, BOOT, clock, TOKEN, relay=relay,
+    )
 
 
 class ComparingTokens(unittest.TestCase):
@@ -287,6 +289,41 @@ class ReadingTheSession(unittest.TestCase):
 
     def test_the_payload_declares_its_protocol(self):
         self.assertEqual(session_payload(None, NOW)["protocol"], PROTOCOL)
+
+    def test_the_payload_says_where_this_machine_can_be_reached(self):
+        """
+        So that nobody types the address twice.
+
+        This machine is the one that knows where its own rendezvous is, and
+        a paired phone is already asking it what the session is every time
+        they are on the same network. Telling it then is the difference
+        between a phone that gains the fourth rung by having been plugged in
+        once and one that gains it by somebody typing a URL on a phone.
+        """
+        relay = "https://relay.example.com/relay/pc"
+        for state in (None, running()):
+            with self.subTest(running=state is not None):
+                self.assertEqual(
+                    session_payload(state, NOW, EFFORT, relay=relay)["relay"], relay,
+                )
+
+    def test_it_says_so_even_when_there_is_no_rendezvous(self):
+        # Empty and absent are different answers on the other side: one
+        # clears what the phone has stored and the other leaves it alone,
+        # because a daemon too old to know about any of this sends nothing
+        # and must not be read as saying it has none.
+        for state in (None, running()):
+            with self.subTest(running=state is not None):
+                self.assertEqual(session_payload(state, NOW, EFFORT)["relay"], "")
+
+    def test_every_answer_about_the_session_carries_it(self):
+        # Including the one that ends a session, because that reply is the
+        # same shape and is read with the same parser.
+        relay = "https://relay.example.com/relay/pc"
+        for method, state in (("GET", None), ("GET", running()), ("DELETE", running())):
+            with self.subTest(method=method, running=state is not None):
+                answer = ask(method, "/session", state=state, relay=relay)
+                self.assertEqual(answer.payload["relay"], relay)
 
 
 class StartingASession(unittest.TestCase):

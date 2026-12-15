@@ -7,6 +7,7 @@ import dev.rakshit.focuslock.core.HistoryReport
 import dev.rakshit.focuslock.core.candidates
 import dev.rakshit.focuslock.core.raceToAnswer
 import dev.rakshit.focuslock.core.raceToReach
+import dev.rakshit.focuslock.core.relayToAdopt
 
 /**
  * Doing one thing to the PC, over whichever path answers first.
@@ -34,6 +35,21 @@ fun Pairing.endpoints(): List<Endpoint> = candidates(
     savedPort = port,
     cloud = relay,
 )
+
+/**
+ * Takes the PC's word for where its rendezvous is.
+ *
+ * One function rather than the same three lines at each place that asks the
+ * PC what it is doing, because the two callers would otherwise be free to
+ * disagree about when the address is adopted, and the one that got it wrong
+ * would be the one running in the background where nobody is looking.
+ *
+ * [relayToAdopt] holds the rule and has the tests; this is the write.
+ */
+suspend fun adoptRelay(store: FocusStore, pairing: Pairing, result: ApiResult?) {
+    val said = (result as? ApiResult.Ok)?.relay ?: return
+    relayToAdopt(said, pairing.relay)?.let { store.setRelay(it) }
+}
 
 /**
  * Asks the PC to end its session. True when it answered and now has none.

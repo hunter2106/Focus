@@ -11,6 +11,7 @@ import dev.rakshit.focuslock.core.cloudEndpoint
 import dev.rakshit.focuslock.core.Reach
 import dev.rakshit.focuslock.core.RemoteSession
 import dev.rakshit.focuslock.core.isAutomatic
+import dev.rakshit.focuslock.data.adoptRelay
 import dev.rakshit.focuslock.core.raceToReach
 import dev.rakshit.focuslock.core.whyNothingToTry
 import dev.rakshit.focuslock.core.RemoteState
@@ -281,6 +282,10 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
                 FocusApi(endpoint.baseUrl, pairing.token).session()
             }
             _state.value = _state.value.copy(reachedBy = reached?.endpoint?.how)
+            // Whatever rung this came in on, the PC has just said where its
+            // rendezvous is, so the next time none of the local ones work
+            // there is a fourth to try without anybody having typed it.
+            adoptRelay(store, pairing, reached?.result)
             // Kept so the Timer tab can draw the bars with the PC asleep,
             // and only from an answer: a failure tells us nothing new about
             // the day, and overwriting what we knew with nothing would make

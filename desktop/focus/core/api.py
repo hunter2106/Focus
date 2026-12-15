@@ -280,6 +280,7 @@ def session_payload(
     focused: FocusedApp | None = None,
     grant: Grant | None = None,
     asked: UnlockRequest | None = None,
+    relay: str = "",
 ) -> dict[str, Any]:
     """
     The session as it travels.
@@ -319,6 +320,17 @@ def session_payload(
     # session is running. Being told early costs nothing, since the rules it
     # builds are empty outside a focus phase anyway.
     unlock = unlock_payload(grant, asked, now_wall_ms)
+    # A fact about this machine rather than about the session, like the tabs
+    # and the unlocked window, so it is in both shapes of this payload and
+    # outside the branch between them.
+    #
+    # It is here so that nobody has to type it twice. This machine is the one
+    # that knows where its own rendezvous is, and the phone is already
+    # talking to it every time they are on the same network, so the phone can
+    # be told rather than asked. Always sent, empty included: the difference
+    # between "I have no relay" and a daemon too old to have the idea is a
+    # difference the phone acts on, and it can only tell them apart if the
+    # key is there whenever the idea is.
     if state is None:
         return {
             "protocol": PROTOCOL,
@@ -326,6 +338,7 @@ def session_payload(
             "phase": None,
             "tabs": open_tabs,
             "unlock": unlock,
+            "relay": relay,
         }
     # Sent only while it is both recent and about today. A figure that fails
     # either test is worse than no figure: the phone would draw a bar from
@@ -337,6 +350,7 @@ def session_payload(
     )
     return {
         "protocol": PROTOCOL,
+        "relay": relay,
         "session": {
             "settings": state.session.settings.to_dict(),
             "start_wall_ms": state.session.start.wall_ms,
@@ -509,6 +523,7 @@ def handle(
     history: HistoryReport | None = None,
     grant: Grant | None = None,
     asked: UnlockRequest | None = None,
+    relay: str = "",
 ) -> Outcome:
     """
     The whole decision.
@@ -713,7 +728,8 @@ def handle(
         return Outcome(
             200,
             session_payload(
-                state, now_wall_ms, clock, report, tabs, focused, grant, asked
+                state, now_wall_ms, clock, report, tabs, focused, grant, asked,
+                relay=relay,
             )
         )
 
@@ -733,7 +749,7 @@ def handle(
         # That is what focusctl stop does and for the same reason: the file
         # on disk is what makes the daemon hold apps, so leaving it behind is
         # not the harmless tidiness it looks like.
-        answer = dict(session_payload(None, now_wall_ms))
+        answer = dict(session_payload(None, now_wall_ms, relay=relay))
         answer["ended"] = state is not None
         return Outcome(200, answer, stop=state is not None)
 
@@ -765,6 +781,6 @@ def handle(
         200,
         # No clock: an offered session has banked no effort, whatever its
         # start time says. The start time is identity, not progress.
-        session_payload(requested, now_wall_ms),
+        session_payload(requested, now_wall_ms, relay=relay),
         start=requested,
     )

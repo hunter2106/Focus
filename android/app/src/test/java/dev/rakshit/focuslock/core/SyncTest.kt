@@ -1384,4 +1384,24 @@ class ClaimingTest {
         assertTrue(CLAIM_EVERY_MS >= 10_000L)
         assertTrue(CLAIM_EVERY_MS < CLAIM_STALE_MS)
     }
+
+    @Test
+    fun `the relay is read off the reply whether or not a session is running`() {
+        // Beside the session rather than inside it, for the reason the tabs
+        // are: it is a fact about that machine and arrives either way.
+        val idle = """{"protocol":2,"session":null,"relay":"https://r.example.com/relay/pc"}"""
+        assertEquals("https://r.example.com/relay/pc", parseRelay(idle))
+        val ok = readSessionResponse(200, idle) as ApiResult.Ok
+        assertEquals("https://r.example.com/relay/pc", ok.relay)
+        assertEquals(null, ok.session)
+    }
+
+    @Test
+    fun `a reply that never mentions a relay is not one saying there is none`() {
+        // The difference a build older than the relay turns on: null leaves
+        // what the phone has alone, empty clears it.
+        assertEquals(null, parseRelay("""{"protocol":2,"session":null}"""))
+        assertEquals("", parseRelay("""{"protocol":2,"session":null,"relay":""}"""))
+        assertEquals(null, parseRelay("not json at all"))
+    }
 }

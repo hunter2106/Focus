@@ -98,11 +98,15 @@ class SessionServer:
         clocks: EffectiveStore | None = None,
         claims: ClaimBox | None = None,
         unlocks: UnlockStore | None = None,
+        relay: str = "",
     ):
         self.session_store = session_store
         self.token_store = token_store
         self.clocks = clocks if clocks is not None else EffectiveStore()
         self.unlocks = unlocks if unlocks is not None else UnlockStore()
+        #: This machine's rendezvous, passed on to anything that asks what
+        #: the session is, so a paired phone never has to be told by hand.
+        self.relay = relay
         # The daemon's box when it has one. A box of its own otherwise, so
         # that a server built alone in a test accepts claims and drops them
         # rather than refusing to take one.
@@ -183,6 +187,7 @@ class SessionServer:
             history=history,
             grant=self.unlocks.load(),
             asked=asked,
+            relay=self.relay,
         )
         if outcome.focused is not None:
             with self._lock:

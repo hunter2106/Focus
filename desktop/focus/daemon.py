@@ -35,7 +35,7 @@ from .core.effort import (
     started,
 )
 from .core.supervisor import POLL_MS, Tick, tick
-from .relay import agent_for
+from .relay import agent_for, configured_url
 from .store import EffectiveStore, SessionStore, TokenStore, UnlockStore
 
 
@@ -614,6 +614,10 @@ def main(argv: list[str] | None = None) -> int:
                 # person authenticated, and this process being root is
                 # exactly why it must not be the one that decides.
                 unlocks=UnlockStore(args.unlock),
+                # Told to the phone on every poll, so the fourth rung of its
+                # ladder is configured by having been plugged in once rather
+                # than by somebody typing a URL on a phone.
+                relay=configured_url(),
             )
             port = server.start()
             advertiser = Advertiser(port=port, log=loop.log)
