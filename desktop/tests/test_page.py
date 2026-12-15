@@ -193,6 +193,35 @@ class TheHeroShowsTheWindowAtItsRealSize(unittest.TestCase):
             "the window on the hero is no longer the render's shape",
         )
 
+    def test_the_phase_word_is_centred_by_construction(self):
+        """
+        Auto margins look like they centre a thing in a flex row, and do
+        not when anything else in the row has one: the free space is split
+        three ways instead of two and the word lands off centre by a third
+        of the difference between the two sides. It did, in every phase,
+        for as long as the window has been drawn, and nothing in the rule
+        said so.
+
+        Two equal tracks with the word between them cannot do that. The
+        row is a grid, and a measurement either side of the word is the
+        same measurement written once.
+        """
+        style = PAGE[PAGE.index("<style>"):PAGE.index("</style>")]
+        self.assertIn(
+            "grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr)", style,
+            "the window's top row no longer has two equal sides",
+        )
+        for placed in (".ctop .worked { justify-self: start",
+                       ".phaselabel { justify-self: center",
+                       ".ctop .shut { justify-self: end"):
+            with self.subTest(rule=placed):
+                self.assertIn(placed, style, "something in the top row places itself")
+        row = style[style.index("  .ctop {"):style.index("  .cclock {")]
+        for wrong in ("margin: 0 auto", "margin-left: auto", "margin-right: auto"):
+            with self.subTest(margin=wrong):
+                self.assertNotIn(wrong, row,
+                                 "the top row is centring with auto margins again")
+
     def test_the_phone_is_drawn_at_the_shape_of_a_phone_screen(self):
         # Six screens share one frame, so the frame cannot be allowed to
         # take its height from whichever of them is showing.

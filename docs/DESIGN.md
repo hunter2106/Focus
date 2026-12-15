@@ -1751,7 +1751,19 @@ windows, and on the phone the ring and its colour, the clock, the phase
 line, the button and which screen is up. Each cell is either decided or it
 is a bug waiting to be reported. Two have been.
 
-Both were the same mistake: one fact stated in two places. The holding line
+Alignment is part of the same sweep and is measured rather than looked at,
+because the eye accepts a few pixels and then stops seeing them. The phase
+word sat off centre in the window's top row in every phase for as long as
+the window has existed: `margin: 0 auto` centres a flex item only when it
+is the only auto margin in the row, and the close button had one too, so
+the free space was split three ways and the word landed a third of the
+difference to the left. The rule looked right, the row looked nearly right,
+and the way it was found was somebody noticing. Anything meant to be
+centred is now centred by construction, between two tracks that are the
+same track written twice, and the gap either side is measured in the
+browser before it counts as done.
+
+Both of the others were the same mistake: one fact stated in two places. The holding line
 said "Holding nothing" through the break while three windows sat crossed
 through in red beside it, and the window counted blocks of a session that
 was not running. So the rule the grid exists to enforce is that a cell with
