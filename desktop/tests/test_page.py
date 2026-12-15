@@ -482,6 +482,35 @@ class TheReelIsOneStoryboard(unittest.TestCase):
                 self.assertIn(name, says,
                               "a window is drawn as held that the timer does not hold")
 
+    def test_two_tabs_of_one_window_cannot_argue_over_it(self):
+        """
+        The bug this is here for, which was visible and ran for a day:
+        which window the reel had in front was decided once per thing that
+        could put it there, and the first window has two tabs. They took
+        turns, the later one's answer landed last, and opening the first
+        tab left its own window dark while the second tab lit it.
+
+        It is one value now. Both tabs name the same window, so there is
+        nothing left for them to disagree about, and that is what these
+        check rather than the symptom.
+        """
+        desk = PAGE[PAGE.index('class="desk"'):PAGE.index('class="float"')]
+        named = re.findall(r'data-win="([^"]+)"', desk)
+        inside = re.findall(r'data-in="([^"]+)"', desk)
+        self.assertEqual(sorted(named), sorted(set(named)), "two windows share a name")
+        for name in inside:
+            with self.subTest(window=name):
+                self.assertIn(name, named, "something opens a window that is not there")
+        self.assertGreater(
+            len(inside), len(named),
+            "the laptop no longer has a window with more than one tab in it",
+        )
+        script = PAGE.split("</script>")[-2]
+        self.assertIn("var live = spots[state.open].dataset.in;", script,
+                      "the window in front is no longer one value")
+        self.assertIn("win.dataset.win === live", script,
+                      "a window is no longer asked whether it is the one in front")
+
     def test_everything_it_opens_is_something_on_the_screen(self):
         # Two tabs of one window and the other window itself: the reel can
         # only bring forward a thing that is drawn and carries a title, and

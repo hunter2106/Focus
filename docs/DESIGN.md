@@ -1741,6 +1741,13 @@ and its splayed hand, one swapped for the other the moment the block screen
 answers. CC-BY asks for a mention, so there is one in the footer rather than
 in a comment, and a test keeps it there.
 
+Which window the reel has in front is one value, and it has to be. It was
+decided once per thing that could put a window there, and the first window
+has two tabs: they took turns, the later one landed last, and clicking the
+first tab left its own window dark while the second tab lit it. Both tabs
+name the same window now, so there is nothing left to disagree about, and
+the test checks that rather than the symptom.
+
 The desk is five windows, because three of them are the point. A desktop
 with a timer on it says the timer exists; a desktop where Discord, slack and
 telegram-desktop are still open, tinted red and crossed through, says what

@@ -722,16 +722,16 @@
 
                 <!-- Yours. Two windows, one of them with two tabs, and
                      whichever is in front is what the phone opens. -->
-                <div class="win live w-1">
+                <div class="win live w-1" data-win="1">
                   <div class="tabs">
-                    <div class="tab" data-title="Task window 1" data-url="example.edu/lecture-12"><u>Task window 1</u></div>
-                    <div class="tab" data-title="Task window 2" data-url="example.edu/set-4"><u>Task window 2</u></div>
+                    <div class="tab" data-in="1" data-title="Task window 1" data-url="example.edu/lecture-12"><u>Task window 1</u></div>
+                    <div class="tab" data-in="1" data-title="Task window 2" data-url="example.edu/set-4"><u>Task window 2</u></div>
                   </div>
                   <div class="omni">example.edu/lecture-12</div>
                   <div class="lines"><s style="width:62%"></s><s style="width:38%"></s><s style="width:74%"></s><s style="width:50%"></s><s style="width:66%"></s></div>
                 </div>
-                <div class="win live w-2">
-                  <div class="wtitle" data-title="Task window 3" data-url="example.edu/notes"><i></i>Task window 3</div>
+                <div class="win live w-2" data-win="2">
+                  <div class="wtitle" data-in="2" data-title="Task window 3" data-url="example.edu/notes"><i></i>Task window 3</div>
                   <div class="lines"><s style="width:80%"></s><s style="width:55%"></s><s style="width:70%"></s><s style="width:44%"></s></div>
                 </div>
 
@@ -1424,7 +1424,7 @@ sudo systemctl enable --now focus-daemon</pre></div>
     var views = [].slice.call(pscreen.querySelectorAll('.pview'));
     var pips = [].slice.call(document.querySelectorAll('[data-pip]'));
     var spots = [].slice.call(desk.querySelectorAll('[data-title]'));
-    var spotWins = spots.map(function (spot) { return spot.closest('.win'); });
+    var wins = [].slice.call(desk.querySelectorAll('[data-win]'));
     var arc = document.querySelector('[data-arc]');
     var ARC = 2 * Math.PI * 44;
     var painted = -1, said = '';
@@ -1456,10 +1456,14 @@ sudo systemctl enable --now focus-daemon</pre></div>
         tapring.style.setProperty('--cy', state.cursor[1]);
       }
       views.forEach(function (view) { view.classList.toggle('on', view.dataset.view === state.view); });
-      spots.forEach(function (spot, i) {
-        spot.classList.toggle('on', i === state.open);
-        spotWins[i].classList.toggle('on', i === state.open);
-      });
+      // Which window is in front is one value, not one per thing that
+      // could put it there. Both tabs of the first window name that window,
+      // so they cannot take turns switching it on and off; a list of a
+      // window per tab let the second tab undo the first, and the first tab
+      // never glowed.
+      var live = spots[state.open].dataset.in;
+      spots.forEach(function (spot, i) { spot.classList.toggle('on', i === state.open); });
+      wins.forEach(function (win) { win.classList.toggle('on', win.dataset.win === live); });
 
       // The page the phone opened is the laptop's own window, read off the
       // thing the pointer clicked rather than written down twice.
