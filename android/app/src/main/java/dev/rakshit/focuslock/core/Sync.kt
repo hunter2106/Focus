@@ -938,3 +938,52 @@ fun preferredAddress(candidates: List<AddressCandidate>): String? {
     val usable = candidates.filter { it.isUsable }
     return usable.firstOrNull { it.isIpv4 }?.literal ?: usable.firstOrNull()?.literal
 }
+
+// -- pairing with a code ---------------------------------------------------
+
+/**
+ * How many digits a pairing code has. DIGITS in core/pairing.py, and the
+ * two are checked against each other by a test, because a phone that asks
+ * for five would refuse every code a PC ever shows.
+ */
+const val CODE_DIGITS = 6
+
+/**
+ * What came back from offering a code to a PC.
+ *
+ * [Refused] is kept apart from [Failed] because they send a person to
+ * different places. Refused means the PC answered and said no, and its
+ * words say which no it was: nobody opened a window, the code has expired,
+ * that is not the code. Failed means nothing answered, which is a question
+ * about cables and wifi and not about what was typed.
+ */
+sealed interface PairResult {
+    data class Ok(val token: String) : PairResult
+    data class Refused(val why: String) : PairResult
+    data class Failed(val why: String) : PairResult
+}
+
+/** The PC's answer to a code, as a value. */
+fun readPairResponse(status: Int, body: String): PairResult = when (status) {
+    200 -> {
+        val token = try {
+            JSONObject(body).optString("token", "").trim()
+        } catch (error: Exception) {
+            ""
+        }
+        if (token.isEmpty()) PairResult.Failed("the PC's answer could not be read")
+        else PairResult.Ok(token)
+    }
+    // Every refusal is a 403 and the words carry which one, on purpose: a
+    // status that told a guesser apart from a latecomer would be free help.
+    403 -> {
+        val why = try {
+            JSONObject(body).optString("error", "").trim()
+        } catch (error: Exception) {
+            ""
+        }
+        PairResult.Refused(why.ifEmpty { "that code was not accepted" })
+    }
+    404, 405 -> PairResult.Failed("that PC is too old to pair with a code")
+    else -> PairResult.Failed("unexpected reply from the PC ($status)")
+}

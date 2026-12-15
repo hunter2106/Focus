@@ -120,5 +120,32 @@ class ACodeIsSixDigits(unittest.TestCase):
         self.assertEqual(open_at.left_ms(NOW + WINDOW_MS * 2), 0)
 
 
+class ThePhoneAsksForTheRightNumberOfDigits(unittest.TestCase):
+    """
+    The two ends of this are in different languages, and a phone that
+    expected five digits would refuse every code a PC ever shows. Neither
+    side can check the other at run time, so it is checked here.
+    """
+
+    def kotlin(self) -> str:
+        import pathlib
+
+        for candidate in pathlib.Path(__file__).resolve().parents:
+            if (candidate / ".git").exists():
+                root = candidate
+                break
+        else:
+            raise AssertionError("no .git above this file")
+        return (root / "android" / "app" / "src" / "main" / "java" / "dev"
+                / "rakshit" / "focuslock" / "core" / "Sync.kt").read_text()
+
+    def test_the_phone_counts_the_same_digits_the_pc_shows(self):
+        import re
+
+        found = re.search(r"const val CODE_DIGITS = (\d+)", self.kotlin())
+        self.assertIsNotNone(found, "the phone no longer says how long a code is")
+        self.assertEqual(int(found.group(1)), DIGITS)
+
+
 if __name__ == "__main__":
     unittest.main()

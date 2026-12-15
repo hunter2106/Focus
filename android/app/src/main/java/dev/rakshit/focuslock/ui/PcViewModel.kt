@@ -12,6 +12,11 @@ import dev.rakshit.focuslock.core.Reach
 import dev.rakshit.focuslock.core.RemoteSession
 import dev.rakshit.focuslock.core.isAutomatic
 import dev.rakshit.focuslock.data.adoptRelay
+import dev.rakshit.focuslock.core.CODE_DIGITS
+import dev.rakshit.focuslock.core.PairResult
+import dev.rakshit.focuslock.core.candidates
+import dev.rakshit.focuslock.core.DEFAULT_PC_PORT
+import dev.rakshit.focuslock.core.raceToAnswer
 import dev.rakshit.focuslock.core.raceToReach
 import dev.rakshit.focuslock.core.whyNothingToTry
 import dev.rakshit.focuslock.core.RemoteState
@@ -154,6 +159,60 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
                 if (typed.isEmpty()) "Forgotten. Your PC is reachable on this network only."
                 else "Saved. Your PC can be reached from outside this network now.",
             )
+        }
+    }
+
+    /**
+     * Trades six digits for the token, which is what pairing now is.
+     *
+     * The phone looks for the PC the same way it always does, so this works
+     * over the cable, over a saved address and over something mDNS just
+     * found. The relay is not in that list and cannot be: pairing is the
+     * one thing the PC refuses from outside its own network, because it is
+     * the thing that hands the token out.
+     */
+    fun pairWithCode(typed: String) {
+        val code = typed.filter { it.isDigit() }
+        if (code.length != CODE_DIGITS) {
+            say("The code is $CODE_DIGITS digits, the ones your PC is showing.")
+            return
+        }
+        _state.value = _state.value.copy(busy = true, message = "Asking your PC.")
+        viewModelScope.launch {
+            // No pairing yet, so there is nothing saved to race except what
+            // the cable and a look round this network turn up.
+            val saved = store.pairingNow()
+            val found = if (saved.hasAddress) null else PcDiscovery.find(getApplication())
+            val endpoints = candidates(
+                usbPort = DEFAULT_PC_PORT,
+                savedHost = found?.host ?: saved.host,
+                savedPort = found?.port ?: saved.port,
+            )
+            if (endpoints.isEmpty()) {
+                say("No way to reach your PC: no cable, and nothing found on this network.")
+                return@launch
+            }
+            // The first PC to answer at all, refusal included, because a
+            // refusal is an answer: it means that PC heard the code and
+            // said no, and racing on would report the wrong problem.
+            val reached = raceToAnswer(endpoints, { it !is PairResult.Failed }) { endpoint ->
+                FocusApi(endpoint.baseUrl, "").pair(code)
+            }
+            when (val answer = reached?.value) {
+                is PairResult.Ok -> {
+                    store.setPairing(
+                        Pairing(
+                            token = answer.token,
+                            host = reached.endpoint.host,
+                            port = reached.endpoint.port,
+                        ),
+                    )
+                    say("Paired. Your PC and this phone are one session now.")
+                    check()
+                }
+                is PairResult.Refused -> say(answer.why.replaceFirstChar { it.uppercase() } + ".")
+                else -> say("No PC answered. Is the daemon running, and are you on the same wifi?")
+            }
         }
     }
 

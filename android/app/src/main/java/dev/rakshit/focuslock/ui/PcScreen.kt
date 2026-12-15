@@ -21,6 +21,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.input.KeyboardType
+import dev.rakshit.focuslock.core.CODE_DIGITS
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -73,6 +77,8 @@ fun PcScreen() {
 
     var token by rememberSaveable { mutableStateOf("") }
     var address by rememberSaveable { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf("") }
+    var byToken by rememberSaveable { mutableStateOf(false) }
     // Shown from the store, and kept in step with it, because the PC is
     // allowed to change this underneath: it says where its own rendezvous
     // is on every poll and the phone takes its word for it. A box that
@@ -167,30 +173,55 @@ fun PcScreen() {
                     )
                 }
 
+                // Six digits, which is the way in now. The token is still
+                // here underneath, because a PC too old to show a code or
+                // one that is not answering leaves somebody with nothing
+                // otherwise, but it is folded away: it is the exception.
                 OutlinedTextField(
-                    value = token,
-                    onValueChange = { token = it },
-                    label = { Text(stringResource(R.string.pc_token_label)) },
+                    value = code,
+                    onValueChange = { code = it.filter(Char::isDigit).take(CODE_DIGITS) },
+                    label = { Text(stringResource(R.string.pc_code_label)) },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
-                    value = address,
-                    onValueChange = { address = it },
-                    label = { Text(stringResource(R.string.pc_address_label)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = { model.save(token, address) },
+                        onClick = { model.pairWithCode(code) },
                         enabled = !state.busy,
-                    ) { Text(stringResource(R.string.pc_save)) }
+                    ) { Text(stringResource(R.string.pc_code_action)) }
                     OutlinedButton(
                         onClick = { model.discover() },
                         enabled = !state.busy && state.hasPermission,
                     ) { Text(stringResource(R.string.pc_find)) }
+                }
+
+                TextButton(onClick = { byToken = !byToken }) {
+                    Text(stringResource(R.string.pc_token_advanced))
+                }
+                if (byToken) {
+                    Text(
+                        text = stringResource(R.string.pc_token_advanced_body),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedTextField(
+                        value = token,
+                        onValueChange = { token = it },
+                        label = { Text(stringResource(R.string.pc_token_label)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = address,
+                        onValueChange = { address = it },
+                        label = { Text(stringResource(R.string.pc_address_label)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Button(
+                        onClick = { model.save(token, address) },
+                        enabled = !state.busy,
+                    ) { Text(stringResource(R.string.pc_save)) }
                 }
                 if (state.pairing?.isPaired == true) {
                     OutlinedButton(onClick = { model.forget() }, enabled = !state.busy) {

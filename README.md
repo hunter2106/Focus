@@ -75,7 +75,9 @@ cannot read what is on a page.
 focusctl pair
 ```
 
-Shows the address and token to type into the phone's Setup tab.
+Shows six digits. Type them into the phone's PC tab within two minutes and
+it takes the rest from there. The code works once, only on your own network,
+and only while that window is open.
 
 ### 5. Optional: reach it from anywhere
 
@@ -164,11 +166,11 @@ The two halves share no code. `desktop/focus/core/plan.py` mirrors
 they cannot drift apart unnoticed.
 
 ```bash
-python3 desktop/tests/run.py                # 1857 tests, no dependencies
+python3 desktop/tests/run.py                # 1858 tests, no dependencies
 ```
 
 ```bash
-cd android && ./gw :app:testDebugUnitTest   # 600 unit tests
+cd android && ./gw :app:testDebugUnitTest   # 605 unit tests
 ```
 
 ```bash

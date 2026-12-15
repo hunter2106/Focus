@@ -91,7 +91,11 @@
     <string name="pc_permission_action">Allow local network</string>
 
     <string name="pc_pairing_title">Pair with your PC</string>
-    <string name="pc_pairing_body">Run focusctl pair on the PC and paste what it shows. The token is the only part that matters; the address can be found for you, and is only needed if that fails.</string>
+    <string name="pc_pairing_body">Run focusctl pair on the PC. It shows six digits. Type them here within two minutes and this phone takes it from there.</string>
+    <string name="pc_code_label">Code from your PC</string>
+    <string name="pc_code_action">Pair</string>
+    <string name="pc_token_advanced">Or paste a token instead</string>
+    <string name="pc_token_advanced_body">The long way round, for a PC too old to show a code or one that is not answering. The address can be found for you and is only needed if that fails.</string>
     <string name="pc_paired_with">Paired with %1$s on port %2$d</string>
     <string name="pc_paired_no_address">Paired, but the address is not known yet</string>
     <string name="pc_token_label">Token from focusctl pair</string>

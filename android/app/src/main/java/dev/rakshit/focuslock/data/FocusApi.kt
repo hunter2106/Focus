@@ -1,6 +1,9 @@
 package dev.rakshit.focuslock.data
 
 import dev.rakshit.focuslock.core.ApiResult
+import dev.rakshit.focuslock.core.PairResult
+import dev.rakshit.focuslock.core.readPairResponse
+import org.json.JSONObject
 import dev.rakshit.focuslock.core.Endpoint
 import dev.rakshit.focuslock.core.Reach
 import dev.rakshit.focuslock.core.Day
@@ -64,6 +67,33 @@ class FocusApi(
         }
 
     /** The PC's session, or what went wrong trying to ask. */
+    /**
+     * Offers a code and takes the token if the PC accepts it.
+     *
+     * No token on this one, which is the whole point: it is the request a
+     * phone makes before it has one. What stands in for it is at the other
+     * end, in core/pairing.py.
+     */
+    suspend fun pair(code: String): PairResult = withContext(Dispatchers.IO) {
+        val connection = try {
+            open("/pair", "POST")
+        } catch (error: Exception) {
+            return@withContext PairResult.Failed(describe(error))
+        }
+        try {
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.outputStream.use {
+                it.write(JSONObject().put("code", code).toString().toByteArray())
+            }
+            readPairResponse(connection.responseCode, connection.readBody())
+        } catch (error: Exception) {
+            PairResult.Failed(describe(error))
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     suspend fun session(): ApiResult = withContext(Dispatchers.IO) {
         val connection = try {
             open("/session", "GET")
