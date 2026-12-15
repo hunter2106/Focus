@@ -266,16 +266,42 @@ class ShowingWhatThePhoneNeeds(unittest.TestCase):
         self.assertIn("no token", err)
         self.assertIn("systemctl enable --now focus-daemon", err)
 
-    def test_it_shows_the_service_the_port_and_the_token(self):
+    def pretend(self, code):
+        """
+        Stand in for the daemon, which may or may not be running on the
+        machine these tests are on. Without this, what `pair` printed
+        depended on whether the developer happened to have one up, which
+        is the kind of test that passes all week and fails in CI.
+        """
+        was = cli.open_pairing_window
+        cli.open_pairing_window = lambda args: code
+        self.addCleanup(lambda: setattr(cli, "open_pairing_window", was))
+
+    def test_with_a_daemon_it_shows_six_digits_and_little_else(self):
         token = self.store.ensure()
+        self.pretend("481902")
+        code, out, _ = self._run(["--token", self.token_path, "pair"])
+        self.assertEqual(code, 0)
+        self.assertIn("481902", out)
+        self.assertIn("2 minutes", out)
+        self.assertNotIn(token, out, "the token was printed beside the code")
+
+    def test_without_a_daemon_it_falls_back_and_says_why(self):
+        # A PC whose daemon is not up has no window to open, so there is no
+        # code to give. Printing nothing would be worse than printing the
+        # long way round, as long as it says what happened.
+        token = self.store.ensure()
+        self.pretend(None)
         code, out, _ = self._run(["--token", self.token_path, "pair"])
         self.assertEqual(code, 0)
         self.assertIn("_focus._tcp", out)
         self.assertIn("46337", out)
         self.assertIn(token, out)
+        self.assertIn("not answering", out)
 
-    def test_it_gives_a_command_that_can_be_pasted_to_check_it(self):
+    def test_the_long_way_round_still_gives_a_command_to_check_it(self):
         token = self.store.ensure()
+        self.pretend(None)
         _, out, _ = self._run(["--token", self.token_path, "pair"])
         self.assertIn("curl", out)
         self.assertIn("X-Focus-Token: " + token, out)
@@ -283,8 +309,11 @@ class ShowingWhatThePhoneNeeds(unittest.TestCase):
 
     def test_it_reports_an_address_another_device_could_reach(self):
         self.store.ensure()
-        _, out, _ = self._run(["--token", self.token_path, "pair"])
-        self.assertIn("address", out)
+        for code in ("481902", None):
+            with self.subTest(daemon=code is not None):
+                self.pretend(code)
+                _, out, _ = self._run(["--token", self.token_path, "pair"])
+                self.assertIn("address", out)
 
     def test_the_addresses_are_the_ones_routing_would_choose(self):
         addresses = cli.lan_addresses()

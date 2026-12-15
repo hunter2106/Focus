@@ -199,28 +199,61 @@ def is_loopback(address: str) -> bool:
     return parsed.is_loopback
 
 
-def is_private(address: str) -> bool:
-    """
-    Whether a client is on a network you control.
-
-    Loopback counts, and so do the ranges a home router hands out. What does
-    not count is anything that arrived from outside, which includes the
-    relay: a call that came through the rendezvous carries the client name
-    "relay" rather than an address, parses as nothing, and is refused here.
-    That is deliberate and is the whole reason this exists separately from
-    the token check. Pairing is the one thing that must never be reachable
-    from the internet, because it is the thing that hands the token out.
-    """
-    text = (address or "").strip().strip("[]")
+def _address(text: str):
+    """One client address, unwrapped, or None if it is not one."""
+    text = (text or "").strip().strip("[]")
     if not text:
-        return False
+        return None
     try:
         parsed = ipaddress.ip_address(text)
     except ValueError:
-        return False
+        return None
     if getattr(parsed, "ipv4_mapped", None) is not None:
         parsed = parsed.ipv4_mapped
-    return parsed.is_private or parsed.is_loopback
+    return parsed
+
+
+def on_my_network(address: str, mine: tuple[str, ...] = ()) -> bool:
+    """
+    Whether a client is on a network you control.
+
+    Loopback counts, and so do the ranges a home router hands out, and so
+    does anything sharing a /64 with one of this machine's own addresses.
+
+    That last clause is here because of a live failure, and it is the
+    interesting one. On IPv4 "same network" and "private address" are the
+    same question, because every home is behind NAT. On IPv6 they are not:
+    a home router hands every device a globally routable address, so a
+    phone on the sofa reaches this machine from 2401:4900:... and a rule
+    that only trusted private ranges refused it. The honest question is not
+    "is this address private" but "is this address on my network", and the
+    only machine that can answer it is this one, which is why its own
+    addresses are passed in.
+
+    A /64 because that is what a home network is given and what every
+    router hands out of it. Not a guess that could be wrong by being too
+    generous: a /64 is the smallest unit anybody is delegated.
+
+    What never counts is anything that arrived from outside, which includes
+    the relay: a call through the rendezvous carries the client name
+    "relay" rather than an address, parses as nothing, and is refused.
+    Pairing is the one thing that must never be reachable from the
+    internet, because it is the thing that hands the token out.
+    """
+    parsed = _address(address)
+    if parsed is None:
+        return False
+    if parsed.is_loopback or parsed.is_private:
+        return True
+    for local in mine:
+        here = _address(local)
+        if here is None or here.version != parsed.version or here.version != 6:
+            continue
+        if ipaddress.ip_network(f"{here}/64", strict=False).supernet_of(
+            ipaddress.ip_network(f"{parsed}/128", strict=False)
+        ):
+            return True
+    return False
 
 
 def needs_token(method: str, path: str, from_loopback: bool) -> bool:
@@ -565,6 +598,7 @@ def handle(
     asked: UnlockRequest | None = None,
     relay: str = "",
     window=None,
+    mine: tuple[str, ...] = (),
 ) -> Outcome:
     """
     The whole decision.
@@ -793,7 +827,8 @@ def handle(
         asked = _body_json(request.body)
         offered = str(asked.get("code", "")) if isinstance(asked, dict) else ""
         tried = attempt(
-            window, offered, now_wall_ms, from_local=is_private(request.client),
+            window, offered, now_wall_ms,
+            from_local=on_my_network(request.client, mine),
         )
         if not tried.allowed:
             # 403 for all of them. Which one it was is in the words, and the

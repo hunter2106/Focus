@@ -22,6 +22,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable
 
+from .addresses import lan_addresses
 from .claims import LOCAL, REMOTE, ClaimBox
 from .core.access import AccessLog
 from .core.api import Request, handle
@@ -195,6 +196,12 @@ class SessionServer:
             asked=asked,
             relay=self.relay,
             window=window,
+            # Asked fresh rather than cached. It is two UDP sockets that
+            # send nothing, it only happens on a pairing request, and an
+            # address cached at boot is wrong the first time the laptop
+            # changes network, which is the moment somebody is most likely
+            # to be pairing a phone.
+            mine=lan_addresses(),
         )
         if outcome.sets_window:
             # Set rather than cleared, because closing a window is as much

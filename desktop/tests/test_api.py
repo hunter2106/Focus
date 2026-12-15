@@ -121,6 +121,42 @@ class Authentication(unittest.TestCase):
         """
         self.assertEqual(OPEN_PATHS, ("/health", "/pair", "/pair/open"))
 
+    def test_a_phone_on_your_own_wifi_is_on_your_network_over_ipv6_too(self):
+        """
+        The failure this is here for, found by pairing a real phone.
+
+        On IPv4 "same network" and "private address" are the same question,
+        because every home is behind NAT. On IPv6 they are not: the router
+        gives every device a globally routable address, so the phone on the
+        sofa arrived from 2401:4900:... and a rule that only trusted
+        private ranges turned it away. The question is not whether the
+        address is private, it is whether it is on this machine's network,
+        and only this machine can answer that.
+        """
+        mine = ("192.168.1.28", "2401:4900:88cd:e5f2:fe29:1fa7:5ce6:6c84")
+        window = open_window("481902", NOW)
+        outcome = handle(
+            Request("POST", "/pair", None, b'{"code": "481902"}',
+                    "2401:4900:88cd:e5f2:aaa0:cc9:d12:ed94"),
+            None, NOW, BOOT, EFFORT, TOKEN, window=window, mine=mine,
+        )
+        self.assertEqual(outcome.status, 200)
+        self.assertEqual(outcome.payload["token"], TOKEN)
+
+    def test_a_stranger_on_another_prefix_is_still_a_stranger(self):
+        # The same ISP, a different home. Sharing the first half of an
+        # address is not sharing a network, and a /64 is the smallest thing
+        # anybody is given, so it is the honest line to draw.
+        mine = ("2401:4900:88cd:e5f2:fe29:1fa7:5ce6:6c84",)
+        window = open_window("481902", NOW)
+        outcome = handle(
+            Request("POST", "/pair", None, b'{"code": "481902"}',
+                    "2401:4900:9999:0000:aaa0:cc9:d12:ed94"),
+            None, NOW, BOOT, EFFORT, TOKEN, window=window, mine=mine,
+        )
+        self.assertEqual(outcome.status, 403)
+        self.assertNotIn("token", outcome.payload)
+
     def test_pairing_is_never_reachable_from_outside_this_network(self):
         # The one thing that must not be: it is the path that hands the
         # token out. A call that came through the relay carries "relay"

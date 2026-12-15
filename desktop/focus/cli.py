@@ -42,6 +42,7 @@ from .core.tasks import (
 )
 from .daemon import now_boot_ms, now_wall_ms
 from .effortread import clock_now, effective_now, effort_now
+from .addresses import lan_addresses
 from .store import EffectiveStore, SessionStore, TokenStore, UnlockStore
 from .tracking import ChoiceStore, day_start_wall_ms, save_day
 
@@ -798,31 +799,6 @@ def cmd_release(args) -> int:
     return 0
 
 
-def lan_addresses() -> tuple[str, ...]:
-    """
-    This machine's addresses as another device on the network would reach it.
-
-    Found by opening a UDP socket towards an address and asking the kernel
-    which local address it would use. Nothing is sent and nothing connects;
-    it is just the routing table answering a question. Simpler and more
-    honest than parsing `ip addr`, which lists addresses that cannot
-    necessarily be reached from anywhere useful.
-    """
-    import socket
-
-    found = []
-    for family, probe in ((socket.AF_INET, ("192.168.1.1", 1)), (socket.AF_INET6, ("2001:4860:4860::8888", 1))):
-        sock = socket.socket(family, socket.SOCK_DGRAM)
-        try:
-            sock.connect(probe)
-            address = sock.getsockname()[0]
-            if address and address not in found:
-                found.append(address)
-        except OSError:
-            pass
-        finally:
-            sock.close()
-    return tuple(found)
 
 
 def cmd_pair(args) -> int:
