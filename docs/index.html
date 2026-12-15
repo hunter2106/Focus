@@ -213,8 +213,22 @@
   .win.dead .lines s { background: #3d2128; }
   .win.dead::after { content: ""; position: absolute; inset: 0; z-index: 0; background: rgba(40,14,18,.42); }
   .cross { position: absolute; left: 50%; top: 56%; width: 26%; aspect-ratio: 1; z-index: 1;
-           transform: translate(-50%, -50%); }
+           transform: translate(-50%, -50%);
+           transition: opacity 460ms ease, transform 460ms cubic-bezier(.22,.72,.2,1); }
   .cross path { fill: none; stroke: rgba(252,165,165,.9); stroke-width: 11; stroke-linecap: round; }
+
+  /* Let go. A break opens them, and so does the end of a session and all
+     the time before one starts, which is every moment the timer's own last
+     line says it is holding nothing. Both come off the same value, so the
+     desk and the window cannot say different things about the same apps.
+     Blue rather than green: these are not yours, they are the ones that
+     were being held and have just been let go. */
+  .desk[data-held="no"] .win.dead { background: #1b2a44; border-color: rgba(138,180,248,.55); }
+  .desk[data-held="no"] .win.dead .wtitle { background: #263c5e; color: rgba(197,217,252,.95); }
+  .desk[data-held="no"] .win.dead .wtitle i { background: rgba(138,180,248,.5); }
+  .desk[data-held="no"] .win.dead .lines s { background: #2b4367; }
+  .desk[data-held="no"] .win.dead::after { background: rgba(10,18,32,.12); }
+  .desk[data-held="no"] .cross { opacity: 0; transform: translate(-50%, -50%) scale(.55); }
 
   /* Yours, and open. */
   .win.live { background: #15291e; border-color: rgba(93,220,139,.45); }
@@ -318,6 +332,12 @@
      which is display.py's own idle state rather than a clock at zero. */
   .cdetail .idle, .rig[data-running="no"] .cdetail .live { display: none; }
   .rig[data-running="no"] .cdetail .idle { display: inline; }
+  /* The same rule everywhere else on the card: a figure that only exists
+     inside a session is not drawn outside one. The badge is the effort
+     clock and "At the desk" is that clock against this block, so both go,
+     while the day's own rows stay, because a day outlives a session.
+     Hidden rather than removed, so the card keeps its shape. */
+  .rig[data-running="no"] .worked, .rig[data-running="no"] .atdesk { visibility: hidden; }
   .cbtns { display: flex; justify-content: center; gap: 2.4cqw; margin: 2.6cqw 0; }
   .cbtns i { width: 9.4cqw; height: 6.9cqw; border-radius: 2.5cqw; background: rgba(255,255,255,.08); }
   .pips { display: flex; align-items: center; gap: .8cqw; }
@@ -699,7 +719,7 @@
         <div class="lid">
           <div class="stage" id="stage">
             <div class="screen">
-              <div class="desk" id="desk" aria-hidden="true" data-cursor="off" data-click="off">
+              <div class="desk" id="desk" aria-hidden="true" data-held="no" data-cursor="off" data-click="off">
                 <div class="menubar"><span>Activities</span><em>Files</em><span class="t">9:41</span></div>
 
                 <!-- Held. Three of the apps you picked, still open, still
@@ -758,7 +778,7 @@
                   <div class="cnote" data-blocknote>Block 1 of 4</div>
                   <div class="csep"></div>
                   <div class="trow"><div class="line"><span>Today</span><em>2:14:00 / 7:00:00</em></div><b class="bday" style="--p:31.9%"></b></div>
-                  <div class="trow"><div class="line"><span>At the desk</span><em>8:30 / 11:20</em></div><b class="bdesk" style="--p:75%"></b></div>
+                  <div class="trow atdesk"><div class="line"><span>At the desk</span><em>8:30 / 11:20</em></div><b class="bdesk" style="--p:75%"></b></div>
                   <div class="trow"><div class="line"><span>Study</span><em>2:14:00 / 3:00:00</em></div><b class="bnow" style="--p:74.4%"></b></div>
                   <div class="trow"><div class="line"><span>Project</span><em>0:00 / 2:30:00</em></div><b class="bnext" style="--p:0%"></b></div>
                   <div class="trow"><div class="line"><span>Work</span><em>0:00 / 1:30:00</em></div><b style="--p:0%"></b></div>
@@ -1297,7 +1317,7 @@ sudo systemctl enable --now focus-daemon</pre></div>
 
     { "at": 24200, "phase": "break", "n": 2, "left": 300, "skip": true,
       "title": "The break starts on both",
-      "note": "At the same second, whichever of them you are looking at." },
+      "note": "Everything that was being held opens, on the laptop and on the phone at once." },
     { "at": 26200, "eye": "phone", "view": "home", "hand": "reach" },
     { "at": 27400, "hand": "tap" },
     { "at": 28100, "view": "social", "hand": "off",
@@ -1306,7 +1326,7 @@ sudo systemctl enable --now focus-daemon</pre></div>
 
     { "at": 30600, "eye": "both", "phase": "focus", "n": 3, "left": 1500, "view": "timer", "skip": true,
       "title": "Break over, everything closes again",
-      "note": "Block two of four." },
+      "note": "The three windows are held again, and so is the app. Block two of four." },
     { "at": 32400, "eye": "laptop", "cursor": [15.1, 11.5] },
     { "at": 32900, "open": 0, "click": true },
     { "at": 33500, "eye": "both", "view": "mirror",
@@ -1441,6 +1461,11 @@ sudo systemctl enable --now focus-daemon</pre></div>
 
     function paint(state) {
       var running = isRunning(state.phase);
+      // Whether the blocker is holding anything, which is a focus block and
+      // nothing else. The desk and the timer's last line both read this, so
+      // three windows cannot sit there crossed through while the window
+      // underneath them says it is holding nothing.
+      var holding = state.phase === 'focus';
       rig.dataset.phase = state.phase;
       rig.dataset.running = running ? 'yes' : 'no';
       rig.dataset.hand = state.hand;
@@ -1448,6 +1473,7 @@ sudo systemctl enable --now focus-daemon</pre></div>
       rig.dataset.skip = state.dip < 0 ? 'off' : 'on';
       if (state.dip >= 0) skipLabel.textContent = SKIPS[state.dip];
       stage.classList.toggle('out', state.zoom === 'out');
+      desk.dataset.held = holding ? 'yes' : 'no';
       desk.dataset.cursor = state.cursor ? 'on' : 'off';
       if (state.cursor) {
         cursor.style.setProperty('--cx', state.cursor[0]);
@@ -1491,9 +1517,9 @@ sudo systemctl enable --now focus-daemon</pre></div>
       document.querySelector('[data-left]').textContent = clock(sessionLeft(state.n, state.left));
       document.querySelector('[data-earliest]').textContent = wallPlus(sessionLeft(state.n, state.left));
       document.querySelector('[data-blocknote]').textContent =
-        'Block ' + Math.ceil(state.n / 2) + ' of ' + blocks;
+        running ? 'Block ' + Math.ceil(state.n / 2) + ' of ' + blocks : '';
       document.querySelector('[data-holding]').textContent = !running ? ''
-        : (state.phase === 'focus' ? 'Holding ' + reel.holding : 'Holding nothing');
+        : (holding ? 'Holding ' + reel.holding : 'Holding nothing');
       pips.forEach(function (pip) {
         var which = +pip.dataset.pip, here = Math.ceil(state.n / 2);
         pip.className = !running || which > here ? ''

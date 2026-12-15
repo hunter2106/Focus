@@ -1741,6 +1741,23 @@ and its splayed hand, one swapped for the other the moment the block screen
 answers. CC-BY asks for a mention, so there is one in the footer rather than
 in a comment, and a test keeps it there.
 
+Anything added to the reel is checked against every phase before it counts
+as done, because the reel has four of them and only one is ever on screen
+while the thing is being built. The sweep is a grid: ready, focus, break and
+done down one side; down the other, every part that can differ, which is the
+window's tint, its phase word, its clock, its detail line, its block pips
+and count, its effort badge, its desk row, its holding line, the desk's own
+windows, and on the phone the ring and its colour, the clock, the phase
+line, the button and which screen is up. Each cell is either decided or it
+is a bug waiting to be reported. Two have been.
+
+Both were the same mistake: one fact stated in two places. The holding line
+said "Holding nothing" through the break while three windows sat crossed
+through in red beside it, and the window counted blocks of a session that
+was not running. So the rule the grid exists to enforce is that a cell with
+the same answer as another cell reads it from the same value rather than
+working it out again.
+
 Which window the reel has in front is one value, and it has to be. It was
 decided once per thing that could put a window there, and the first window
 has two tabs: they took turns, the later one landed last, and clicking the

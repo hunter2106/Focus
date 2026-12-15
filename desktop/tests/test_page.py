@@ -482,6 +482,51 @@ class TheReelIsOneStoryboard(unittest.TestCase):
                 self.assertIn(name, says,
                               "a window is drawn as held that the timer does not hold")
 
+    def test_the_desk_and_the_window_agree_about_what_is_held(self):
+        """
+        The bug this is here for: three windows sat crossed through in red
+        all the way through the break, while the timer underneath them
+        said, correctly, that it was holding nothing. Two statements of one
+        fact, drawn from two places.
+
+        They come from one value now. Everything that depends on whether
+        the blocker is holding anything reads it, and the stylesheet has a
+        picture for both answers.
+        """
+        script = PAGE.split("</script>")[-2]
+        self.assertIn("var holding = state.phase === 'focus';", script,
+                      "whether anything is held is no longer one value")
+        for reader in ("desk.dataset.held = holding ? 'yes' : 'no';",
+                       "(holding ? 'Holding ' + reel.holding : 'Holding nothing')"):
+            with self.subTest(reader=reader):
+                self.assertIn(reader, script, "something decides this for itself again")
+        style = PAGE[PAGE.index("<style>"):PAGE.index("</style>")]
+        self.assertIn('.desk[data-held="no"] .win.dead', style,
+                      "nothing draws a window that has been let go")
+        self.assertIn('.desk[data-held="no"] .cross', style,
+                      "a window that has been let go keeps its cross")
+
+    def test_nothing_on_the_card_outlives_the_session_it_belongs_to(self):
+        """
+        The same sweep, applied to the rest of the window. A figure that
+        only exists inside a session is not drawn outside one: no clock, no
+        phase, no block count, no effort badge, no desk row. What stays is
+        the day, because a day outlives a session.
+        """
+        script = PAGE.split("</script>")[-2]
+        self.assertIn(
+            "running ? 'Block ' + Math.ceil(state.n / 2) + ' of ' + blocks : ''", script,
+            "the window counts blocks of a session that is not running",
+        )
+        style = PAGE[PAGE.index("<style>"):PAGE.index("</style>")]
+        for gone in (".worked", ".atdesk"):
+            with self.subTest(part=gone):
+                self.assertIn(f'.rig[data-running="no"] {gone}', style,
+                              "a figure from inside a session is drawn outside one")
+        card = PAGE[PAGE.index('class="tcard"'):PAGE.index('class="reeltext"')]
+        self.assertIn('class="trow atdesk"', card, "the desk row is not marked as the session's")
+        self.assertIn(">Today<", card, "the day's own row has gone with it")
+
     def test_two_tabs_of_one_window_cannot_argue_over_it(self):
         """
         The bug this is here for, which was visible and ran for a day:
