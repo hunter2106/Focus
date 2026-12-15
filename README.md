@@ -155,7 +155,7 @@ python3 desktop/tests/run.py                # 1829 tests, no dependencies
 ```
 
 ```bash
-cd android && ./gw :app:testDebugUnitTest   # 584 unit tests
+cd android && ./gw :app:testDebugUnitTest   # 590 unit tests
 ```
 
 ```bash

@@ -32,7 +32,13 @@ apps; neither opens anything, because the function wants the pairing token.
 | `POST /relay/register` | PC | says this pairing exists; the only route that may create one |
 | `GET /relay/poll` | PC | holds the line open for up to 25 s, returns the next call |
 | `POST /relay/reply` | PC | answers one |
-| `POST /relay/call` | phone | makes one and waits up to 15 s for the answer |
+| `ANY /relay/pc/*` | phone | the PC's own paths: `/relay/pc/session` is `/session` |
+| `POST /relay/call` | phone | the same thing with the status wrapped, for poking at it by hand |
+
+`/relay/pc/*` is the one the phone uses, and the reason it exists is that the
+answer comes back unwrapped. The phone then parses one shape whichever rung
+of the ladder it came in on, and there is one client rather than one for the
+local rungs and another for this one.
 
 ## What it knows about you
 
@@ -95,7 +101,16 @@ without a network: a poll that worked goes straight back round, a pairing the
 relay has forgotten is registered again, a refused token waits for a person,
 and anything else doubles from a second to a minute.
 
+## The phone's end
+
+`core/Endpoints.kt` takes the relay as a whole URL, because that is what a
+person is handed to paste and because a host and a port cannot say which path
+on that host the PC's API is mounted under. `Endpoint` grew a prefix and a
+scheme derived from the rung, so there is no way to write down a cloud
+endpoint that is reached in the clear: an `http://` relay is treated as no
+relay at all rather than as a worse one.
+
 ## Not done yet
 
-- The phone side: handing `candidates()` the relay as the cloud endpoint.
+- Storing that URL on the phone and a field to paste it into.
 - Encrypting the call bodies between the devices.

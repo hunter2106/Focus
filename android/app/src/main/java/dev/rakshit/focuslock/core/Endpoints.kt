@@ -30,7 +30,19 @@ enum class Reach {
 }
 
 /** One address to try. */
-data class Endpoint(val host: String, val port: Int, val how: Reach) {
+data class Endpoint(
+    val host: String,
+    val port: Int,
+    val how: Reach,
+    /**
+     * Whatever comes before the PC's own paths, for a rung where the PC is
+     * not the thing answering the socket. Empty for all three local ones,
+     * because there the PC is. The relay mounts the PC's API under a prefix
+     * of its own, so /session is asked for at /relay/pc/session, and this is
+     * the only difference between asking it over wifi and over the internet.
+     */
+    val prefix: String = "",
+) {
     /**
      * The authority for a URL, bracketing IPv6.
      *
@@ -41,7 +53,15 @@ data class Endpoint(val host: String, val port: Int, val how: Reach) {
     val authority: String
         get() = if (host.contains(':') && !host.startsWith("[")) "[$host]" else host
 
-    val baseUrl: String get() = "http://$authority:$port"
+    /**
+     * Plain http on your own network, which is what server.py serves, and
+     * https for the one rung that leaves it. Derived from the rung rather
+     * than stored, so there is no way to write down a cloud endpoint that is
+     * reached in the clear.
+     */
+    val scheme: String get() = if (how == Reach.CLOUD) "https" else "http"
+
+    val baseUrl: String get() = "$scheme://$authority:$port$prefix"
 }
 
 /** Ports a PC could be listening on. Matches DEFAULT_PORT in server.py. */
@@ -78,7 +98,7 @@ fun candidates(
     savedHost: String = "",
     savedPort: Int = DEFAULT_PC_PORT,
     discovered: List<Pair<String, Int>> = emptyList(),
-    cloud: Pair<String, Int>? = null,
+    cloud: String = "",
 ): List<Endpoint> {
     val found = mutableListOf<Endpoint>()
 
@@ -91,11 +111,41 @@ fun candidates(
     for ((host, port) in discovered) {
         if (usable(host, port)) found.add(Endpoint(host.trim(), port, Reach.DISCOVERED))
     }
-    if (cloud != null && usable(cloud.first, cloud.second)) {
-        found.add(Endpoint(cloud.first.trim(), cloud.second, Reach.CLOUD))
-    }
+    cloudEndpoint(cloud)?.let { found.add(it) }
 
-    return found.distinctBy { it.host.lowercase() to it.port }
+    // By authority and prefix rather than by host, or a relay and a PC that
+    // happened to share a name would collapse into one candidate.
+    return found.distinctBy { Triple(it.host.lowercase(), it.port, it.prefix) }
+}
+
+/**
+ * The rendezvous as an address to race, or null when there is not one.
+ *
+ * It arrives as a whole URL because that is what a person is given to paste,
+ * and because a host and a port alone cannot say which path on that host the
+ * PC's API is mounted under.
+ *
+ * Only https. This is the one rung that leaves the building and the pairing
+ * token travels on it, so an http address is treated as no rendezvous at all
+ * rather than as a worse one: there is no honest way to race a secret over
+ * the internet in the clear, and a phone that silently did would look exactly
+ * like one that did not.
+ */
+fun cloudEndpoint(url: String): Endpoint? {
+    val text = url.trim().trimEnd('/')
+    if (!text.startsWith("https://")) return null
+    val after = text.removePrefix("https://")
+    val authority = after.substringBefore('/')
+    val prefix = after.substringAfter('/', "").let { if (it.isEmpty()) "" else "/$it" }
+    // An IPv6 literal keeps its brackets while the port is split off, and
+    // loses them again on the way in, because Endpoint puts them back.
+    val host = if (authority.startsWith("[")) authority.substringBefore(']').removePrefix("[")
+    else authority.substringBefore(':')
+    val portText = if (authority.startsWith("[")) authority.substringAfter("]:", "")
+    else authority.substringAfter(':', "")
+    val port = if (portText.isEmpty()) 443 else portText.toIntOrNull() ?: return null
+    if (!usable(host, port)) return null
+    return Endpoint(host, port, Reach.CLOUD, prefix)
 }
 
 /**

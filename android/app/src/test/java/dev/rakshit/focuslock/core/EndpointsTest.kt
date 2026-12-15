@@ -33,9 +33,69 @@ class EndpointsTest {
             usbPort = 46337,
             savedHost = "192.168.1.28",
             discovered = listOf("192.168.1.99" to 46337),
-            cloud = "focus.example.com" to 443,
+            cloud = "https://focus.example.com/relay/pc",
         )
         assertEquals(Reach.CLOUD, found.last().how)
+    }
+
+    @Test
+    fun `the rendezvous is read out of the address somebody pasted`() {
+        val found = cloudEndpoint("https://relay.example.com/relay/pc")!!
+        assertEquals("relay.example.com", found.host)
+        assertEquals(443, found.port, )
+        assertEquals("/relay/pc", found.prefix)
+        assertEquals("https://relay.example.com:443/relay/pc", found.baseUrl)
+    }
+
+    @Test
+    fun `a rendezvous in the clear is no rendezvous at all`() {
+        // The one rung that leaves the building, and the pairing token
+        // travels on it. A phone that quietly raced it over http would look
+        // exactly like one that had no relay configured, so it has none.
+        assertEquals(null, cloudEndpoint("http://relay.example.com/relay/pc"))
+        assertEquals(null, cloudEndpoint("relay.example.com"))
+        assertEquals(null, cloudEndpoint(""))
+    }
+
+    @Test
+    fun `a rendezvous on its own port and with no path still works`() {
+        val ported = cloudEndpoint("https://relay.example.com:8443/relay/pc")!!
+        assertEquals(8443, ported.port)
+        val bare = cloudEndpoint("https://relay.example.com")!!
+        assertEquals("", bare.prefix)
+        assertEquals("https://relay.example.com:443", bare.baseUrl)
+    }
+
+    @Test
+    fun `a port that is not a number is not a rendezvous`() {
+        assertEquals(null, cloudEndpoint("https://relay.example.com:later/relay"))
+        assertEquals(null, cloudEndpoint("https://relay.example.com:0/relay"))
+    }
+
+    @Test
+    fun `only the rung that leaves the building is reached over https`() {
+        val found = candidates(
+            usbPort = 46337,
+            savedHost = "192.168.1.28",
+            cloud = "https://relay.example.com/relay/pc",
+        )
+        assertEquals(
+            listOf("http", "http", "https"),
+            found.map { it.scheme },
+        )
+    }
+
+    @Test
+    fun `a relay sharing a name with the pc is still its own candidate`() {
+        // Same host, same port, different place on it. Collapsing these
+        // would drop the only rung that works from outside the house.
+        val found = candidates(
+            savedHost = "mypc.example.com",
+            savedPort = 443,
+            cloud = "https://mypc.example.com/relay/pc",
+        )
+        assertEquals(2, found.size)
+        assertEquals(listOf(Reach.SAVED, Reach.CLOUD), found.map { it.how })
     }
 
     @Test

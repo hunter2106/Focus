@@ -75,7 +75,49 @@ Deno.serve(async (request) => {
   const { data: known } = await db.from("pairs").select("pair").eq("pair", pair).maybeSingle();
   if (!known) return json(404, { error: "no PC has registered this pairing" });
 
-  // The phone making a call, and waiting for the PC to answer it.
+  // Wait for the PC to answer a call that has been made, or give up.
+  // Held open rather than handing back a ticket, so the phone's client is
+  // the same client it uses on wifi: one request, one reply, one timeout.
+  async function waitFor(id: number) {
+    const until = Date.now() + CALL_WAIT_MS;
+    while (Date.now() < until) {
+      await sleep(STEP_MS);
+      const { data: done } = await db.from("calls")
+        .select("reply_status, reply_body").eq("id", id)
+        .not("answered_at", "is", null).maybeSingle();
+      if (done) return done;
+    }
+    return null;
+  }
+
+  // The phone, speaking to the PC as if it were on the same wifi. Everything
+  // under /pc is one of the PC's own paths: /relay/pc/session is /session.
+  // That is the whole reason this prefix exists. The alternative was an
+  // envelope, and an envelope means the phone has one client for the local
+  // rungs and another for this one, which is two things to keep in step.
+  if (route.startsWith("/pc")) {
+    const path = route.slice(3) || "/";
+    const body = request.method === "GET" ? null : await request.text();
+    if (body !== null && body.length > MAX_BODY) return json(413, { error: "body too large" });
+    if (!["GET", "POST", "PUT", "DELETE"].includes(request.method)) {
+      return json(405, { error: "method not allowed through the relay" });
+    }
+    const { data: made, error } = await db.from("calls")
+      .insert({ pair, method: request.method, path, body: body || null })
+      .select("id").single();
+    if (error) return json(500, { error: error.message });
+    const done = await waitFor(made.id);
+    if (!done) return json(504, { error: "your PC did not answer" });
+    // The PC's own answer, unwrapped, so the phone parses one shape
+    // whichever rung of the ladder it came in on.
+    return new Response(done.reply_body ?? "", {
+      status: done.reply_status ?? 502,
+      headers: { "content-type": "application/json" },
+    });
+  }
+
+  // The same thing with the answer wrapped, which is what the PC's own
+  // tests and focusctl use when they want to see the status separately.
   if (route === "/call" && request.method === "POST") {
     let asked: { method?: string; path?: string; body?: string };
     try {
@@ -98,16 +140,8 @@ Deno.serve(async (request) => {
       .insert({ pair, method, path, body }).select("id").single();
     if (error) return json(500, { error: error.message });
 
-    // Held open rather than returning a ticket, so the phone's client is the
-    // same client it uses on wifi: one request, one reply, one timeout.
-    const until = Date.now() + CALL_WAIT_MS;
-    while (Date.now() < until) {
-      await sleep(STEP_MS);
-      const { data: done } = await db.from("calls")
-        .select("reply_status, reply_body").eq("id", made.id)
-        .not("answered_at", "is", null).maybeSingle();
-      if (done) return json(200, { status: done.reply_status, body: done.reply_body });
-    }
+    const done = await waitFor(made.id);
+    if (done) return json(200, { status: done.reply_status, body: done.reply_body });
     // The PC is registered but not listening. Said plainly, because it is a
     // different problem from no network and wants a different answer.
     return json(504, { error: "your PC did not answer" });
