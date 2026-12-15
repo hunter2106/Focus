@@ -1,0 +1,75 @@
+# The rendezvous
+
+The fourth rung of the ladder in `android/.../core/Endpoints.kt`, and the only
+one that leaves the building. USB, the saved address and mDNS all need the two
+devices to be able to see each other. This is for when they cannot: the phone
+is out of the house, there is no cable, and the PC is behind a router nobody
+has configured.
+
+It carries **calls, not sessions**. The phone already speaks one HTTP API to
+the PC, so instead of a second protocol to keep in step, the relay holds a
+request until the PC picks it up and holds the reply until the phone collects
+it. `core/api.py` still does all of the deciding, as it does on wifi.
+
+## What is here
+
+| path | what |
+| --- | --- |
+| `migrations/0001_relay.sql` | two tables, row level security on, no policies |
+| `functions/relay/index.ts` | the four routes, deployed as a Supabase edge function |
+
+## Where it is
+
+`https://cldgjoksfrezetafghct.functions.supabase.co/relay`, in ap-south-1,
+which is Mumbai and so the nearest region to Pune. The project reference and
+the publishable key are both meant to be public and will ship inside both
+apps; neither opens anything, because the function wants the pairing token.
+
+## The four routes
+
+| route | who | what |
+| --- | --- | --- |
+| `POST /relay/register` | PC | says this pairing exists; the only route that may create one |
+| `GET /relay/poll` | PC | holds the line open for up to 25 s, returns the next call |
+| `POST /relay/reply` | PC | answers one |
+| `POST /relay/call` | phone | makes one and waits up to 15 s for the answer |
+
+## What it knows about you
+
+The pairing token is never stored. Its SHA-256 is the name of the pairing, and
+every route hashes what it was handed and compares, so the stored hash opens
+nothing on its own.
+
+What does pass through is the body of whatever the phone asked for, which is
+the same thing that crosses your wifi today in the clear. Encrypting it
+between the two devices is worth doing and is not done yet.
+
+## Why the tables have no policies
+
+That is the policy. Row level security is on and nothing is allowed, so the
+publishable key that ships inside both apps reaches nothing. Every way in goes
+through the function, which has seen the token and runs with the service role.
+The linter reports this as `rls_enabled_no_policy`, which here is the design
+rather than an oversight.
+
+Both prune functions are `SECURITY DEFINER`, which on Supabase makes them
+callable at `/rest/v1/rpc` with that same public key unless `execute` is
+revoked. Without the revoke, anyone holding a key out of the APK could delete
+every call in flight. The migration revokes it.
+
+## What it costs
+
+Nothing. Free tier: $0/month, 500 MB of database against two tables that hold
+rows for five minutes, and 500K edge function invocations a month against a
+poll that holds the line for 25 seconds, which is about 100K a month if a PC
+sits there all day every day.
+
+A free project pauses after a week with no activity. The PC's poll is also the
+heartbeat, so a project that is being used does not pause, and one that has
+not been used for a week is one with no PC to reach anyway.
+
+## Not done yet
+
+- The PC side: a loop that registers, polls, answers from `core/api.handle`.
+- The phone side: handing `candidates()` the relay as the cloud endpoint.
+- Encrypting the call bodies between the devices.
