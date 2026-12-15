@@ -1756,8 +1756,19 @@ in the gap.
 A line of narration goes with each beat, in the page's display face over a
 scrim, because a reel with no words is a thing to watch rather than a thing
 to understand. It is one short line and one longer one, both in the
-storyboard beside the state they describe. Below 900 px it stops being an
-overlay and becomes the words under the picture.
+storyboard beside the state they describe. It is positioned against the
+laptop rather than against the screen, which matters for the next
+paragraph, and below 900 px it stops being an overlay and becomes the words
+under the picture.
+
+The reel also looks at one device at a time. Half of what it has to show
+happens on a phone the width of a thumbnail beside a laptop that fills the
+frame, so each beat says which of the two it is about and the other steps
+back: dimmed and drained, never shrunk, because a device growing out of the
+column would take a horizontal scrollbar with it. The laptop steps back by
+its lid and its deck rather than as a whole, since the words are not part of
+the device and are never dimmed with it. Beats that are genuinely about both
+at once, which is most of the ones worth having, say so and neither moves.
 
 The window on the stage is markup rather than the render it used to be. It
 had to be: a card frozen at one instant beside a phone running a session is

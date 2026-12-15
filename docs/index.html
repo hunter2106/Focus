@@ -98,8 +98,21 @@
      with the laptop instead of swelling beside it. */
   .rig { display: flex; align-items: flex-end; gap: 2.4%; margin: 52px 0 0; }
   .rig .laptop { flex: 1 1 auto; min-width: 0; }
-  .laptop { margin: 0; }
+  /* The laptop is the box the narration is positioned against, and a
+     container so the words keep their size with it. */
+  .laptop { margin: 0; position: relative; container-type: inline-size; }
+  /* Which of the two the reel is looking at. Nothing grows, because a
+     device growing out of the column would take a scrollbar with it: the
+     one that is not talking steps back instead. Both at once is the
+     ordinary case and the one the page opens on. The laptop steps back by
+     its lid and its deck rather than as a whole, because the words are not
+     part of the device and never dim. */
+  .rig[data-eye="phone"] .lid, .rig[data-eye="phone"] .deck,
+  .rig[data-eye="laptop"] .phone {
+    opacity: .46; filter: saturate(.65);
+  }
   .lid { position: relative; padding: 1.5% 1% 1.9%;
+         transition: opacity 540ms ease, filter 540ms ease;
          border-radius: 13px 13px 3px 3px; background: linear-gradient(168deg, #2b313a, #15181f 70%);
          box-shadow: 0 0 0 1px #333a46, inset 0 1px 0 rgba(255,255,255,.07),
                      0 44px 80px rgba(0,0,0,.6); }
@@ -111,6 +124,7 @@
                 width: 5px; height: 5px; border-radius: 50%; background: var(--amber);
                 opacity: .3; box-shadow: 0 0 8px rgba(255,138,31,.5); }
   .deck { position: relative; width: 105%; margin: 0 -2.5%; height: 15px;
+          transition: opacity 540ms ease, filter 540ms ease;
           border-radius: 0 0 11px 11px; box-shadow: 0 18px 30px rgba(0,0,0,.55);
           background: linear-gradient(180deg, #2a313b, #161b23 55%, #0d1016); }
   /* the cut-out you open it by */
@@ -335,7 +349,8 @@
      matching the app. The screen is held at the aspect of the real
      screenshot in img/phone-timer.png so the views cannot change its
      height between them, and everything inside is in cqw. */
-  .phone { flex: 0 0 18.5%; container-type: inline-size; }
+  .phone { flex: 0 0 18.5%; container-type: inline-size;
+           transition: opacity 540ms ease, filter 540ms ease; }
   .pframe { position: relative; border-radius: 9cqw; padding: 1.8cqw;
             background: linear-gradient(160deg, #2b313a, #14171d);
             box-shadow: 0 0 0 1px #333a46, 0 30px 60px rgba(0,0,0,.6); }
@@ -396,8 +411,10 @@
   .pdock s { flex: 1 1 0; aspect-ratio: 1; border-radius: 4.4cqw; background: #1b2029; text-decoration: none; }
 
   /* the block screen, which is the app's own three lines */
+  /* Sat above the middle, because what comes up from the bottom of this
+     screen is a hand being told no, and the two should not share a line. */
   .pblock { display: grid; align-content: center; justify-items: center; height: 100%;
-            padding: 0 6cqw; text-align: center; }
+            padding: 0 6cqw 34cqw; text-align: center; }
   .pblock .head { font-size: 7cqw; font-weight: 700; letter-spacing: -.02em; }
   .pblock .big { font-size: 20cqw; font-weight: 500; margin: 5cqw 0; letter-spacing: -.03em; }
   .pblock .says { font-size: 4.6cqw; color: #9aa3b2; line-height: 1.45; }
@@ -438,7 +455,7 @@
           filter: drop-shadow(0 10px 18px rgba(0,0,0,.65)); }
   .rig[data-hand="reach"] .hand { opacity: 1; --dx: 2%; --dy: 20%; --dr: 2deg; }
   .rig[data-hand="tap"] .hand { opacity: 1; --dx: 0%; --dy: 0%; --dr: 0deg; }
-  .rig[data-hand="shock"] .hand { opacity: 1; --dx: 30%; --dy: 54%; --dr: 16deg; }
+  .rig[data-hand="shock"] .hand { opacity: 1; --dx: 24%; --dy: 64%; --dr: 17deg; }
   .hand .skin { fill: #d9a07a; stroke: #a9754f; stroke-width: 4; stroke-linejoin: round; }
   .hand .nail { fill: none; stroke: #a9754f; stroke-width: 3.4; stroke-linecap: round; }
   /* One hand, two shapes, cross-faded: pointing while it reaches and taps,
@@ -454,7 +471,12 @@
   /* ---- the reel's narration ----
      One line at a time, the size a line of narration should be, over a
      scrim so it reads whatever the desk is doing underneath it. */
-  .reeltext { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; padding: 8% 5% 3.4%;
+  /* Positioned against the laptop, not against the screen, so stepping
+     the device back leaves the words where they are. The inset and the
+     offset are the lid's own padding and the deck's own height, so the
+     scrim lands exactly on the screen and nowhere else. */
+  .reeltext { position: absolute; left: 1cqw; right: 1cqw; bottom: calc(15px + 1.9cqw);
+              z-index: 3; border-radius: 0 0 5px 5px; padding: 8% 4.6% 3.2%;
               pointer-events: none; transition: opacity 280ms ease, filter 280ms ease;
               background: linear-gradient(to top, rgba(4,5,8,.9) 26%, rgba(4,5,8,.42) 58%, rgba(4,5,8,0)); }
   .reeltitle { font-family: var(--sans); font-weight: 800; letter-spacing: -.032em;
@@ -489,7 +511,7 @@
   .stagebtn:hover { color: var(--amber); border-color: var(--amber); }
   @media (prefers-reduced-motion: reduce) {
     .screen, .desk, .cursor, .hand, .pview, .tcard, .trow b::before, .ring .run,
-    .win, .tab, .pscreen, .skip, .reeltext { transition: none; }
+    .win, .tab, .pscreen, .skip, .reeltext, .laptop, .phone { transition: none; }
     .desk[data-click="on"] .tapring, .reeltext.turn .reeltitle, .reeltext.turn .reelnote { animation: none; }
   }
   @media (max-width: 900px) {
@@ -674,7 +696,7 @@
          say is all of the motion: that three of these windows will not
          open, that the window you are in opens on the phone as you move,
          and that the app you reach for does not. -->
-    <div class="rig" id="rig" data-phase="ready" data-running="no" data-hand="off" data-skip="off">
+    <div class="rig" id="rig" data-phase="ready" data-running="no" data-hand="off" data-skip="off" data-eye="both">
       <div class="laptop">
         <div class="lid">
           <div class="stage" id="stage">
@@ -748,15 +770,18 @@
                 </div>
               </div>
             </div>
-            <div class="reeltext" id="reelText">
-              <p class="reeltitle" id="reelTitle">One session, two devices</p>
-              <p class="reelnote" id="reelNote">Nothing is held until you start it.</p>
-            </div>
             <div class="skip" aria-hidden="true"><b id="skipLabel"></b></div>
             <button class="stagebtn" type="button" id="stagePlay">Pause</button>
           </div>
         </div>
         <div class="deck" aria-hidden="true"></div>
+        <!-- The narration is not part of the laptop: it sits over the
+             screen, but outside the device, so stepping the device back
+             while the phone talks leaves the words at full strength. -->
+        <div class="reeltext" id="reelText">
+          <p class="reeltitle" id="reelTitle">One session, two devices</p>
+          <p class="reelnote" id="reelNote">Nothing is held until you start it.</p>
+        </div>
       </div>
       <!-- The same session, the same second, on the phone. Six screens,
            because the session is the thing being shown and the session
@@ -1231,7 +1256,7 @@ sudo systemctl enable --now focus-daemon</pre></div>
   "actions": { "idle": "Start focus session", "running": "End session" },
   "loop": 41500,
   "beats": [
-    { "at": 0, "zoom": "in", "phase": "ready", "n": 1, "left": 1500,
+    { "at": 0, "eye": "both", "zoom": "in", "phase": "ready", "n": 1, "left": 1500,
       "view": "timer", "open": 0, "cursor": null, "hand": "off",
       "title": "One session, two devices",
       "note": "Nothing is held until you start it." },
@@ -1240,7 +1265,7 @@ sudo systemctl enable --now focus-daemon</pre></div>
       "title": "Start it on either one",
       "note": "The other joins the same session, with the same list of apps." },
 
-    { "at": 3900, "cursor": [26, 62],
+    { "at": 3900, "eye": "laptop", "cursor": [26, 62],
       "title": "Three of these will not open",
       "note": "The apps you picked are still running, and stay held until the break." },
 
@@ -1248,24 +1273,24 @@ sudo systemctl enable --now focus-daemon</pre></div>
       "title": "Two of them are yours",
       "note": "The timer is 320 px wide on a 2560 px screen, always on top, over whatever you are working in." },
     { "at": 6700, "open": 0, "click": true },
-    { "at": 7400, "view": "mirror",
+    { "at": 7400, "eye": "both", "view": "mirror",
       "title": "The window you are in opens here",
       "note": "Follow the laptop, switched on from the phone's PC tab." },
 
-    { "at": 9400, "cursor": [34.9, 11.5] },
+    { "at": 9400, "eye": "laptop", "cursor": [34.9, 11.5] },
     { "at": 9900, "open": 1, "click": true },
-    { "at": 10500, "still": true,
+    { "at": 10500, "eye": "both", "still": true,
       "title": "Move, and it follows",
       "note": "The tab you bring forward is the page the phone opens next." },
 
-    { "at": 12300, "cursor": [64.5, 16] },
+    { "at": 12300, "eye": "laptop", "cursor": [64.5, 16] },
     { "at": 12800, "open": 2, "click": true },
-    { "at": 13400,
+    { "at": 13400, "eye": "both",
       "title": "Any window, not only tabs",
       "note": "The second one has no tabs of its own and works the same way." },
 
     { "at": 15400, "left": 420, "skip": true },
-    { "at": 16400, "cursor": [26, 62], "view": "home", "hand": "reach",
+    { "at": 16400, "eye": "phone", "cursor": [26, 62], "view": "home", "hand": "reach",
       "title": "Then you reach for the phone",
       "note": "One session, one list of apps, no second set of rules." },
     { "at": 17900, "hand": "tap" },
@@ -1273,25 +1298,25 @@ sudo systemctl enable --now focus-daemon</pre></div>
       "title": "It does not open",
       "note": "Focus is running, and the app is still there at the break." },
     { "at": 21400, "hand": "off" },
-    { "at": 22400, "view": "timer",
+    { "at": 22400, "eye": "both", "view": "timer",
       "title": "Nothing here ends the block early",
       "note": "Not on the phone, and not on the laptop." },
 
     { "at": 24200, "phase": "break", "n": 2, "left": 300, "skip": true,
       "title": "The break starts on both",
       "note": "At the same second, whichever of them you are looking at." },
-    { "at": 26200, "view": "home", "hand": "reach" },
+    { "at": 26200, "eye": "phone", "view": "home", "hand": "reach" },
     { "at": 27400, "hand": "tap" },
     { "at": 28100, "view": "social", "hand": "off",
       "title": "Now it opens",
       "note": "That is the bargain the whole thing rests on." },
 
-    { "at": 30600, "phase": "focus", "n": 3, "left": 1500, "view": "timer", "skip": true,
+    { "at": 30600, "eye": "both", "phase": "focus", "n": 3, "left": 1500, "view": "timer", "skip": true,
       "title": "Break over, everything closes again",
       "note": "Block two of four." },
-    { "at": 32400, "cursor": [15.1, 11.5] },
+    { "at": 32400, "eye": "laptop", "cursor": [15.1, 11.5] },
     { "at": 32900, "open": 0, "click": true },
-    { "at": 33500, "view": "mirror",
+    { "at": 33500, "eye": "both", "view": "mirror",
       "title": "And on, until the plan is done",
       "note": "Four blocks and three breaks, as one session across the two of them." },
 
@@ -1426,6 +1451,7 @@ sudo systemctl enable --now focus-daemon</pre></div>
       rig.dataset.phase = state.phase;
       rig.dataset.running = running ? 'yes' : 'no';
       rig.dataset.hand = state.hand;
+      rig.dataset.eye = state.eye;
       rig.dataset.skip = state.dip < 0 ? 'off' : 'on';
       if (state.dip >= 0) skipLabel.textContent = SKIPS[state.dip];
       stage.classList.toggle('out', state.zoom === 'out');

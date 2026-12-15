@@ -496,6 +496,21 @@ class TheReelIsOneStoryboard(unittest.TestCase):
                     self.assertTrue(0 <= across <= 100 and 0 <= down <= 100,
                                     "the pointer leaves the screen")
 
+    def test_it_never_looks_at_a_device_that_is_not_there(self):
+        # The reel steps one device back while the other is doing the
+        # talking. "both" is the ordinary case and has no rule of its own,
+        # so the two that do are the ones to hold to the stylesheet.
+        drawn = {"both"}
+        for name in ("laptop", "phone"):
+            if f'.rig[data-eye="{name}"]' in PAGE:
+                drawn.add(name)
+        self.assertEqual(drawn, {"both", "laptop", "phone"},
+                         "the stylesheet has lost a way of looking")
+        for state in resolved():
+            with self.subTest(at=state["at"]):
+                self.assertIn(state["eye"], drawn,
+                              "the reel looks at something nothing draws")
+
     def test_there_is_one_frame_for_a_reader_who_wants_no_motion(self):
         still = [beat for beat in REEL["beats"] if beat.get("still")]
         self.assertEqual(len(still), 1, "reduced motion has no single frame to land on")
