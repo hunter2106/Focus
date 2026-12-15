@@ -73,15 +73,23 @@ fun PcScreen() {
 
     var token by rememberSaveable { mutableStateOf("") }
     var address by rememberSaveable { mutableStateOf("") }
-    // Seeded from the store once it answers, because unlike the token this
-    // is a thing you come back to edit rather than paste once.
+    // Shown from the store, and kept in step with it, because the PC is
+    // allowed to change this underneath: it says where its own rendezvous
+    // is on every poll and the phone takes its word for it. A box that
+    // seeded once would then sit there showing an address that is no
+    // longer the one being used.
+    //
+    // Only while it is untouched, though. `shown` is what the store last
+    // put in the box, so anything else in it was typed by a person, and
+    // the one thing worse than a stale box is one that rewrites itself
+    // under somebody's cursor.
     var relay by rememberSaveable { mutableStateOf("") }
-    var seeded by rememberSaveable { mutableStateOf(false) }
+    var shown by rememberSaveable { mutableStateOf("") }
     val savedRelay = state.pairing?.relay
     LaunchedEffect(savedRelay) {
-        if (!seeded && savedRelay != null) {
+        if (savedRelay != null && relay == shown) {
             relay = savedRelay
-            seeded = true
+            shown = savedRelay
         }
     }
 
@@ -228,7 +236,16 @@ fun PcScreen() {
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Button(
-                        onClick = { model.saveRelay(relay) },
+                        onClick = {
+                            // Saving makes the box the saved state, so what
+                            // is in it stops counting as somebody's unsaved
+                            // typing. Without this, emptying the box and
+                            // saving would leave it looking edited for ever
+                            // and the PC's own address would never appear
+                            // in it again.
+                            shown = relay
+                            model.saveRelay(relay)
+                        },
                         enabled = !state.busy,
                     ) { Text(stringResource(R.string.pc_save)) }
                 }
