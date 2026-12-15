@@ -73,6 +73,17 @@ fun PcScreen() {
 
     var token by rememberSaveable { mutableStateOf("") }
     var address by rememberSaveable { mutableStateOf("") }
+    // Seeded from the store once it answers, because unlike the token this
+    // is a thing you come back to edit rather than paste once.
+    var relay by rememberSaveable { mutableStateOf("") }
+    var seeded by rememberSaveable { mutableStateOf(false) }
+    val savedRelay = state.pairing?.relay
+    LaunchedEffect(savedRelay) {
+        if (!seeded && savedRelay != null) {
+            relay = savedRelay
+            seeded = true
+        }
+    }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.refreshPermission() }
 
@@ -177,6 +188,49 @@ fun PcScreen() {
                     OutlinedButton(onClick = { model.forget() }, enabled = !state.busy) {
                         Text(stringResource(R.string.pc_forget))
                     }
+                }
+            }
+        }
+
+        // Only once there is a PC to reach. A relay with no pairing is an
+        // address for nobody, and offering it before pairing would put the
+        // least used way in front of the two that work out of the box.
+        if (state.pairing?.isPaired == true) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.relay_title),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = stringResource(R.string.relay_body),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        text = stringResource(
+                            if (state.pairing?.relay.isNullOrBlank()) R.string.relay_off
+                            else R.string.relay_on,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    OutlinedTextField(
+                        value = relay,
+                        onValueChange = { relay = it },
+                        label = { Text(stringResource(R.string.relay_label)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = stringResource(R.string.relay_clear_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Button(
+                        onClick = { model.saveRelay(relay) },
+                        enabled = !state.busy,
+                    ) { Text(stringResource(R.string.pc_save)) }
                 }
             }
         }

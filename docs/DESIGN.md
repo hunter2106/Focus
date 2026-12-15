@@ -2056,6 +2056,16 @@ preference:
 | 3 | discovered | costs seconds of mDNS first |
 | 4 | cloud | the only one that leaves the building |
 
+The fourth rung was a hole for a long time: ranked, tested, named in the
+status line, and never handed an address. It is built now, and it is in
+`cloud/` rather than here, because it is the only part of this that runs on
+somebody else's computer. The short version is that it carries calls rather
+than sessions: the phone asks for the PC's own paths and `core/api.py`
+answers them, so the remote case is not a second implementation of the API
+waiting to drift from the first. The phone takes it as a whole URL, and an
+http one is treated as no relay at all, because the pairing token travels on
+it.
+
 USB is first because it is the only one that works with no signal of any kind,
 and when wifi is present it is still the fastest, because no router is in the
 path. A PC that is both saved and discovered is raced once, by address, so one

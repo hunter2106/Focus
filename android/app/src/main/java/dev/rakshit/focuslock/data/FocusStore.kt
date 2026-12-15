@@ -65,7 +65,21 @@ sealed interface SessionState {
  * without discovery every time, and discovery is only needed when that
  * address stops answering. Addresses move, tokens do not.
  */
-data class Pairing(val token: String = "", val host: String = "", val port: Int = 0) {
+data class Pairing(
+    val token: String = "",
+    val host: String = "",
+    val port: Int = 0,
+    /**
+     * The rendezvous, as a whole URL, or empty.
+     *
+     * Kept beside the address rather than inside it because it is a
+     * different kind of thing: the address is where the PC was last seen on
+     * a network this phone was also on, and this is where to leave a message
+     * for it when it is not. Empty is the ordinary case and means the ladder
+     * has three rungs instead of four.
+     */
+    val relay: String = "",
+) {
     val isPaired: Boolean get() = token.isNotBlank()
     val hasAddress: Boolean get() = host.isNotBlank() && port > 0
 }
@@ -93,6 +107,7 @@ class FocusStore(context: Context) {
         val pairToken = stringPreferencesKey("pair_token")
         val pairHost = stringPreferencesKey("pair_host")
         val pairPort = intPreferencesKey("pair_port")
+        val pairRelay = stringPreferencesKey("pair_relay")
 
         // The day and today's figures as the PC last reported them. Kept so
         // the bars survive the laptop sleeping: the phone draws from what it
@@ -497,6 +512,18 @@ class FocusStore(context: Context) {
         }
     }
 
+    /**
+     * Remembers the rendezvous, without touching the token.
+     *
+     * Its own writer rather than a field of setPairing, so pasting a fresh
+     * token does not silently drop it. Addresses and tokens are set at
+     * different moments by different people: the token comes off the PC, and
+     * this comes from whoever stood up the relay.
+     */
+    suspend fun setRelay(url: String) {
+        dataStore.edit { prefs -> prefs[Keys.pairRelay] = url.trim() }
+    }
+
     /** Remembers where the PC answered, without touching the token. */
     suspend fun setPairedAddress(host: String, port: Int) {
         dataStore.edit { prefs ->
@@ -510,6 +537,10 @@ class FocusStore(context: Context) {
             prefs.remove(Keys.pairToken)
             prefs.remove(Keys.pairHost)
             prefs.remove(Keys.pairPort)
+            // Forgetting a PC forgets every way to it, including the one
+            // that would otherwise sit there pointing at the internet after
+            // the phone has been told to let go.
+            prefs.remove(Keys.pairRelay)
         }
     }
 
@@ -554,6 +585,7 @@ class FocusStore(context: Context) {
         token = this[Keys.pairToken].orEmpty(),
         host = this[Keys.pairHost].orEmpty(),
         port = this[Keys.pairPort] ?: 0,
+        relay = this[Keys.pairRelay].orEmpty(),
     )
 
     /**

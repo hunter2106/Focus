@@ -6,6 +6,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.rakshit.focuslock.core.ApiResult
 import dev.rakshit.focuslock.core.LocalSession
+import dev.rakshit.focuslock.core.Endpoint
+import dev.rakshit.focuslock.core.cloudEndpoint
 import dev.rakshit.focuslock.core.Reach
 import dev.rakshit.focuslock.core.RemoteSession
 import dev.rakshit.focuslock.core.isAutomatic
@@ -105,7 +107,7 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun api(pairing: Pairing) =
-        FocusApi(host = pairing.host, port = pairing.port, token = pairing.token)
+        FocusApi(Endpoint(pairing.host, pairing.port, Reach.SAVED).baseUrl, pairing.token)
 
     private fun say(message: String) {
         _state.value = _state.value.copy(message = message, busy = false, asked = true)
@@ -127,6 +129,30 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
             store.setPairing(Pairing(token = token, host = address.host, port = address.port))
             say("Saved. Checking the PC.")
             check()
+        }
+    }
+
+    /**
+     * Saves the rendezvous, or forgets it when the field is emptied.
+     *
+     * Emptying is how it is turned off, so there is no switch beside the
+     * field saying the same thing twice. An address that cannot be used is
+     * refused rather than stored and quietly skipped later, because a
+     * setting that looks saved and does nothing is worse than one that
+     * would not save.
+     */
+    fun saveRelay(text: String) {
+        val typed = text.trim()
+        if (typed.isNotEmpty() && cloudEndpoint(typed) == null) {
+            say("That address cannot be used. It has to start with https://.")
+            return
+        }
+        viewModelScope.launch {
+            store.setRelay(typed)
+            say(
+                if (typed.isEmpty()) "Forgotten. Your PC is reachable on this network only."
+                else "Saved. Your PC can be reached from outside this network now.",
+            )
         }
     }
 
@@ -252,7 +278,7 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             val reached = raceToReach(endpoints) { endpoint ->
-                FocusApi(endpoint.host, endpoint.port, pairing.token).session()
+                FocusApi(endpoint.baseUrl, pairing.token).session()
             }
             _state.value = _state.value.copy(reachedBy = reached?.endpoint?.how)
             // Kept so the Timer tab can draw the bars with the PC asleep,

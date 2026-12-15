@@ -77,6 +77,19 @@ focusctl pair
 
 Shows the address and token to type into the phone's Setup tab.
 
+### 5. Optional: reach it from anywhere
+
+The cable and your own network cover most of it. For the rest, the phone can
+reach the PC through a relay. Point the daemon at one:
+
+```bash
+sudo tee /etc/focus/relay.json <<< '{"url": "https://YOUR-PROJECT.functions.supabase.co/relay"}'
+```
+
+Then paste the same address, with `/pc` on the end, into the PC tab on the
+phone. `cloud/README.md` says what it is, what it costs, and what it knows
+about you.
+
 ## Using it
 
 The floating timer is the app: the clock, the blocks, the day's bars, and a
@@ -155,7 +168,7 @@ python3 desktop/tests/run.py                # 1829 tests, no dependencies
 ```
 
 ```bash
-cd android && ./gw :app:testDebugUnitTest   # 590 unit tests
+cd android && ./gw :app:testDebugUnitTest   # 593 unit tests
 ```
 
 ```bash

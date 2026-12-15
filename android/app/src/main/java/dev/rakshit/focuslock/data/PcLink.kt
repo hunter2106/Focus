@@ -32,6 +32,7 @@ fun Pairing.endpoints(): List<Endpoint> = candidates(
     usbPort = DEFAULT_PC_PORT,
     savedHost = host,
     savedPort = port,
+    cloud = relay,
 )
 
 /**
@@ -50,7 +51,7 @@ suspend fun endOnPc(pairing: Pairing): Boolean {
     val endpoints = pairing.endpoints()
     if (endpoints.isEmpty()) return false
     val reached = raceToReach(endpoints) { endpoint ->
-        FocusApi(endpoint.host, endpoint.port, pairing.token).endSession()
+        FocusApi(endpoint.baseUrl, pairing.token).endSession()
     } ?: return false
     // Ok and nothing else. The PC answers a DELETE with a session payload
     // saying there is no session, so an Ok is it confirming that it has
@@ -78,7 +79,7 @@ suspend fun historyFromPc(pairing: Pairing, nowWallMs: Long): HistoryReport? {
     val endpoints = pairing.endpoints()
     if (endpoints.isEmpty()) return null
     return raceToAnswer(endpoints, { it != null }) { endpoint ->
-        FocusApi(endpoint.host, endpoint.port, pairing.token).history(nowWallMs)
+        FocusApi(endpoint.baseUrl, pairing.token).history(nowWallMs)
     }?.value
 }
 
@@ -109,7 +110,7 @@ suspend fun claimEffortOnPc(
     val endpoints = pairing.endpoints()
     if (endpoints.isEmpty()) return false
     return raceToAnswer(endpoints, { it }) { endpoint ->
-        FocusApi(endpoint.host, endpoint.port, pairing.token)
+        FocusApi(endpoint.baseUrl, pairing.token)
             .claimEffort(sessionStartWallMs, workedMs)
     }?.value ?: false
 }

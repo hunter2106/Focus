@@ -110,7 +110,15 @@ scheme derived from the rung, so there is no way to write down a cloud
 endpoint that is reached in the clear: an `http://` relay is treated as no
 relay at all rather than as a worse one.
 
+It is stored beside the pairing rather than inside it, and emptying the field
+is how it is turned off, so there is no switch saying the same thing twice.
+Forgetting a PC forgets the relay too: a phone told to let go should not be
+left holding an address on the internet.
+
+`FocusApi` used to build its own URL from a host and a port, which meant two
+places knew how and only one of them could be taught about a prefix. It takes
+`Endpoint.baseUrl` now.
+
 ## Not done yet
 
-- Storing that URL on the phone and a field to paste it into.
 - Encrypting the call bodies between the devices.

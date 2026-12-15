@@ -112,6 +112,13 @@
     <string name="mirror_needs_overlay">This needs "Display over other apps". It is the only way Android lets an app open a page while it is not in front of you, and Focus never draws anything over anything.</string>
     <string name="mirror_grant">Allow it</string>
 
+    <string name="relay_title">Reaching it from anywhere</string>
+    <string name="relay_body">The cable and this network are tried first and are faster. This is for the rest of the time: out of the house, no cable, and your PC on a router nobody has configured. It is only tried when the others find nothing, and your PC has to be set up to listen for it.</string>
+    <string name="relay_label">Relay address, optional</string>
+    <string name="relay_on">Set. Your PC is reachable from outside this network.</string>
+    <string name="relay_off">Not set. Your PC is reachable over the cable and on this network.</string>
+    <string name="relay_clear_hint">Empty the box and save to turn it off.</string>
+
     <string name="tabs_title">Open on your laptop</string>
     <string name="tabs_body">Tap one to open it here. This phone never opens a page on its own: Android only allows that from something you tapped, and a laptop that opened tabs on your phone by itself would be the opposite of focus.</string>
 

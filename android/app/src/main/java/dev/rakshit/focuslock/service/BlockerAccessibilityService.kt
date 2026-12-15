@@ -217,7 +217,7 @@ class BlockerAccessibilityService : AccessibilityService() {
             val pairing = store.pairingNow()
             if (!pairing.isPaired) continue
             val reached = raceToReach(pairing.endpoints()) { endpoint ->
-                FocusApi(endpoint.host, endpoint.port, pairing.token).session()
+                FocusApi(endpoint.baseUrl, pairing.token).session()
             }
             val tabs = (reached?.result as? ApiResult.Ok)?.tabs ?: continue
             store.rememberOpenTabs(tabs)
