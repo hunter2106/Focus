@@ -69,6 +69,7 @@ from .activity import ReportedProgress
 from .allowlist import Allowlist
 from .effort import Claim, EffectiveClock
 from .history import HistoryReport
+from .pairing import attempt, open_window
 from .plan import FocusPlan, FocusSettings, Session, adopt, offered_start
 from .state import StoredState
 from .tabs import FocusedApp, TabSet, parse_focus, parse_tabs, url_to_mirror
@@ -89,7 +90,14 @@ PROTOCOL = 2
 # Paths that work without a token. Only one, and it says as little as it can:
 # enough for a phone to confirm what it found over mDNS is this and not some
 # other service on the same port, and nothing about you or your work.
-OPEN_PATHS = ("/health",)
+#: Paths that are answered without the token.
+#:
+#: /pair is here because it is how a phone gets the token in the first
+#: place, which is the one request that cannot be asked to present it. It
+#: is not open in any other sense: core/pairing.py will only answer it
+#: while somebody at the PC has opened a window, and only from this
+#: network.
+OPEN_PATHS = ("/health", "/pair", "/pair/open")
 
 
 @dataclass(frozen=True)
@@ -132,6 +140,14 @@ class Outcome:
 
     #: Which application is in front of you, when the request said so.
     focused: FocusedApp | None = None
+
+    #: The pairing window as it now is, when the request was about pairing.
+    #:
+    #: Paired with [sets_window] rather than meaning "no change" when None,
+    #: because closing a window is exactly as much of an instruction as
+    #: opening one and the two must not be the same value.
+    window: object | None = None
+    sets_window: bool = False
 
     #: What the sender says it has watched you work in this session, when the
     #: request carried a claim. An intent like the rest: the daemon's loop
@@ -181,6 +197,30 @@ def is_loopback(address: str) -> bool:
     if getattr(parsed, "ipv4_mapped", None) is not None:
         parsed = parsed.ipv4_mapped
     return parsed.is_loopback
+
+
+def is_private(address: str) -> bool:
+    """
+    Whether a client is on a network you control.
+
+    Loopback counts, and so do the ranges a home router hands out. What does
+    not count is anything that arrived from outside, which includes the
+    relay: a call that came through the rendezvous carries the client name
+    "relay" rather than an address, parses as nothing, and is refused here.
+    That is deliberate and is the whole reason this exists separately from
+    the token check. Pairing is the one thing that must never be reachable
+    from the internet, because it is the thing that hands the token out.
+    """
+    text = (address or "").strip().strip("[]")
+    if not text:
+        return False
+    try:
+        parsed = ipaddress.ip_address(text)
+    except ValueError:
+        return False
+    if getattr(parsed, "ipv4_mapped", None) is not None:
+        parsed = parsed.ipv4_mapped
+    return parsed.is_private or parsed.is_loopback
 
 
 def needs_token(method: str, path: str, from_loopback: bool) -> bool:
@@ -524,6 +564,7 @@ def handle(
     grant: Grant | None = None,
     asked: UnlockRequest | None = None,
     relay: str = "",
+    window=None,
 ) -> Outcome:
     """
     The whole decision.
@@ -714,6 +755,56 @@ def handle(
         if request.method != "GET":
             return Outcome(405, {"error": "method not allowed"})
         return Outcome(200, {"service": "focus", "protocol": PROTOCOL})
+
+    # ---- pairing, which is how the token gets to a phone ----------------
+    #
+    # Both of these are answered without the token, because the whole point
+    # of them is to hand it over. What stands in for it is in
+    # core/pairing.py: a window somebody at the PC opened, two minutes, five
+    # guesses, single use, and only from this network.
+    if path == "/pair/open":
+        if request.method != "POST":
+            return Outcome(405, {"error": "method not allowed"})
+        if not request.from_loopback:
+            # Opening a window is a thing you do at the machine. Nothing
+            # that is merely on the network gets to start one, or a stranger
+            # on your wifi could open windows all day and guess at them.
+            #
+            # Loopback rather than the token, and that is not a hole: on
+            # this machine the token file is already readable, so anything
+            # that could call this could have read it instead.
+            return Outcome(403, {"error": "open a window from the PC itself"})
+        asked = _body_json(request.body)
+        code = str(asked.get("code", "")) if isinstance(asked, dict) else ""
+        try:
+            opened = open_window(code, now_wall_ms)
+        except ValueError as error:
+            return Outcome(400, {"error": str(error)})
+        return Outcome(
+            200,
+            {"code": opened.code, "left_ms": opened.left_ms(now_wall_ms)},
+            window=opened,
+            sets_window=True,
+        )
+
+    if path == "/pair":
+        if request.method != "POST":
+            return Outcome(405, {"error": "method not allowed"})
+        asked = _body_json(request.body)
+        offered = str(asked.get("code", "")) if isinstance(asked, dict) else ""
+        tried = attempt(
+            window, offered, now_wall_ms, from_local=is_private(request.client),
+        )
+        if not tried.allowed:
+            # 403 for all of them. Which one it was is in the words, and the
+            # phone shows those; the status is the same because telling a
+            # guesser apart from a latecomer by the number is free help.
+            return Outcome(
+                403, {"error": tried.why}, window=tried.window, sets_window=True,
+            )
+        return Outcome(
+            200, {"token": token}, window=tried.window, sets_window=True,
+        )
 
     if path != "/session":
         return Outcome(404, {"error": "not found"})

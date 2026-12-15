@@ -126,6 +126,11 @@ class SessionServer:
         #: the one thing that stops it quietly becoming one is that nothing
         #: here can write the file that holds a grant.
         self._asked = None
+        #: The pairing window, while one is open. In memory and nowhere
+        #: else: a window is a thing somebody is doing right now, and one
+        #: that survived a restart would be a door left open by a process
+        #: that is no longer running.
+        self._window = None
         self._access = AccessLog()
 
     def note_access(self, method: str, path: str, status: int, client: str) -> None:
@@ -173,6 +178,7 @@ class SessionServer:
             focused = self._focused
             history = self._history
             asked = self._asked
+            window = self._window
         state = self.session_store.load()
         outcome = handle(
             request=request,
@@ -188,7 +194,14 @@ class SessionServer:
             grant=self.unlocks.load(),
             asked=asked,
             relay=self.relay,
+            window=window,
         )
+        if outcome.sets_window:
+            # Set rather than cleared, because closing a window is as much
+            # an instruction as opening one: a wrong guess spends a try and
+            # the fifth one shuts it.
+            with self._lock:
+                self._window = outcome.window
         if outcome.focused is not None:
             with self._lock:
                 self._focused = outcome.focused

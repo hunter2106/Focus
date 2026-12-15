@@ -181,6 +181,70 @@ class RespondingWithoutASocket(Harness):
         self.assertNotIn(self.token, joined)
 
 
+class PairingWithACode(Harness):
+    """
+    The window lives in the server, which is the part core/pairing.py
+    cannot be asked about: the rules are values, and this is whether the
+    thing holding them hands the token over once and once only.
+    """
+
+    def open_one(self, code="481902"):
+        return self.server.respond_to(
+            Request("POST", "/pair/open", None, json.dumps({"code": code}).encode(),
+                    client="127.0.0.1")
+        )
+
+    def offer(self, code, client="192.168.1.26"):
+        return self.server.respond_to(
+            Request("POST", "/pair", None, json.dumps({"code": code}).encode(), client)
+        )
+
+    def test_a_code_from_the_pc_buys_the_token_from_the_phone(self):
+        status, payload = self.open_one()
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["code"], "481902")
+
+        status, payload = self.offer("481902")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["token"], self.token)
+
+    def test_the_same_code_does_not_work_twice(self):
+        # The one that matters most: a code read off somebody's screen is
+        # worth nothing once the phone it was meant for has used it.
+        self.open_one()
+        self.assertEqual(self.offer("481902")[0], 200)
+        status, payload = self.offer("481902")
+        self.assertEqual(status, 403)
+        self.assertNotIn("token", payload)
+
+    def test_no_window_means_no_token_however_right_the_code_is(self):
+        status, payload = self.offer("481902")
+        self.assertEqual(status, 403)
+        self.assertNotIn("token", payload)
+
+    def test_five_wrong_guesses_shut_the_window_on_the_right_one(self):
+        self.open_one()
+        for _ in range(5):
+            self.assertEqual(self.offer("000000")[0], 403)
+        status, payload = self.offer("481902")
+        self.assertEqual(status, 403)
+        self.assertNotIn("token", payload)
+
+    def test_a_guess_from_off_the_network_costs_nobody_anything(self):
+        self.open_one()
+        for _ in range(20):
+            self.assertEqual(self.offer("000000", client="relay")[0], 403)
+        # The window is still there, with its tries intact.
+        self.assertEqual(self.offer("481902")[0], 200)
+
+    def test_the_window_is_not_opened_from_the_network(self):
+        status, _ = self.server.respond_to(
+            Request("POST", "/pair/open", None, b'{"code": "481902"}', "192.168.1.26")
+        )
+        self.assertEqual(status, 403)
+        self.assertEqual(self.offer("481902")[0], 403, "a window was opened anyway")
+
+
 class TheRaceTheLockExistsFor(Harness):
     def test_two_simultaneous_starts_produce_one_session(self):
         # Both decide there is no session running, because the decision is

@@ -12,6 +12,7 @@ import json
 import unittest
 
 from focus.core.allowlist import Allowlist
+from focus.core.pairing import open_window
 from focus.core.api import (
     OPEN_PATHS,
     PROTOCOL,
@@ -105,8 +106,55 @@ class Authentication(unittest.TestCase):
         self.assertEqual(outcome.status, 200)
         self.assertEqual(outcome.payload, {"service": "focus", "protocol": PROTOCOL})
 
-    def test_health_is_the_only_open_path(self):
-        self.assertEqual(OPEN_PATHS, ("/health",))
+    def test_nothing_is_open_that_does_not_have_to_be(self):
+        """
+        The unauthenticated surface, named in full, so widening it is a
+        decision somebody made rather than a line somebody added.
+
+        Three, and each is here for a reason that does not generalise.
+        /health says nothing. The two pairing paths are how the token gets
+        to a phone in the first place, which is the one request that cannot
+        be asked to present it, and neither is open in any other sense:
+        opening a window needs to come from the machine itself, and using
+        one needs a code somebody at that machine is looking at, within two
+        minutes, from this network.
+        """
+        self.assertEqual(OPEN_PATHS, ("/health", "/pair", "/pair/open"))
+
+    def test_pairing_is_never_reachable_from_outside_this_network(self):
+        # The one thing that must not be: it is the path that hands the
+        # token out. A call that came through the relay carries "relay"
+        # rather than an address, which is not a private one.
+        window = open_window("481902", NOW)
+        for client in ("relay", "8.8.8.8", ""):
+            with self.subTest(client=client):
+                outcome = handle(
+                    Request("POST", "/pair", None, b'{"code": "481902"}', client),
+                    None, NOW, BOOT, EFFORT, TOKEN, window=window,
+                )
+                self.assertEqual(outcome.status, 403)
+                self.assertNotIn("token", outcome.payload)
+
+    def test_a_window_is_only_opened_from_the_machine_itself(self):
+        # Being on the wifi is not enough. Otherwise a stranger on it could
+        # open windows all day and guess at them.
+        outcome = handle(
+            Request("POST", "/pair/open", None, b'{"code": "481902"}', "192.168.1.26"),
+            None, NOW, BOOT, EFFORT, TOKEN,
+        )
+        self.assertEqual(outcome.status, 403)
+        self.assertFalse(outcome.sets_window, "a refused open still changed the window")
+
+    def test_the_right_code_from_this_network_hands_the_token_over(self):
+        window = open_window("481902", NOW)
+        outcome = handle(
+            Request("POST", "/pair", None, b'{"code": "481902"}', "192.168.1.26"),
+            None, NOW, BOOT, EFFORT, TOKEN, window=window,
+        )
+        self.assertEqual(outcome.status, 200)
+        self.assertEqual(outcome.payload["token"], TOKEN)
+        self.assertTrue(outcome.sets_window)
+        self.assertIsNone(outcome.window, "the window stayed open behind it")
 
     def test_health_says_nothing_about_you_or_your_work(self):
         outcome = handle(Request("GET", "/health"), running(), NOW, BOOT, EFFORT, TOKEN)
