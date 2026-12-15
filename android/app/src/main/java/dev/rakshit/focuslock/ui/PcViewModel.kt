@@ -112,6 +112,25 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    /**
+     * What to call this phone in the PC's list.
+     *
+     * The name you gave the device if there is one, because that is what
+     * you will recognise, and the model if there is not. Never a serial or
+     * an id: the list is read by a person deciding which row to forget.
+     */
+    private fun thisDevice(): String {
+        val named = try {
+            android.provider.Settings.Global.getString(
+                getApplication<android.app.Application>().contentResolver, "device_name",
+            )
+        } catch (error: Exception) {
+            null
+        }
+        return named?.takeIf { it.isNotBlank() }
+            ?: "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim()
+    }
+
     private fun api(pairing: Pairing) =
         FocusApi(Endpoint(pairing.host, pairing.port, Reach.SAVED).baseUrl, pairing.token)
 
@@ -196,7 +215,7 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
             // refusal is an answer: it means that PC heard the code and
             // said no, and racing on would report the wrong problem.
             val reached = raceToAnswer(endpoints, { it !is PairResult.Failed }) { endpoint ->
-                FocusApi(endpoint.baseUrl, "").pair(code)
+                FocusApi(endpoint.baseUrl, "").pair(code, thisDevice())
             }
             when (val answer = reached?.value) {
                 is PairResult.Ok -> {

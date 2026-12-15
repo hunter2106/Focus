@@ -74,7 +74,7 @@ class FocusApi(
      * phone makes before it has one. What stands in for it is at the other
      * end, in core/pairing.py.
      */
-    suspend fun pair(code: String): PairResult = withContext(Dispatchers.IO) {
+    suspend fun pair(code: String, name: String = ""): PairResult = withContext(Dispatchers.IO) {
         val connection = try {
             open("/pair", "POST")
         } catch (error: Exception) {
@@ -84,7 +84,10 @@ class FocusApi(
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
             connection.outputStream.use {
-                it.write(JSONObject().put("code", code).toString().toByteArray())
+                it.write(
+                    JSONObject().put("code", code).put("name", name)
+                        .toString().toByteArray(),
+                )
             }
             readPairResponse(connection.responseCode, connection.readBody())
         } catch (error: Exception) {
