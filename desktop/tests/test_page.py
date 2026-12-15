@@ -280,18 +280,44 @@ REEL = reel()
 
 def resolved():
     """
-    Every beat with the keys earlier beats left standing, which is what the
-    page's own painter does. Written here too because a test that only
-    reads what each beat says would miss the thing that goes wrong: a key
-    dropped three beats ago and still in force.
+    Every beat with the keys earlier beats left standing, and the clock the
+    painter would be showing when it arrives.
+
+    Written here too because a test that only read what each beat says
+    would miss the two things that go wrong: a key dropped three beats ago
+    and still in force, and a clock that jumps without saying so. The model
+    is the painter's. The figure counts down in real time from the last one
+    declared, and only while a phase is actually running.
     """
-    state, out = {}, []
+    state, anchor, out = {}, None, []
     for beat in REEL["beats"]:
         for key, value in beat.items():
-            if key not in ("at", "click", "still", "cut"):
+            if key not in ("at", "click", "still", "skip"):
                 state[key] = value
-        out.append(dict(state, at=beat["at"]))
+        if anchor is None:
+            ticked = None
+        elif anchor["phase"] in ("focus", "break"):
+            ticked = anchor["left"] - (beat["at"] - anchor["at"]) / 1000
+        else:
+            ticked = anchor["left"]
+        out.append(dict(state, at=beat["at"], ticked=ticked,
+                        declared=beat.get("left"), skip=bool(beat.get("skip"))))
+        if "left" in beat:
+            anchor = {"at": beat["at"], "left": beat["left"], "phase": state["phase"]}
     return out
+
+
+def span_of(n: int) -> int:
+    """How long phase n runs, in seconds. Odd phases are focus."""
+    plan = REEL["plan"]
+    return (plan["focusMinutes"] if n % 2 else plan["shortBreakMinutes"]) * 60
+
+
+def session_left(n: int, left: float) -> float:
+    """What the whole plan has left from the middle of phase n."""
+    plan = REEL["plan"]
+    phases = plan["focusBlocksPerSet"] * plan["sets"] * 2 - 1
+    return left + sum(span_of(i) for i in range(n + 1, phases + 1))
 
 
 class TheReelIsOneStoryboard(unittest.TestCase):
@@ -355,44 +381,78 @@ class TheReelIsOneStoryboard(unittest.TestCase):
         # piece of state where the first one puts it.
         first, last = resolved()[0], resolved()[-1]
         for key in sorted(set(first) | set(last)):
-            if key in ("at", "cap"):
+            if key in ("at", "ticked", "declared", "skip"):
                 continue
             with self.subTest(key=key):
                 self.assertEqual(first[key], last[key],
                                  f"the loop comes back round with a different {key}")
-        self.assertEqual(first["cap"], last["cap"], "the caption jumps at the loop")
 
     def test_a_phase_never_changes_without_saying_what_is_left_of_it(self):
-        # The clock is interpolated between the beats that declare it, so a
-        # phase change with no figure of its own would carry the last one's
-        # countdown into a phase it does not belong to.
-        for beat, state in zip(REEL["beats"], resolved()):
+        # The clock runs from the last figure declared, so a phase change
+        # with no figure of its own would carry the old one's countdown
+        # into a phase it does not belong to.
+        for beat in REEL["beats"]:
             if "phase" in beat or "n" in beat:
                 with self.subTest(at=beat["at"]):
                     self.assertIn("left", beat,
                                   "a phase starts without a clock to run")
 
-    def test_no_phase_counts_past_its_own_length_or_its_own_end(self):
-        spans = {"focus": REEL["plan"]["focusMinutes"] * 60,
-                 "break": REEL["plan"]["shortBreakMinutes"] * 60}
-        timed = [(beat["at"], beat["left"], state["phase"])
-                 for beat, state in zip(REEL["beats"], resolved()) if "left" in beat]
-        for _, left, phase in timed:
-            with self.subTest(phase=phase, left=left):
-                self.assertLessEqual(left, spans.get(phase, left),
-                                     "the clock starts above the length of the phase")
-        cuts = {beat["at"] for beat in REEL["beats"] if beat.get("cut")}
-        for (_, left, phase), (at, next_left, next_phase) in zip(timed, timed[1:]):
-            if phase == next_phase:
-                self.assertLessEqual(next_left, left,
-                                     f"the {phase} clock counts upwards")
-            elif phase in spans and at not in cuts:
-                # A phase that changes mid-count is a jump the reader will
-                # see. The reel is allowed exactly one, where it cuts from
-                # the second block to the end of the session, and it has to
-                # say so rather than leave it to be noticed.
-                self.assertEqual(left, 0,
-                                 f"the {phase} phase ends at {left}, not at zero")
+    def test_the_clock_runs_at_the_speed_of_a_clock(self):
+        """
+        The reel is not a recording played fast, and the page cannot afford
+        to let it look like one: the whole claim is that the timer only
+        moves while you work. So the digits count down in real time and the
+        reel skips when it needs to be somewhere else. Every skip is
+        announced on screen, which means every jump in this storyboard has
+        to be declared, and nothing may be declared that does not jump.
+        """
+        for state in resolved():
+            if state["declared"] is None or state["ticked"] is None:
+                continue
+            # A session that has not started has no clock to skip: the loop
+            # coming back round to Ready is the plan at its start again.
+            if state["phase"] == "ready":
+                continue
+            jumped = abs(state["declared"] - state["ticked"]) > 1
+            with self.subTest(at=state["at"]):
+                self.assertEqual(
+                    jumped, state["skip"],
+                    "a declared skip that does not jump" if state["skip"]
+                    else "the clock jumps here and nothing says so",
+                )
+
+    def test_every_skip_goes_forwards_through_the_plan(self):
+        # A skip that went backwards would be a reel running in two
+        # directions, and the figure it announces would come out negative.
+        timeline = resolved()
+        for before, after in zip(timeline, timeline[1:]):
+            if not after["skip"]:
+                continue
+            with self.subTest(at=after["at"]):
+                was = session_left(before["n"], before["ticked"] or before["declared"])
+                now = session_left(after["n"], after["declared"])
+                self.assertGreater(was, now, "a skip goes back in time")
+
+    def test_no_phase_counts_past_its_own_length(self):
+        for state in resolved():
+            if state["declared"] is None or state["phase"] not in ("focus", "break"):
+                continue
+            with self.subTest(at=state["at"]):
+                self.assertLessEqual(
+                    state["declared"], span_of(state["n"]),
+                    "the clock starts above the length of the phase",
+                )
+
+    def test_what_a_skip_skipped_is_worked_out_rather_than_typed(self):
+        # The one figure a reader can check against the clock either side
+        # of it. If it were written in the storyboard it could disagree
+        # with them, so it is not written anywhere.
+        for beat in REEL["beats"]:
+            with self.subTest(at=beat["at"]):
+                self.assertNotIn("later", json.dumps(beat),
+                                 "a skip says how far it went in words somebody typed")
+        script = PAGE.split("</script>")[-2]
+        self.assertIn("sessionLeft(was.n, was.left) - sessionLeft(now.n, now.left)", script)
 
     def test_every_screen_it_calls_for_is_a_screen_that_exists(self):
         drawn = set(re.findall(r'<div class="pview[^"]*" data-view="(\w+)"', PAGE))
@@ -401,12 +461,36 @@ class TheReelIsOneStoryboard(unittest.TestCase):
             with self.subTest(at=state["at"]):
                 self.assertIn(state["view"], drawn)
 
-    def test_every_tab_it_clicks_is_a_tab_on_the_screen(self):
-        tabs = re.findall(r'<div class="tab" data-title="([^"]+)" data-url="([^"]+)"', PAGE)
-        self.assertGreater(len(tabs), 2, "a browser with two tabs shows nothing to follow")
+    def test_the_desk_holds_what_the_blocker_does_to_a_desk(self):
+        # Three held and two not. A desk with only a timer on it shows the
+        # least interesting half of what this does.
+        desk = PAGE[PAGE.index('class="desk"'):PAGE.index('class="float"')]
+        self.assertEqual(desk.count('class="win dead'), 3, "the held windows have changed in number")
+        self.assertEqual(desk.count('class="win live'), 2, "the open windows have changed in number")
+        self.assertEqual(desk.count('class="cross"'), 3, "a held window has lost its cross")
+
+    def test_the_windows_it_holds_are_the_ones_the_window_says_it_holds(self):
+        # The desk and the timer's own last line are two statements of the
+        # same fact, so they are not allowed to name different apps.
+        desk = PAGE[PAGE.index('class="desk"'):PAGE.index('class="float"')]
+        held = re.findall(r'<div class="win dead[^>]*>\s*<div class="wtitle"><i></i>([^<]+)</div>',
+                          desk)
+        self.assertEqual(len(held), 3, "the held windows have stopped naming apps")
+        says = [name.strip() for name in REEL["holding"].split(",")]
+        for name in held:
+            with self.subTest(app=name):
+                self.assertIn(name, says,
+                              "a window is drawn as held that the timer does not hold")
+
+    def test_everything_it_opens_is_something_on_the_screen(self):
+        # Two tabs of one window and the other window itself: the reel can
+        # only bring forward a thing that is drawn and carries a title, and
+        # that title is what the phone opens.
+        openable = re.findall(r'data-title="([^"]+)" data-url="([^"]+)"', PAGE)
+        self.assertEqual(len(openable), 3, "the laptop no longer has three things to open")
         for state in resolved():
             with self.subTest(at=state["at"]):
-                self.assertIn(state["tab"], range(len(tabs)))
+                self.assertIn(state["open"], range(len(openable)))
                 if state["cursor"]:
                     across, down = state["cursor"]
                     self.assertTrue(0 <= across <= 100 and 0 <= down <= 100,
@@ -438,9 +522,35 @@ class BothDevicesShowOneSession(unittest.TestCase):
         faces = self.hero().count("data-clock")
         self.assertGreaterEqual(faces, 3, "the devices have stopped sharing a clock")
         self.assertIn(
-            "clocks.forEach(function (el) { el.textContent = face; });", self.script(),
+            "el.textContent = running ? face", self.script(),
             "the clocks are no longer filled from one figure",
         )
+
+    def test_the_two_devices_disagree_only_where_the_apps_do(self):
+        # With nothing running the window shows no digits and says so, and
+        # the phone shows the length of a block. Both are their own code's
+        # behaviour, and the page would be wrong to tidy them into one.
+        display = (ROOT / "desktop" / "focus" / "core" / "display.py").read_text()
+        for word in REEL["details"].values():
+            with self.subTest(word=word):
+                self.assertIn(f'"{word}"', display,
+                              "the window never says this with nothing running")
+        timer = (ROOT / "android" / "app" / "src" / "main" / "java" / "dev" / "rakshit"
+                 / "focuslock" / "ui" / "TimerScreen.kt").read_text()
+        self.assertIn("settings.focusMinutes * 60_000L", timer,
+                      "the phone no longer shows a block's length with nothing running")
+        self.assertIn("clock(plan.focusMinutes * 60)", self.script(),
+                      "the page does not do what the phone does")
+
+    def test_the_button_on_the_phone_says_what_the_app_s_button_says(self):
+        strings = (ROOT / "android" / "app" / "src" / "main" / "res"
+                   / "values" / "strings.xml").read_text()
+        for name, key in (("action_start_session", "idle"), ("action_end_session", "running")):
+            with self.subTest(string=name):
+                said = re.search(
+                    rf'<string name="{name}">([^<]+)</string>', strings,
+                ).group(1)
+                self.assertEqual(REEL["actions"][key], said)
 
     def test_the_window_s_own_lines_are_the_shapes_the_app_writes(self):
         display = (ROOT / "desktop" / "focus" / "core" / "display.py").read_text()
@@ -456,7 +566,7 @@ class BothDevicesShowOneSession(unittest.TestCase):
         strings = (ROOT / "android" / "app" / "src" / "main" / "res"
                    / "values" / "strings.xml").read_text()
         hero = self.hero()
-        for name in ("action_end_session", "tab_timer", "tab_apps", "tab_pc",
+        for name in ("action_start_session", "tab_timer", "tab_apps", "tab_pc",
                      "tab_setup", "block_heading", "notification_complete_title",
                      "notification_complete_text"):
             with self.subTest(string=name):

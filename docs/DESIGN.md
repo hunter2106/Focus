@@ -1698,42 +1698,66 @@ none of them may decide its height.
 The second thing is the session. A still of either device is a picture of a
 state, and what this is for is a thing that moves between states on two
 devices at once, so the stage plays a reel of one: the window pulling back
-out of the way as the block starts, the pointer moving between the laptop's
-tabs with the phone opening each page as it goes, a hand reaching for a
-blocked app and being turned away, the break arriving on both at the same
-second and that same app opening, and the plan finishing. It runs about
-thirty-four seconds and loops.
+out of the way as the block starts, three of the five windows on the desk
+going red and refusing to come forward, the pointer moving between the two
+that are still yours with the phone opening whichever is in front, a finger
+reaching for a blocked app and being turned away, the break arriving on both
+at the same second and that same app opening, and the plan finishing. It
+runs about forty seconds and loops.
 
 The reel is a storyboard rather than a pile of timeouts: one JSON block in
 the page, read by the script below it. A beat says only what changes at it
 and everything else carries forward, which keeps the storyboard readable as
-a storyboard. Three things are not written in it at all, because they are
-the things that would go wrong quietly:
+a storyboard. Four things are not written in it at all, because they are the
+things that would go wrong quietly:
 
-- **The clock.** It is declared at the ends of a phase and worked out in
-  between, and only between two beats of the same phase, so a phase cannot
-  count past its own end into the next one. One line in the painter writes
-  every clock on the page from that one figure, which is why the window and
-  the phone cannot show two different moments side by side under a headline
-  about one session. A test reads the storyboard, follows it the way the
-  painter does, and fails if a clock ever counts upwards or a phase ends at
-  something other than zero. The reel shows two of the four blocks and then
-  cuts to the end of the session; that cut is marked in the beat, so the one
-  jump the reader will see is declared rather than discovered.
+- **The clock.** It runs at the speed a clock runs, counting down from the
+  last figure declared, and only while a phase is actually running. That
+  rules out the obvious way to fit twenty-five minutes into ten seconds, and
+  it rules it out on purpose: a page whose argument is that the timer only
+  moves while you work cannot open with a timer visibly running at ninety
+  times life. So when the reel needs to be somewhere else it skips. Both
+  devices dim, a figure says how far, and the clock is somewhere new when
+  they come back.
+- **How far a skip skipped.** Worked out from the session either side of it
+  and written in `formatSpan`'s shape, so it cannot disagree with the clocks
+  it is covering for. A test follows the storyboard the way the painter does
+  and fails if a declared figure jumps without a skip, or a skip is declared
+  that does not jump, or a skip runs backwards.
 - **The plan.** 25 and 5 and four blocks come out of the storyboard's `plan`,
   which is checked against the defaults in `core/FocusPlan.kt`. "1 of 7" is
   then arithmetic, not a number somebody typed: four blocks and the breaks
   between them.
-- **The page the phone opens.** Follow the laptop opens whatever page the
-  laptop moves to, so the phone's browser reads its title and address off the
-  laptop's own tab rather than keeping a second copy.
+- **What the phone opens.** Follow the laptop opens whatever the laptop
+  moves to, so the phone's browser reads the title and address off the thing
+  the pointer clicked, and the finger that taps the blocked app is aimed
+  from that app's own tile rather than from a figure beside it.
+
+The desk is five windows, because three of them are the point. A desktop
+with a timer on it says the timer exists; a desktop where Discord, slack and
+telegram-desktop are still open, tinted red and crossed through, says what
+the thing actually does. The two that are left are green and one of them has
+tabs, so the reel can show both halves of Follow the laptop: moving between
+tabs of a window, and moving between windows. The three names are checked
+against the holding line in the timer's own last row, which is the same
+claim written twice and therefore the kind that drifts.
 
 Everything the reel says in words is the app's own words. The window's phase
 labels are `PHASE_LABELS` in `core/display.py` and the phone's are
 `strings.xml`, and they genuinely differ, which is the point of keeping both:
-the window says Idle where the phone says Ready. The detail line's shape is
-`display.py`'s, the holding line's is `overlay.py`'s, and the block screen is
-`BlockActivity`'s two strings with the app the hand reached for in the gap.
+with nothing running the window says Idle and shows no digits at all, while
+the phone says Ready and shows the length of a block, because that is what
+each of them does. The detail line's shape is `display.py`'s, the holding
+line's is `overlay.py`'s, the button under the ring is whichever of
+`action_start_session` and `action_end_session` applies, and the block
+screen is `BlockActivity`'s two strings with the app the finger reached for
+in the gap.
+
+A line of narration goes with each beat, in the page's display face over a
+scrim, because a reel with no words is a thing to watch rather than a thing
+to understand. It is one short line and one longer one, both in the
+storyboard beside the state they describe. Below 900 px it stops being an
+overlay and becomes the words under the picture.
 
 The window on the stage is markup rather than the render it used to be. It
 had to be: a card frozen at one instant beside a phone running a session is
@@ -1749,8 +1773,8 @@ The reel stops when it is off screen and picks up where it left off, because
 a loop running under a page somebody is reading is only a distraction, and
 there is a button to stop it by hand. Under `prefers-reduced-motion` it does
 not run at all: the page lands on the one beat marked as the still, the
-window pulled back to its real size with the phone showing the page the
-laptop is on, and the button is taken away.
+window pulled back to its real size with three apps held and the phone
+showing the window the laptop has in front, and the button is taken away.
 
 The page opens on it: the stage is the first thing in the document, above
 the version line, the headline and the download buttons alike. The picture is
