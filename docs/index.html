@@ -50,7 +50,7 @@
     --hair-2: #262d3a;
     --ink: #f2f5f9;
     --dim: #97a1b2;
-    --faint: #5c6677;
+    --faint: #7d8798;
     --amber: #ff8a1f;
     --amber-soft: rgba(255,138,31,.12);
     --green: #5ddc8b;
@@ -66,6 +66,13 @@
     --glow-2: rgba(255,138,31,.24);
     --red: #f87171;
     --red-soft: #fca5a5;
+    --code-bg: #04050a;
+    --code-ink: #cbd4e2;
+    /* Amber is a background as well as a colour, so what goes on top of
+       it is a decision the theme has to make too: near black on bright
+       amber, white on the darker amber that light needs. */
+    --on-amber: #150a00;
+    --amber-lift: #ffa04a;
   }
 
   /* ---- light ----
@@ -86,18 +93,22 @@
     --hair-2: #d6cfc2;
     --ink: #1d1a16;
     --dim: #5d564c;
-    --faint: #8b8276;
-    --amber: #b85c00;
-    --amber-soft: rgba(184,92,0,.10);
+    --faint: #635c50;
+    --amber: #a85300;
+    --amber-soft: rgba(168,83,0,.10);
     --green: #1f7a46;
     --sunk: #efeae0;
     --term-ink: #2c2822;
     --barbg: rgba(250,248,245,.88);
     --shadow: 0 16px 38px rgba(60,48,30,.14);
-    --glow: rgba(184,92,0,.18);
-    --glow-2: rgba(184,92,0,.26);
+    --glow: rgba(168,83,0,.18);
+    --glow-2: rgba(168,83,0,.26);
     --red: #c0392b;
     --red-soft: #a33226;
+    --code-bg: #f6f2e9;
+    --code-ink: #2c2822;
+    --on-amber: #ffffff;
+    --amber-lift: #c96305;
     color-scheme: light;
   }
   * { box-sizing: border-box; }
@@ -136,7 +147,7 @@
      50px button ended up in a 60px bar, clipped at both edges. */
   .bar .bargrab { height: 34px; padding: 0 15px; border-radius: 8px; font-size: 12.5px;
                   font-weight: 700; letter-spacing: 0; box-shadow: none; }
-  .bar .bargrab:hover { box-shadow: none; transform: none; background: #ffa04a; }
+  .bar .bargrab:hover { box-shadow: none; transform: none; background: var(--amber-lift); }
   .bar .bargrab .ic { font-size: 14px; }
   @media (max-width: 680px) { .bar .bargrab { display: none; } }
 
@@ -184,10 +195,10 @@
   .btn { display: inline-flex; align-items: center; gap: 9px; height: 50px; padding: 0 24px; border-radius: 10px;
          font-weight: 700; font-size: 14px; letter-spacing: -.01em; border: 1px solid transparent; transition: .15s; }
   .btn .ic { font-size: 17px; stroke-width: 1.9; }
-  .btn.solid { box-shadow: 0 8px 26px var(--glow); }
-  .btn.solid:hover { transform: translateY(-1px); box-shadow: 0 11px 30px var(--glow-2); }
-  .btn.solid { background: var(--amber); color: #150a00; }
-  .btn.solid:hover { background: #ffa04a; }
+  .btn.solid { background: var(--amber); color: var(--on-amber);
+               box-shadow: 0 8px 26px var(--glow); }
+  .btn.solid:hover { background: var(--amber-lift); transform: translateY(-1px);
+                     box-shadow: 0 11px 30px var(--glow-2); }
   .btn.line { border-color: var(--hair-2); color: var(--ink); background: var(--panel); }
   .btn.line:hover { border-color: var(--amber); color: var(--amber); }
   .btn svg { opacity: .9; }
@@ -696,7 +707,7 @@
      up disagreeing about whether somebody is signed in. */
   .acct { position: relative; display: flex; align-items: center; }
   .signin { display: flex; align-items: center; gap: 7px; padding: 6px 13px; border-radius: 999px;
-            border: 1px solid var(--hair-2); background: transparent; color: var(--dim);
+            border: 1px solid var(--hair-2); background: transparent; color: var(--ink);
             font: inherit; font-size: 12.5px; cursor: pointer; transition: .16s; }
   .signin:hover { border-color: var(--amber); color: var(--amber); }
   /* The whole of an address is too much for a bar, so the bar gets the
@@ -732,7 +743,7 @@
   @media (max-width: 940px) { .relaygrid { grid-template-columns: 1fr; } }
   .ladder { background: var(--sunk); border: 1px solid var(--hair); border-radius: 11px; padding: 18px; }
   .ladder svg { display: block; width: 100%; height: auto; overflow: visible; }
-  .ladder text { font-family: var(--mono); }
+  .ladder text { font-family: var(--mono); fill: var(--faint); }
   .endicon { fill: none; stroke: var(--dim); stroke-width: 1.5;
              stroke-linecap: round; stroke-linejoin: round; }
   .rungicon { fill: none; stroke: currentColor; stroke-width: 1.6;
@@ -963,20 +974,13 @@
   ol.steps li:last-child { margin-bottom: 0; }
 
   .code { position: relative; margin-top: 9px; }
-  .code pre { margin: 0; padding: 12px 46px 12px 14px; background: #04050800; border: 1px solid var(--hair);
-              border-radius: 8px; font-size: 12.5px; line-height: 1.7; overflow-x: auto; color: #cbd4e2; background: #04050a; }
+  .code pre { margin: 0; padding: 12px 46px 12px 14px; border: 1px solid var(--hair);
+              border-radius: 8px; font-size: 12.5px; line-height: 1.7; overflow-x: auto;
+              background: var(--code-bg); color: var(--code-ink); }
   .copy { display: inline-flex; align-items: center; gap: 5px;
           position: absolute; top: 7px; right: 7px; border: 1px solid var(--hair-2); background: var(--panel-2);
           color: var(--faint); border-radius: 6px; font-family: var(--mono); font-size: 10px; padding: 3px 7px; cursor: pointer; }
   .copy:hover { color: var(--amber); border-color: var(--amber); }
-
-  .shot-inline { margin-top: 18px; border: 1px solid var(--hair); border-radius: 8px; overflow: hidden; background: #0a0d12; }
-    /* The render is 640 px wide for a 320 px window, so capping the display
-     width at 360 keeps it near 1.8 device pixels per logical one. Letting it
-     fill the card would put it at about 1x, which is where the old screen
-     capture looked soft. */
-  .shot-inline img { display: block; width: 100%; max-width: 360px; margin: 0 auto; }
-  .shot-inline .cap { padding: 8px 12px; border-top: 1px solid var(--hair); font-size: 11px; color: var(--faint); }
 
   .notes { display: flex; flex-wrap: wrap; gap: 10px; }
   .note { border: 1px solid var(--hair); border-radius: 8px; padding: 12px 14px; font-size: 12px; color: var(--dim); background: var(--panel); flex: 1 1 240px; }
@@ -1005,7 +1009,7 @@
   .pairfig { background: var(--sunk); border: 1px solid var(--hair); border-radius: 11px;
              padding: 18px; max-width: 620px; margin: 0 auto; }
   .pairfig svg { display: block; width: 100%; height: auto; overflow: visible; }
-  .pairfig text { font-family: var(--mono); }
+  .pairfig text { font-family: var(--mono); fill: var(--faint); }
   .devscreen { fill: var(--panel-2); stroke: var(--hair-2); stroke-width: 1.3; }
   .base { stroke: var(--hair-2); stroke-width: 2.4; stroke-linecap: round; }
   .pclock { font-size: 26px; font-weight: 800; fill: var(--ink); letter-spacing: -.02em; }
@@ -1066,8 +1070,9 @@
      photographed, so they stay sharp and a test can check the words. */
   .browsers { display: grid; grid-template-columns: 1.35fr 1fr; gap: 20px; align-items: start; }
   @media (max-width: 820px) { .browsers { grid-template-columns: 1fr; } }
-  /* ---- mockups of other people's software ----
-     The browser and the extension popup are pictures of Chrome, the
+  /* ---- mockups of devices and of other people's software ----
+     The reel, the browser and the extension popup are pictures: of two
+     devices, and of Chrome. The
      same way the hero is a picture of a laptop. They keep one set of
      colours in both themes, and they keep it by redeclaring the theme's
      own variables inside themselves rather than by every inner rule
@@ -1225,7 +1230,7 @@
          say is all of the motion: that three of these windows will not
          open, that the window you are in opens on the phone as you move,
          and that the app you reach for does not. -->
-    <div class="rig" id="rig" data-phase="ready" data-running="no" data-hand="off" data-skip="off" data-eye="both">
+    <div class="mock rig" id="rig" data-phase="ready" data-running="no" data-hand="off" data-skip="off" data-eye="both">
       <div class="laptop">
         <div class="lid">
           <div class="stage" id="stage">

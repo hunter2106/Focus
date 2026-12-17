@@ -652,7 +652,7 @@ class BothDevicesShowOneSession(unittest.TestCase):
         assertion about the two devices then passed over nothing. Bounded
         by the thing that follows it instead, and asserted to be real.
         """
-        found = PAGE[PAGE.index('class="rig"'):PAGE.index('class="herocta"')]
+        found = PAGE[PAGE.index('id="rig"'):PAGE.index('class="herocta"')]
         self.assertGreater(len(found), 2000, "the animation is no longer where this looks")
         return found
 
@@ -744,7 +744,7 @@ class TheBorrowedArtIsCredited(unittest.TestCase):
     """
 
     def test_the_hands_are_on_the_page_and_so_is_who_drew_them(self):
-        hero = PAGE[PAGE.index('class="rig"'):PAGE.index('<footer')]
+        hero = PAGE[PAGE.index('id="rig"'):PAGE.index('<footer')]
         self.assertIn('class="hand"', hero, "the phone has no hand")
         for part in ('class="point"', 'class="open"'):
             with self.subTest(part=part):
@@ -1046,6 +1046,44 @@ class TheMockupsDoNotFollowTheTheme(unittest.TestCase):
                         "so it changes when the page does",
                     )
 
+    def test_only_a_mockup_paints_a_colour_the_theme_does_not_know(self):
+        """
+        The page's own surfaces are variables; the mockups' are literals.
+
+        Mixing the two is the failure, and it is never visible in the rule
+        that causes it. The code block had a hard coded near black
+        background while the comment inside it took its colour from the
+        theme, so on a light page the comments went dark on dark. Nothing
+        in either rule looked wrong. The clock went the same way, and so
+        did the reel's captions.
+
+        So: a literal background belongs to a mockup, where the whole
+        surface is fixed, or it does not belong on the page.
+        """
+        inside = self.inside_a_mockup()
+        style = PAGE[PAGE.index("<style>"):PAGE.index("</style>")]
+        style = re.sub(r"/\*.*?\*/", "", style, flags=re.DOTALL)
+        for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", style):
+            name = selector.strip()
+            if name.startswith("@") or name.startswith("html[data-theme") or name == ":root":
+                continue
+            if re.fullmatch(r"[\d.%, ]+", name):   # keyframe stops
+                continue
+            classes = re.findall(r"\.([a-zA-Z][\w-]*)", name)
+            if classes and classes[0] in inside:
+                continue
+            for painted in re.findall(r"background(?:-color)?:\s*([^;]+)", body):
+                value = painted.strip()
+                if "var(" in value or "gradient" in value:
+                    continue
+                if value in ("none", "transparent", "inherit"):
+                    continue
+                with self.subTest(rule=name[:44]):
+                    self.fail(
+                        f"paints {value[:30]} outside a mockup, so whatever "
+                        "text lands on it follows the theme and this does not",
+                    )
+
     def test_the_text_in_a_mockup_states_its_own_colour(self):
         # A heading with no colour of its own inherits the body's, which
         # is the page's ink and not any variable the rule mentions. That
@@ -1055,6 +1093,46 @@ class TheMockupsDoNotFollowTheTheme(unittest.TestCase):
                 start = PAGE.index("  " + rule + " {")
                 self.assertIn("color:", PAGE[start:PAGE.index("}", start)],
                               "this inherits its colour from the page")
+
+
+class EveryFigureSaysWhatColourItsWordsAre(unittest.TestCase):
+    """
+    SVG's default fill is black, and nothing warns you about it.
+
+    The ladder set a font for its labels and no fill, so "phone" and
+    "your pc" rendered black on a near black panel: present in the
+    markup, present in the accessibility tree, invisible on the screen.
+    The demos next to it happened to set one, which is why only that
+    figure went.
+
+    So every figure that holds words states what colour words are.
+    """
+
+    def figures(self) -> dict:
+        """Wrapper class -> whether its svg holds any <text>."""
+        found = {}
+        for wrapper, inner in re.findall(
+            r'<div class="([a-z-]+)"[^>]*>\s*(<svg.*?</svg>)', PAGE, re.DOTALL,
+        ):
+            if "<text" in inner or "<tspan" in inner:
+                found[wrapper] = True
+        return found
+
+    def test_there_are_figures_to_check(self):
+        self.assertGreaterEqual(len(self.figures()), 3, "the figures moved or were renamed")
+
+    def test_every_figure_sets_a_fill_for_its_text(self):
+        style = PAGE[PAGE.index("<style>"):PAGE.index("</style>")]
+        for wrapper in sorted(self.figures()):
+            found = re.search(rf"\.{re.escape(wrapper)}\s+text\s*\{{([^}}]*)\}}", style)
+            with self.subTest(figure=wrapper):
+                self.assertIsNotNone(
+                    found, f".{wrapper} holds words and sets no colour for them",
+                )
+                self.assertIn(
+                    "fill:", found.group(1),
+                    "without a fill these take SVG's default, which is black",
+                )
 
 
 class AButtonModifierCannotLoseToTheButton(unittest.TestCase):
