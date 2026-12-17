@@ -28,6 +28,7 @@ import dev.rakshit.focuslock.core.clockToJson
 import dev.rakshit.focuslock.core.parseClock
 import dev.rakshit.focuslock.core.startedClock
 import dev.rakshit.focuslock.core.ReportedProgress
+import dev.rakshit.focuslock.core.Session
 import dev.rakshit.focuslock.core.parseEffort
 import dev.rakshit.focuslock.core.Chosen
 import dev.rakshit.focuslock.core.Day
@@ -65,6 +66,22 @@ sealed interface SessionState {
  * without discovery every time, and discovery is only needed when that
  * address stops answering. Addresses move, tokens do not.
  */
+/**
+ * Who is signed in, as this phone knows it.
+ *
+ * Separate from [Pairing] because the two are answers to different
+ * questions and have different lifetimes. The pairing says which PC and
+ * survives signing out; this says who is paying and survives forgetting
+ * the PC. Folding them together would mean a laptop you could not reach
+ * because you had not signed in to anything, which is exactly the thing
+ * the local rungs exist to avoid.
+ */
+data class Account(
+    val session: Session,
+    /** Learnt from the project after signing in, so empty at first. */
+    val email: String = "",
+)
+
 data class Pairing(
     val token: String = "",
     val host: String = "",
@@ -108,6 +125,15 @@ class FocusStore(context: Context) {
         val pairHost = stringPreferencesKey("pair_host")
         val pairPort = intPreferencesKey("pair_port")
         val pairRelay = stringPreferencesKey("pair_relay")
+
+        // The account, which is a different thing from the pairing and is
+        // kept apart from it on purpose. Forgetting a PC must not sign you
+        // out, and signing out must not forget your PC: one is about
+        // reaching a machine, the other is about who is paying.
+        val acctAccess = stringPreferencesKey("account_access")
+        val acctRefresh = stringPreferencesKey("account_refresh")
+        val acctUntil = longPreferencesKey("account_until")
+        val acctEmail = stringPreferencesKey("account_email")
 
         // The day and today's figures as the PC last reported them. Kept so
         // the bars survive the laptop sleeping: the phone draws from what it
@@ -211,6 +237,9 @@ class FocusStore(context: Context) {
 
     /** [activeSession], but a reader can tell "not read yet" from "no session". */
     val pairing: Flow<Pairing> = dataStore.data.map { it.readPairing() }
+
+    /** The signed in account, or null if nobody is signed in. */
+    val account: Flow<Account?> = dataStore.data.map { it.readAccount() }
 
     /** The day's tasks as the PC last described them, or an empty day. */
     val day: Flow<Day> = dataStore.data.map { dayFromJson(it[Keys.dayJson]) }
@@ -532,6 +561,39 @@ class FocusStore(context: Context) {
         }
     }
 
+    /** What is known about who is signed in. */
+    suspend fun accountNow(): Account? = dataStore.data.first().readAccount()
+
+    /** Remembers a sign in. The email is learnt separately and later. */
+    suspend fun setAccount(session: Session) {
+        dataStore.edit { prefs ->
+            prefs[Keys.acctAccess] = session.access
+            prefs[Keys.acctRefresh] = session.refresh
+            prefs[Keys.acctUntil] = session.until
+        }
+    }
+
+    /** Remembers whose account it is, once the project has said. */
+    suspend fun setAccountEmail(email: String) {
+        dataStore.edit { prefs -> prefs[Keys.acctEmail] = email.trim() }
+    }
+
+    /**
+     * Signs out, and touches nothing else.
+     *
+     * In particular not the pairing: a phone that is signed out is still
+     * this person's phone and still reaches their PC on the cable and on
+     * their own wifi, which is most of what the app does.
+     */
+    suspend fun clearAccount() {
+        dataStore.edit { prefs ->
+            prefs.remove(Keys.acctAccess)
+            prefs.remove(Keys.acctRefresh)
+            prefs.remove(Keys.acctUntil)
+            prefs.remove(Keys.acctEmail)
+        }
+    }
+
     suspend fun clearPairing() {
         dataStore.edit { prefs ->
             prefs.remove(Keys.pairToken)
@@ -579,6 +641,19 @@ class FocusStore(context: Context) {
         val setWall = this[Keys.choiceSetWall] ?: return null
         if (setWall < 0L) return null
         return Chosen(name = this[Keys.choiceName].orEmpty().trim(), setWallMs = setWall)
+    }
+
+    private fun Preferences.readAccount(): Account? {
+        val access = this[Keys.acctAccess].orEmpty()
+        if (access.isBlank()) return null
+        return Account(
+            session = Session(
+                access = access,
+                refresh = this[Keys.acctRefresh].orEmpty(),
+                until = this[Keys.acctUntil] ?: 0L,
+            ),
+            email = this[Keys.acctEmail].orEmpty(),
+        )
     }
 
     private fun Preferences.readPairing(): Pairing = Pairing(

@@ -577,6 +577,29 @@
   .k { color: var(--amber); }
   .c { color: var(--faint); }
 
+  /* ---- the account panel ----
+     Two faces of one box, swapped by a data attribute rather than by the
+     script reaching in and hiding things one at a time: there are exactly
+     two states and the stylesheet should be able to say so. */
+  .account { border: 1px solid var(--hair); border-radius: 12px; background: var(--panel);
+             padding: 24px; max-width: 560px; }
+  .account[data-state="out"] .acct-in,
+  .account[data-state="in"] .acct-out { display: none; }
+  .acct-lead { margin: 0 0 18px; color: var(--dim); font-size: 13.5px; max-width: 46ch; }
+  .acct-note { margin: 16px 0 0; color: var(--faint); font-size: 11.5px; line-height: 1.6;
+               max-width: 50ch; }
+  .acct-who, .acct-state { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+  .acct-label { font-size: 11px; letter-spacing: .16em; text-transform: uppercase;
+                color: var(--faint); min-width: 11ch; }
+  .acct-who b, .acct-state b { font-weight: 400; color: var(--ink); font-size: 13.5px; }
+  /* The one line that changes with what you have paid for, so it is the
+     one line allowed to be coloured. */
+  .acct-says { margin: 14px 0 18px; font-size: 13px; color: var(--dim); max-width: 50ch; }
+  .account[data-paid="yes"] .acct-state b { color: var(--green); }
+  .account[data-paid="no"] .acct-state b { color: var(--amber); }
+  .account[data-paid="yes"] #subscribe { display: none; }
+  .btn svg { flex: none; }
+
   /* ---- sections ---- */
   section { padding: 62px 0; border-top: 1px solid var(--hair); }
   .label { font-size: 11.5px; letter-spacing: .18em; text-transform: uppercase; color: var(--faint); margin-bottom: 14px; }
@@ -715,6 +738,7 @@
     </a>
     <nav>
       <a href="#how">How</a>
+      <a href="#account">Account</a>
       <a href="#install">Install</a>
       <a href="#guide">Guide</a>
       <a class="gh" href="https://github.com/hunter2106/Focus">GitHub</a>
@@ -989,6 +1013,47 @@
     </div>
   </section>
 
+  <!-- The one part of this that needs an account, and the only part that
+       costs anything to run. Everything local is free and stays account
+       free: the cable and your own wifi work with no internet and no
+       Google, so signing in is asked for by the rendezvous and by nothing
+       else. -->
+  <section id="account">
+    <div class="wrap">
+      <p class="label">[ reaching it from anywhere ]</p>
+      <h2>Out of the house, no cable.</h2>
+      <p class="lead">The cable and your own wifi are tried first, are faster, and cost nothing. This is the fourth way in, for when neither is there: your phone reaches your PC through a relay. It is the only part of Focus that runs on somebody else's computer, so it is the only part with a price on it.</p>
+
+      <div class="account" id="account-panel" data-state="out">
+        <div class="acct-out">
+          <p class="acct-lead">Sign in to see what your account has, and to turn the relay on.</p>
+          <button class="btn solid" type="button" id="signin">
+            <svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true"><path fill="#4285f4" d="M45 24c0-1.6-.1-2.7-.4-3.9H24v7.1h12c-.2 1.9-1.5 4.7-4.4 6.6l6.8 5.2c4-3.7 6.6-9.1 6.6-15z"/><path fill="#34a853" d="M24 46c5.9 0 10.9-2 14.5-5.3l-6.9-5.3c-1.8 1.3-4.3 2.2-7.6 2.2-5.8 0-10.7-3.8-12.5-9.1l-7.1 5.5C8 41.2 15.4 46 24 46z"/><path fill="#fbbc05" d="M11.5 28.5c-.5-1.4-.7-2.9-.7-4.5s.3-3.1.7-4.5l-7.1-5.5C2.9 17 2 20.4 2 24s.9 7 2.4 10z"/><path fill="#ea4335" d="M24 9.5c4.1 0 6.9 1.8 8.5 3.3l6.2-6C34.9 3.4 29.9 1 24 1 15.4 1 8 5.8 4.4 14l7.1 5.5C13.3 14.2 18.2 9.5 24 9.5z"/></svg>
+            Sign in with Google
+          </button>
+          <p class="acct-note">Google tells this page your email address and nothing else. Your tasks, your hours and what you block never leave your own two devices.</p>
+        </div>
+
+        <div class="acct-in">
+          <div class="acct-who">
+            <span class="acct-label">Signed in as</span>
+            <b id="acct-email">&nbsp;</b>
+          </div>
+          <div class="acct-state">
+            <span class="acct-label">Relay</span>
+            <b id="acct-status">&nbsp;</b>
+          </div>
+          <p class="acct-says" id="acct-says">&nbsp;</p>
+          <div class="cta">
+            <button class="btn solid" type="button" id="subscribe">Subscribe</button>
+            <button class="btn line" type="button" id="signout">Sign out</button>
+          </div>
+          <p class="acct-note" id="acct-soon">There is nothing behind that button yet. The relay is free while it is being built, and this page will say so plainly when that changes.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section id="install">
     <div class="wrap">
       <p class="label">[ install ]</p>
@@ -1254,6 +1319,209 @@ sudo systemctl enable --now focus-daemon</pre></div>
     <span>hands by <a href="https://github.com/jdecked/twemoji">twemoji</a>, cc-by 4.0</span>
   </div>
 </footer>
+
+<!-- What the account panel needs to know.
+     The key is the publishable one and is meant to be in here: it names
+     the project and opens nothing on its own, which is what row level
+     security is for. The words are here rather than in the script so the
+     statuses can be checked against the ones the database actually
+     recognises, which is the thing that would otherwise drift in silence:
+     a status nobody wrote a line for would show up as a blank. -->
+<script type="application/json" id="account-config">
+{
+  "url": "https://cldgjoksfrezetafghct.supabase.co",
+  "key": "sb_publishable_whnkB3RQzaA7NuqcpY0Fng_clIGR0VW",
+  "says": {
+    "none": ["Off", "No subscription yet. Everything on your own network still works, and always will."],
+    "trialing": ["On, on trial", "Your trial is running. The relay will carry your phone when nothing else can reach your PC."],
+    "active": ["On", "The relay will carry your phone when the cable and your own network cannot reach your PC."],
+    "past_due": ["On, payment failed", "The last payment did not go through. The relay is still carrying you for now."],
+    "cancelled": ["Off", "Cancelled. Everything on your own network still works, and always will."]
+  },
+  "unknown": ["Off", "This account has a subscription state this page does not recognise, which is a bug here rather than a problem with your account."]
+}
+</script>
+<script>
+  // Signing in, which the relay needs and nothing else does.
+  //
+  // No library. Supabase's auth is a few HTTP calls and this page has no
+  // build step, so pulling in a bundle to make four fetches would cost
+  // more than it saved. Everything below is the redirect flow: the browser
+  // goes to Supabase, Supabase goes to Google, and the tokens come back in
+  // the fragment, which is the part of a URL that never reaches a server.
+  (function () {
+    var panel = document.getElementById('account-panel');
+    var config = document.getElementById('account-config');
+    if (!panel || !config) return;
+    var api = JSON.parse(config.textContent);
+    var STORE = 'focus.session';
+
+    // localStorage throws rather than returning null in a few browsers and
+    // settings. Signed out is the right answer in all of them.
+    function saved() {
+      try {
+        return JSON.parse(window.localStorage.getItem(STORE) || 'null');
+      } catch (error) {
+        return null;
+      }
+    }
+    function keep(session) {
+      try {
+        window.localStorage.setItem(STORE, JSON.stringify(session));
+      } catch (error) {
+        // A session that cannot be stored still works for this page view.
+      }
+    }
+    function forget() {
+      try {
+        window.localStorage.removeItem(STORE);
+      } catch (error) {
+        // Nothing to undo.
+      }
+    }
+
+    /** The session Supabase just handed back, or null. */
+    function fromHash() {
+      if (!location.hash || location.hash.length < 2) return null;
+      var found = new URLSearchParams(location.hash.slice(1));
+      // Taken out of the address bar either way. A refused sign in leaves
+      // an error in the fragment, and leaving either lying there means a
+      // reload re-reads it and a copied link carries it.
+      var token = found.get('access_token');
+      var refused = found.get('error_description') || found.get('error');
+      if (token || refused) {
+        history.replaceState(null, '', location.pathname + location.search);
+      }
+      if (refused) {
+        say('Off', 'Google did not complete that sign in: ' + refused);
+        return null;
+      }
+      if (!token) return null;
+      return {
+        access: token,
+        refresh: found.get('refresh_token') || '',
+        until: Date.now() + (parseInt(found.get('expires_in'), 10) || 3600) * 1000,
+      };
+    }
+
+    function headers(session) {
+      return { apikey: api.key, Authorization: 'Bearer ' + session.access };
+    }
+
+    /** A session that will still be valid in a minute, or null. */
+    async function fresh(session) {
+      if (!session || !session.access) return null;
+      // A minute of headroom, so a token that expires between this check
+      // and the request it is for does not read as being signed out.
+      if (session.until - Date.now() > 60_000) return session;
+      if (!session.refresh) return null;
+      try {
+        var answer = await fetch(api.url + '/auth/v1/token?grant_type=refresh_token', {
+          method: 'POST',
+          headers: { apikey: api.key, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh_token: session.refresh }),
+        });
+        if (!answer.ok) return null;
+        var said = await answer.json();
+        if (!said.access_token) return null;
+        var renewed = {
+          access: said.access_token,
+          refresh: said.refresh_token || session.refresh,
+          until: Date.now() + (said.expires_in || 3600) * 1000,
+        };
+        keep(renewed);
+        return renewed;
+      } catch (error) {
+        return null;
+      }
+    }
+
+    function say(status, line) {
+      document.getElementById('acct-status').textContent = status;
+      document.getElementById('acct-says').textContent = line;
+    }
+
+    function signedOut() {
+      panel.dataset.state = 'out';
+      panel.removeAttribute('data-paid');
+    }
+
+    async function signedIn(session) {
+      panel.dataset.state = 'in';
+      var person, row;
+      try {
+        var mine = await fetch(api.url + '/auth/v1/user', { headers: headers(session) });
+        if (mine.status === 401) {
+          // The token is no good and refreshing did not help, which is
+          // what a revoked session looks like.
+          forget();
+          signedOut();
+          return;
+        }
+        person = mine.ok ? await mine.json() : null;
+        var rows = await fetch(
+          api.url + '/rest/v1/subscriptions?select=status,until',
+          { headers: headers(session) },
+        );
+        row = rows.ok ? (await rows.json())[0] : null;
+      } catch (error) {
+        document.getElementById('acct-email').textContent = '';
+        say('Unknown', 'Could not reach the account service just now.');
+        return;
+      }
+      document.getElementById('acct-email').textContent =
+        (person && person.email) || 'your Google account';
+      // No row is not an error. It is what an account that has never
+      // subscribed looks like, and it means exactly what "none" means.
+      var status = (row && row.status) || 'none';
+      var words = api.says[status] || api.unknown;
+      var lapsed = row && row.until && new Date(row.until).getTime() <= Date.now();
+      var paid = !lapsed && ['trialing', 'active', 'past_due'].indexOf(status) >= 0;
+      panel.dataset.paid = paid ? 'yes' : 'no';
+      say(lapsed ? 'Off' : words[0], lapsed
+        ? 'That subscription has run out. Everything on your own network still works.'
+        : words[1]);
+    }
+
+    async function show() {
+      var session = fromHash();
+      if (session) keep(session);
+      else session = await fresh(saved());
+      if (session) await signedIn(session);
+      else signedOut();
+    }
+
+    document.getElementById('signin').addEventListener('click', function () {
+      // Back to this page, without the fragment: Supabase appends its own.
+      var back = location.origin + location.pathname + '#account';
+      location.href = api.url + '/auth/v1/authorize?provider=google&redirect_to='
+        + encodeURIComponent(back);
+    });
+
+    document.getElementById('signout').addEventListener('click', async function () {
+      var session = saved();
+      forget();
+      signedOut();
+      if (!session) return;
+      try {
+        await fetch(api.url + '/auth/v1/logout', { method: 'POST', headers: headers(session) });
+      } catch (error) {
+        // The session is gone from this browser either way, which is what
+        // the button is for.
+      }
+    });
+
+    document.getElementById('subscribe').addEventListener('click', function () {
+      // Said rather than hidden. A button that looks like it takes money
+      // and does nothing is worse than one that admits it.
+      document.getElementById('acct-soon').textContent =
+        'Not yet. There is no payment processor wired up, so there is nothing to buy '
+        + 'and nothing to charge. The relay is free while it is being built.';
+    });
+
+    show();
+  })();
+</script>
 
 <!-- The reel, as one storyboard rather than a pile of timeouts.
      Every beat says only what changes at it; everything else carries

@@ -733,6 +733,103 @@ class TheBorrowedArtIsCredited(unittest.TestCase):
                               "the borrowed drawing is not credited where it can be read")
 
 
+class TheAccountPanelSaysWhatTheDatabaseKnows(unittest.TestCase):
+    """
+    The page and the database both have an opinion about what a
+    subscription can be. The database's is the one that decides whether
+    the relay carries you; the page's is only words. If they drift, the
+    failure is silent and specific: an account in a state the page has no
+    line for shows a blank where its state should be.
+
+    So the words are data in the page rather than branches in a script,
+    and these hold them to the statuses the database actually recognises.
+    """
+
+    def config(self) -> dict:
+        found = re.search(
+            r'<script type="application/json" id="account-config">(.*?)</script>',
+            PAGE, re.DOTALL,
+        )
+        self.assertIsNotNone(found, "the page has no account config")
+        return json.loads(found.group(1))
+
+    def entitling(self) -> set:
+        """The statuses the database carries calls for."""
+        sql = (ROOT / "cloud" / "migrations" / "0002_subscriptions.sql").read_text()
+        found = re.search(r"status in \(([^)]+)\)", sql)
+        self.assertIsNotNone(found, "the migration no longer says who is entitled")
+        return {part.strip().strip("'") for part in found.group(1).split(",")}
+
+    def test_every_state_that_pays_has_words_on_the_page(self):
+        for status in self.entitling():
+            with self.subTest(status=status):
+                self.assertIn(status, self.config()["says"],
+                              "an account in this state would show a blank")
+
+    def test_the_page_and_the_script_agree_about_which_states_pay(self):
+        # Two lists of the same three strings, one in SQL and one in JS.
+        # The second decides whether the Subscribe button is shown, so a
+        # drift here offers to sell something somebody already has.
+        script = PAGE[PAGE.index("id=\"account-config\""):]
+        found = re.search(r"\['trialing', 'active', 'past_due'\]", script)
+        self.assertIsNotNone(found, "the page decides who pays some other way now")
+        self.assertEqual(self.entitling(), {"trialing", "active", "past_due"})
+
+    def test_not_subscribed_is_a_state_with_words_rather_than_an_error(self):
+        # An account that has never paid has no row at all, which is not a
+        # failure and must not read as one.
+        self.assertIn("none", self.config()["says"])
+        self.assertIn("unknown", self.config(),
+                      "a state nobody planned for has nothing to say")
+
+    def test_the_key_in_the_page_is_the_one_meant_to_be_public(self):
+        self.assertTrue(
+            self.config()["key"].startswith("sb_publishable_"),
+            "the page carries a key that is not the publishable one",
+        )
+
+    def test_no_secret_is_anywhere_on_this_page(self):
+        """
+        The page is served to the world, so anything in it is published.
+
+        A service role key would bypass every row level security policy on
+        the project, and the way it gets into a file like this is somebody
+        pasting the wrong one of two keys that look alike.
+        """
+        for pattern, what in (
+            (r"service_role", "a service role key"),
+            (r"eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}", "a JWT"),
+            (r"sb_secret_", "a secret key"),
+            (r"client_secret", "an OAuth client secret"),
+        ):
+            with self.subTest(what=what):
+                self.assertIsNone(re.search(pattern, PAGE), f"the page contains {what}")
+
+    def test_the_panel_has_both_faces_and_swaps_them_as_one(self):
+        # Two states, said once in the stylesheet, rather than a script
+        # hiding things one at a time and leaving one showing.
+        for piece in ('id="account-panel"', 'class="acct-out"', 'class="acct-in"'):
+            with self.subTest(piece=piece):
+                self.assertIn(piece, PAGE)
+        self.assertIn('.account[data-state="out"] .acct-in', PAGE)
+        self.assertIn('.account[data-state="in"] .acct-out', PAGE)
+
+    def test_the_subscribe_button_admits_there_is_nothing_behind_it(self):
+        # The worst outcome here is a button that looks like it takes money
+        # and quietly does nothing.
+        self.assertIn('id="subscribe"', PAGE)
+        panel = PAGE[PAGE.index('id="account-panel"'):PAGE.index('<section id="install"')]
+        self.assertIn("nothing behind that button yet", panel)
+
+    def test_signing_in_asks_for_nothing_but_an_address(self):
+        # The claim the page makes under the button. Google's basic scopes
+        # are email and profile, and asking for more would make it false.
+        self.assertIn("provider=google", PAGE)
+        self.assertNotIn("scopes=", PAGE, "the page asks Google for more than the default")
+        panel = PAGE[PAGE.index('id="account-panel"'):PAGE.index('<section id="install"')]
+        self.assertIn("never leave your own two devices", panel)
+
+
 class TheStylesheetStillCoversThePage(unittest.TestCase):
     """
     One file holds the markup and the stylesheet, and editing it in place

@@ -139,4 +139,17 @@
     <string name="history_from_phone">Counted on this phone. The laptop has not said.</string>
     <string name="history_asking">Asking the laptop</string>
     <string name="history_close">Close</string>
+
+    <!--
+      The account, which exists for the relay and for nothing else. The
+      wording carries that: a person reading this screen should never
+      come away thinking the timer needs Google.
+    -->
+    <string name="account_title">Your account</string>
+    <string name="account_body">The relay runs on somebody else\'s computer, so it is the one part with an account behind it. Signing in asks Google for your email address and nothing else.</string>
+    <string name="account_signin">Sign in with Google</string>
+    <string name="account_signout">Sign out</string>
+    <string name="account_as">Signed in as %1$s</string>
+    <string name="account_unnamed">your Google account</string>
+    <string name="account_free">The relay is free while it is being built. This will say so plainly when that changes.</string>
 </resources>

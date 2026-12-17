@@ -75,6 +75,31 @@ Deno.serve(async (request) => {
   const { data: known } = await db.from("pairs").select("pair").eq("pair", pair).maybeSingle();
   if (!known) return json(404, { error: "no PC has registered this pairing" });
 
+  // Who is paying, if anybody said.
+  //
+  // Two tokens arrive, and they answer different questions. The pairing
+  // token says which PC, and is checked above. This one says which person,
+  // and is the only thing a subscription can be attached to: an account
+  // outlives any particular phone, and a phone can be forgotten without
+  // anybody losing what they paid for.
+  async function payer() {
+    const said = request.headers.get("authorization") ?? "";
+    if (!said.toLowerCase().startsWith("bearer ")) return { who: null, paid: false };
+    const { data, error } = await db.auth.getUser(said.slice(7));
+    if (error || !data.user) return { who: null, paid: false };
+    const { data: yes } = await db.rpc("entitled", { for_owner: data.user.id });
+    return { who: data.user.id, paid: yes === true };
+  }
+
+  // Nothing can be bought yet, so nothing is refused yet.
+  //
+  // The check still runs and still answers, and the answer goes back in a
+  // header. That is the point: the day there is something to buy, this
+  // becomes true and the refusal below is already written and already in
+  // the phone's hands. A gate added later is a new feature with its own
+  // bugs; a gate that has been running open is a flag.
+  const REFUSE_UNPAID = false;
+
   // Wait for the PC to answer a call that has been made, or give up.
   // Held open rather than handing back a ticket, so the phone's client is
   // the same client it uses on wifi: one request, one reply, one timeout.
@@ -96,6 +121,16 @@ Deno.serve(async (request) => {
   // envelope, and an envelope means the phone has one client for the local
   // rungs and another for this one, which is two things to keep in step.
   if (route.startsWith("/pc")) {
+    const { who, paid } = await payer();
+    if (REFUSE_UNPAID && !paid) {
+      // 402 rather than 403: this is not "you may not", it is "this one
+      // costs money". The phone shows it differently, and should.
+      return json(402, {
+        error: who
+          ? "this account does not have a relay subscription"
+          : "the relay needs you to be signed in",
+      });
+    }
     const path = route.slice(3) || "/";
     const body = request.method === "GET" ? null : await request.text();
     if (body !== null && body.length > MAX_BODY) return json(413, { error: "body too large" });
@@ -112,7 +147,14 @@ Deno.serve(async (request) => {
     // whichever rung of the ladder it came in on.
     return new Response(done.reply_body ?? "", {
       status: done.reply_status ?? 502,
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        // What the gate would have said. Nothing acts on it yet; it is
+        // here so that the phone and the page can show the truth about an
+        // account before the day that truth starts costing somebody a
+        // connection.
+        "x-focus-relay": paid ? "paid" : who ? "unpaid" : "anonymous",
+      },
     });
   }
 

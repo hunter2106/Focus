@@ -29,14 +29,6 @@ class DrawnEffortStaysOnScreenTest {
         "ui/SessionClock.kt",
     )
 
-    private fun repoRoot(): File {
-        var dir: File? = File(".").canonicalFile
-        while (dir != null) {
-            if (File(dir, ".git").exists()) return dir
-            dir = dir.parentFile
-        }
-        throw IllegalStateException("no .git above ${File(".").canonicalPath}")
-    }
 
     /**
      * The shipped code only. Tests may name the thing they are about, and

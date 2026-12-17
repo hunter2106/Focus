@@ -8,6 +8,12 @@ import dev.rakshit.focuslock.core.ApiResult
 import dev.rakshit.focuslock.core.LocalSession
 import dev.rakshit.focuslock.core.Endpoint
 import dev.rakshit.focuslock.core.cloudEndpoint
+import dev.rakshit.focuslock.core.signInUrl
+import dev.rakshit.focuslock.core.usable
+import dev.rakshit.focuslock.core.renewable
+import dev.rakshit.focuslock.core.ACCOUNT_PROJECT
+import dev.rakshit.focuslock.data.Account
+import dev.rakshit.focuslock.data.AccountApi
 import dev.rakshit.focuslock.core.Reach
 import dev.rakshit.focuslock.core.RemoteSession
 import dev.rakshit.focuslock.core.isAutomatic
@@ -70,6 +76,15 @@ data class PcUiState(
      * with the cable in, this is the only thing that explains it.
      */
     val reachedBy: Reach? = null,
+    /**
+     * Who is signed in, or null.
+     *
+     * Only the relay cares. Every other way to the PC works signed out,
+     * and the screen has to keep saying so, because an app that asks for
+     * a Google account before it will do anything looks like an app that
+     * sends your day to somebody.
+     */
+    val account: Account? = null,
     val action: SyncAction = SyncAction.NOTHING,
     val message: String = "",
     val asked: Boolean = false,
@@ -103,7 +118,68 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
                 _state.value = _state.value.copy(pairing = pairing)
             }
         }
+        viewModelScope.launch {
+            store.account.collectLatest { account ->
+                _state.value = _state.value.copy(account = account)
+            }
+        }
         refreshPermission()
+        freshenAccount()
+    }
+
+    /**
+     * Where to send the browser. The screen opens it; this builds it.
+     *
+     * Named apart from the core function it calls rather than overloading
+     * it: two things called signInUrl in one file, one of which calls the
+     * other, is a stack overflow waiting for somebody to change an
+     * argument list.
+     */
+    fun accountSignInUrl(): String = signInUrl(ACCOUNT_PROJECT)
+
+    /**
+     * Keeps the stored session alive, and learns the email once.
+     *
+     * Run on opening rather than when the relay is next used, so that a
+     * session that quietly expired shows as signed out on the screen that
+     * says whether it is signed in, instead of the first time somebody is
+     * away from home and needs it.
+     */
+    fun freshenAccount() {
+        viewModelScope.launch {
+            val held = store.accountNow() ?: return@launch
+            val now = System.currentTimeMillis()
+            var session = held.session
+            if (!usable(session, now)) {
+                if (!renewable(session)) {
+                    store.clearAccount()
+                    return@launch
+                }
+                session = AccountApi.renew(session.refresh, now) ?: run {
+                    store.clearAccount()
+                    return@launch
+                }
+                store.setAccount(session)
+            }
+            if (held.email.isBlank()) {
+                AccountApi.emailOf(session.access)?.let { store.setAccountEmail(it) }
+            }
+        }
+    }
+
+    /**
+     * Signs out here first, then tells the project.
+     *
+     * That order on purpose: the button promised this phone would forget,
+     * and it should not depend on the internet to keep that promise.
+     */
+    fun signOut() {
+        viewModelScope.launch {
+            val held = store.accountNow()
+            store.clearAccount()
+            say("Signed out. Your PC is still paired.")
+            held?.let { AccountApi.signOut(it.session.access) }
+        }
     }
 
     fun refreshPermission() {

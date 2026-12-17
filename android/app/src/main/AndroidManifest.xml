@@ -75,6 +75,29 @@
         android:theme="@style/Theme.Focus"
         android:networkSecurityConfig="@xml/network_security_config">
 
+        <!--
+          Where Google sends you back to after signing in.
+          A door of its own rather than an intent filter on MainActivity,
+          because the alternative is changing the launcher activity's
+          launch mode, and that changes how the back button behaves
+          everywhere in the app to serve one screen that is used once.
+          No history and out of recents: it reads the address, stores
+          what it found, and gets out of the way.
+        -->
+        <activity
+            android:name=".ui.SignedInActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:host="auth" android:scheme="focus" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".ui.MainActivity"
             android:exported="true">

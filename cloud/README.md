@@ -155,22 +155,45 @@ different conclusions about the same row; it is callable by nobody but the
 service role, because it takes any uuid and would otherwise let one signed
 in person ask whether another is paying.
 
-## Before Google sign in works
+## Signing in
 
-Supabase needs a Google OAuth client, which only you can create. It is five
-minutes, once:
+Google sign in is set up and live. The pieces, so they can be checked or
+rebuilt:
 
-1. Open <https://console.cloud.google.com/apis/credentials> and make a
-   project if there is not one.
-2. **Configure consent screen**, External, fill in the app name and your
-   email, and save. It can stay in Testing.
-3. **Create credentials** then **OAuth client ID**, type **Web
-   application**.
-4. Under **Authorised redirect URIs** add exactly:
-   `https://cldgjoksfrezetafghct.supabase.co/auth/v1/callback`
-5. Create it, and copy the **Client ID** and **Client secret**.
-6. In Supabase, **Authentication** then **Sign In / Up** then **Google**:
-   turn it on, paste both, and save.
+| What | Value |
+| --- | --- |
+| Google project | `focus-517823`, OAuth client **Focus web** |
+| Google redirect | `https://cldgjoksfrezetafghct.supabase.co/auth/v1/callback` |
+| Site URL | `https://hunter2106.github.io/Focus/` |
+| Allowed returns | `https://hunter2106.github.io/Focus/**`, `http://localhost:8731/**`, `focus://auth` |
+
+The page and the phone use the same redirect flow and no library: it is
+four HTTP calls, and a bundle to make four calls costs more than it saves.
+
+- The **page** sends you to `/auth/v1/authorize?provider=google` and reads
+  the tokens out of the fragment it comes back to, which is the part of an
+  address that never reaches a server.
+- The **phone** does the same thing to `focus://auth`, a scheme of its own
+  so the browser hands the answer straight to the app and nothing has to
+  be hosted to catch it. The manifest registers that door, `Account.kt`
+  builds the address and reads what comes back, and a test holds those two
+  to each other.
+
+Changing `ACCOUNT_REDIRECT` means changing the manifest and the allow list
+above. Two of those three are checked by `AccountTest`; the third is in a
+dashboard and is on you.
+
+## The gate, which is open
+
+`/relay/pc/*` reads the `Authorization` header, resolves it to an account,
+and asks `entitled(owner)`. The answer comes back on every reply as
+`x-focus-relay: paid | unpaid | anonymous`.
+
+Nothing is refused yet, because nothing can be bought yet. `REFUSE_UNPAID`
+in `index.ts` is `false`, and the 402 it guards is already written. That is
+deliberate: a gate added on the day there is something to sell is a new
+feature with its own bugs, and a gate that has been running open for
+months is a flag.
 
 ## Not done yet
 
