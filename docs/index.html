@@ -725,6 +725,7 @@
   .cell .n { font-size: 11px; color: var(--amber); letter-spacing: .16em; margin-bottom: 14px; }
   .chead { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
   .chead .ic { font-size: 19px; color: var(--amber); }
+  .chead h3 { margin: 0; }
   .cell h3 { font-family: var(--sans); font-size: 16px; letter-spacing: -.02em; margin: 0; font-weight: 700; }
   .cell p { margin: 14px 0 0; color: var(--dim); font-size: 13px; line-height: 1.6; }
 
@@ -856,6 +857,7 @@
 
   .notes { display: flex; flex-wrap: wrap; gap: 10px; }
   .note { border: 1px solid var(--hair); border-radius: 8px; padding: 12px 14px; font-size: 12px; color: var(--dim); background: var(--panel); flex: 1 1 240px; }
+  .note b { display: flex; align-items: center; gap: 7px; }
   .note b .ic { font-size: 13px; color: var(--amber); }
   .note b { color: var(--ink); display: block; margin-bottom: 3px; font-size: 12px; }
 
@@ -867,12 +869,44 @@
   .step:first-of-type { border-top: 0; padding-top: 0; margin-top: 0; }
   .step .n { font-size: 11px; color: var(--amber); letter-spacing: .16em; }
   .step h3 { font-family: var(--sans); font-size: clamp(18px,2.2vw,23px); letter-spacing: -.025em; font-weight: 800; margin: 8px 0 8px; }
+  .step .chead { margin: 10px 0 10px; }
   .step p.line { color: var(--dim); margin: 0 0 22px; max-width: 62ch; }
 
   /* The figures are drawn by tools/draw_guide.py from the probe the
      screenshot writes, so the arrows are where the widgets are. */
   /* No overflow: visible. The viewBox already holds the gutters, and
      letting it overflow also lets the screenshot escape a crop. */
+  /* ---- one session, two devices ----
+     The clock is one <g>, placed twice. The ring says who is working;
+     the clock never changes, because there is only one of it to change. */
+  .pairfig { background: #090b10; border: 1px solid var(--hair); border-radius: 11px;
+             padding: 18px; max-width: 620px; }
+  .pairfig svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .pairfig text { font-family: var(--mono); }
+  .devscreen { fill: var(--panel-2); stroke: var(--hair-2); stroke-width: 1.3; }
+  .base { stroke: var(--hair-2); stroke-width: 2.4; stroke-linecap: round; }
+  .pclock { font-size: 26px; font-weight: 800; fill: var(--ink); letter-spacing: -.02em; }
+  .pphase { font-size: 9px; fill: var(--faint); letter-spacing: .12em; text-transform: uppercase; }
+  .plabel { font-size: 10.5px; fill: var(--faint); letter-spacing: .1em; text-transform: uppercase; }
+  .pedge { font-size: 9.5px; fill: var(--faint); letter-spacing: .14em; text-transform: uppercase; }
+  .wireflow { stroke: var(--hair-2); stroke-width: 1.4; stroke-dasharray: 4 5;
+              animation: drift 2.4s linear infinite; }
+  .wireflow.back { animation-direction: reverse; }
+  @keyframes drift { to { stroke-dashoffset: -18; } }
+  /* The dot the window itself shows: filled while the work counts. */
+  .live { fill: var(--green); animation: beat 2.6s ease-in-out infinite; }
+  @keyframes beat { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+  .here { fill: none; stroke: var(--amber); stroke-width: 1.6; rx: 9;
+          animation: handover 7s infinite; }
+  @keyframes handover {
+    0%, 38% { transform: none; width: 198px; }
+    46%, 88% { transform: translate(340px, -6px); width: 102px; }
+    96%, 100% { transform: none; width: 198px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .wireflow, .live, .here { animation: none; }
+  }
+
   .figure { display: block; width: 100%; height: auto; margin: 0 auto; max-width: 1040px; }
   .figure .lead { fill: none; stroke: var(--hair-2); stroke-width: 1.6; }
   .figure .dot { fill: var(--amber); }
@@ -1458,8 +1492,8 @@ focusctl pair</pre></div>
 
       <div class="step">
         <div class="n">01</div>
-        <h3>Say what the day is</h3>
-        <p class="line">Open <b>Settings</b> in the timer. Set the day's hours, then give each task its share. Priority runs top to bottom.</p>
+        <div class="chead"><svg class="ic big"><use href="#i-list"/></svg><h3>Say what the day is</h3></div>
+        <p class="line">Hours in, shares out. The labels below name every field.</p>
 <!-- guide:plan -->
 <svg class="figure" viewBox="0 832 1500 716" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The panel behind Settings, where a session and a day are set">
   <image href="img/laptop-plan.png" x="430" y="0" width="640" height="1552"/>
@@ -1518,8 +1552,8 @@ focusctl pair</pre></div>
 
       <div class="step">
         <div class="n">02</div>
-        <h3>Start a block</h3>
-        <p class="line">Pick how long you are sitting for, then press play. Blocks and breaks are worked out from the length, so there is nothing else to decide. Stopping early asks for your password.</p>
+        <div class="chead"><svg class="ic big"><use href="#i-clock"/></svg><h3>Start a block</h3></div>
+        <p class="line">Pick how long you are sitting for and press play. Stopping early asks for your password.</p>
 <!-- guide:start -->
 <svg class="figure" viewBox="0 64 1500 308" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The three buttons under the clock">
   <image href="img/laptop-timer.png" x="430" y="0" width="640" height="866"/>
@@ -1554,8 +1588,8 @@ focusctl pair</pre></div>
 
       <div class="step">
         <div class="n">03</div>
-        <h3>Work, and watch the dot</h3>
-        <p class="line">The clock falls only while the dot is filled. Stop touching the machine for fifteen seconds and it goes hollow, the clock stands still, and the block waits for you.</p>
+        <div class="chead"><svg class="ic big"><use href="#i-cursor"/></svg><h3>Work, and watch the dot</h3></div>
+        <p class="line">The clock falls only while the dot is filled. Fifteen seconds of stillness and it goes hollow.</p>
 <!-- guide:window -->
 <svg class="figure" viewBox="0 0 1500 866" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The floating timer during a focus block, with its parts named">
   <image href="img/laptop-timer.png" x="430" y="0" width="640" height="866"/>
@@ -1615,8 +1649,8 @@ focusctl pair</pre></div>
 
       <div class="step">
         <div class="n">04</div>
-        <h3>The browser half</h3>
-        <p class="line">During a block Chrome allows the task's sites and nothing else. One window can be let through for Claude, which costs a fingerprint and is visible in the timer until you take it back.</p>
+        <div class="chead"><svg class="ic big"><use href="#i-chrome"/></svg><h3>The browser half</h3></div>
+        <p class="line">Chrome allows the task's sites and nothing else. One window can be let through, and the timer says so until you take it back.</p>
         <div class="browsers">
           <div class="chrome">
             <div class="tabs"><i></i><i></i><i></i><span class="url">news.example.com</span></div>
@@ -1653,14 +1687,54 @@ focusctl pair</pre></div>
 
       <div class="step">
         <div class="n">05</div>
-        <h3>And the phone is the same session</h3>
-        <p class="line">Paired, the phone shows the same block and blocks its own apps. Work on either device and both clocks move.</p>
-        <div class="sidebyside one">
-          <div class="notes" style="display:grid;gap:10px">
-            <div class="note"><b>Either device counts</b>Time at the desk and time on the phone fund the same block, and are never added twice.</div>
-            <div class="note"><b>Losing the link unblocks nothing</b>Both sides derive the phase from the same stored number, so a dropped connection just freezes it where it was.</div>
-            <div class="note"><b>No guaranteed end</b>Walk away for an hour and the block stays for that hour. <code>sudo focusctl stop</code> is the way out.</div>
-          </div>
+        <div class="chead"><svg class="ic big"><use href="#i-phone"/></svg><h3>And the phone is the same session</h3></div>
+        <p class="line">One clock, two keyboards. Either one funds it, and neither is added twice.</p>
+
+        <!-- The claim this step makes is that there is one session and not
+             two that agree. So there is one clock in this figure, drawn
+             once and placed twice with <use>: the picture cannot show the
+             two devices disagreeing, because there is nothing to disagree
+             with. -->
+        <div class="pairfig">
+          <svg viewBox="0 0 520 196" role="img" aria-label="One clock, shown on the laptop and the phone, funded by either">
+            <defs>
+              <g id="oneclock">
+                <text class="pclock" x="0" y="0" text-anchor="middle">17:48</text>
+                <text class="pphase" x="0" y="17" text-anchor="middle">focus 1 of 7</text>
+              </g>
+            </defs>
+
+            <g id="dev-desk">
+              <rect class="devscreen" x="14" y="24" width="186" height="112" rx="7"/>
+              <path class="base" d="M2 146h210"/>
+              <use href="#oneclock" x="107" y="78"/>
+              <circle class="live" cx="107" cy="104" r="4"/>
+              <text class="plabel" x="107" y="172" text-anchor="middle">at the desk</text>
+            </g>
+
+            <g>
+              <path class="wireflow" d="M222 86h76"/>
+              <path class="wireflow back" d="M222 104h76"/>
+              <text class="pedge" x="260" y="74" text-anchor="middle">one session</text>
+            </g>
+
+            <g id="dev-phone">
+              <rect class="devscreen" x="356" y="14" width="86" height="132" rx="11"/>
+              <use href="#oneclock" x="399" y="74"/>
+              <circle class="live" cx="399" cy="100" r="4"/>
+              <text class="plabel" x="399" y="172" text-anchor="middle">on the phone</text>
+            </g>
+
+            <!-- Whoever is working has the ring. It moves; the clock does not
+                 change hands, because there is only one of it. -->
+            <rect class="here" x="8" y="18" width="198" height="124" rx="9"/>
+          </svg>
+        </div>
+
+        <div class="notes" style="margin-top:20px">
+          <div class="note"><b><svg class="ic"><use href="#i-cursor"/></svg> Either device counts</b>Desk time and phone time fund the same block, never both.</div>
+          <div class="note"><b><svg class="ic"><use href="#i-cable"/></svg> Losing the link unblocks nothing</b>Both sides derive the phase from the same stored number, so a dropped connection freezes it where it was.</div>
+          <div class="note"><b><svg class="ic"><use href="#i-lock"/></svg> No guaranteed end</b>Walk away for an hour and the block stays for that hour. <code>sudo focusctl stop</code> is the way out.</div>
         </div>
       </div>
     </div>

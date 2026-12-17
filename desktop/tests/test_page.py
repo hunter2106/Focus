@@ -878,6 +878,40 @@ class TheAccountPanelSaysWhatTheDatabaseKnows(unittest.TestCase):
         self.assertIn("never leave your own two devices", PAGE)
 
 
+class TheGuideShowsRatherThanClaims(unittest.TestCase):
+    """
+    The last step claims the two devices are one session. A figure that
+    draws two clocks would be claiming it a second time, and would be
+    free to draw them disagreeing. So the clock in it is one group,
+    placed twice, which makes the claim unfalsifiable by construction.
+    """
+
+    def figure(self) -> str:
+        return PAGE[PAGE.index('class="pairfig"'):PAGE.index("</svg>", PAGE.index('class="pairfig"'))]
+
+    def test_the_two_devices_share_one_clock_object(self):
+        figure = self.figure()
+        self.assertEqual(1, figure.count('<g id="oneclock">'),
+                         "the figure draws its clock more than once")
+        self.assertEqual(2, figure.count('href="#oneclock"'),
+                         "the figure no longer places that one clock on both devices")
+
+    def test_the_last_step_shows_something(self):
+        # It used to be three paragraphs claiming the devices agreed,
+        # with nothing to look at.
+        step = PAGE[PAGE.index('<div class="n">05</div>'):]
+        step = step[:step.index("</section>")]
+        self.assertIn('class="pairfig"', step, "the last step has nothing to look at")
+
+    def test_every_guide_step_is_introduced_by_an_icon(self):
+        guide = PAGE[PAGE.index('<section id="guide">'):]
+        guide = guide[:guide.index("</section>")]
+        heads = guide.count('<div class="chead">')
+        steps = guide.count('<div class="step">')
+        self.assertEqual(steps, heads, "a guide step lost its icon")
+        self.assertGreaterEqual(steps, 5)
+
+
 class TheIconsAreDrawnOnceAndReferenced(unittest.TestCase):
     """
     There are a dozen icons and they are drawn thirty odd times between
