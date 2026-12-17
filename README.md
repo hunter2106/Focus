@@ -88,9 +88,16 @@ reach the PC through a relay. Point the daemon at one:
 sudo tee /etc/focus/relay.json <<< '{"url": "https://YOUR-PROJECT.functions.supabase.co/relay"}'
 ```
 
-Then paste the same address, with `/pc` on the end, into the PC tab on the
-phone. `cloud/README.md` says what it is, what it costs, and what it knows
-about you.
+The phone picks the address up from the PC on its next poll, so there is
+nothing to paste. The PC tab has a field for it anyway, for the case where
+the phone has never reached the PC any other way.
+
+The relay is the only part that costs anything to run, so it is the only
+part with an account behind it. You sign in with Google, on the website or
+in the phone's PC tab, and nothing else in Focus asks for one: the cable and
+your own network work with no internet and no Google. Nothing is refused
+yet, because there is nothing to buy yet. `cloud/README.md` says what the
+relay is, what it costs, what it knows about you, and where the gate is.
 
 ## Using it
 
@@ -160,6 +167,8 @@ Ways out, in order:
 | `android/` | The phone app | Kotlin, Compose |
 | `desktop/` | Daemon, `focusctl`, the timer, the tracker | Python 3.10, no dependencies |
 | `extension/` | Site allowlist enforcement | Chrome MV3, no build step |
+| `cloud/` | The relay, and who is entitled to it | Supabase, Deno, SQL |
+| `docs/` | The website | One HTML file, no build step |
 
 The two halves share no code. `desktop/focus/core/plan.py` mirrors
 `android/.../core/FocusPlan.kt`, and shared JSON fixtures pin the numbers so
