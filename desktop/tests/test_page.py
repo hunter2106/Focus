@@ -975,6 +975,117 @@ class TheLightThemeIsDesignedRatherThanInverted(unittest.TestCase):
         self.assertNotIn("--tone", self.light(), "the mockups were themed by accident")
 
 
+class TheMockupsDoNotFollowTheTheme(unittest.TestCase):
+    """
+    The browser and the extension popup are pictures of somebody else's
+    software, so they keep one set of colours in both themes.
+
+    They keep it by redeclaring the theme's variables on .mock, which
+    fixes every rule inside at once. The failure this guards is the one
+    that shipped: half the rules inside used the theme variables and the
+    background did not, so on a light page the blocked screen stayed dark
+    while its heading and its clock turned dark with the page and
+    disappeared. A rule written next week would do it again.
+    """
+
+    THEMED = {
+        "--ink", "--dim", "--faint", "--panel", "--panel-2",
+        "--hair", "--hair-2", "--bg", "--sunk", "--amber", "--green",
+    }
+
+    def inside_a_mockup(self) -> set:
+        """Every class that appears anywhere inside a .mock element."""
+
+        class Reader(HTMLParser):
+            def __init__(self) -> None:
+                super().__init__(convert_charrefs=True)
+                self.depth = 0
+                self.found: set = set()
+                self.stack: list = []
+
+            def handle_starttag(self, tag, attrs):
+                classes = dict(attrs).get("class", "").split()
+                self.stack.append((tag, "mock" in classes))
+                if self.depth or "mock" in classes:
+                    self.found |= set(classes)
+                if "mock" in classes:
+                    self.depth += 1
+                elif self.depth:
+                    self.depth += 1
+
+            def handle_endtag(self, tag):
+                if self.stack:
+                    self.stack.pop()
+                if self.depth:
+                    self.depth -= 1
+
+        reader = Reader()
+        reader.feed(PAGE)
+        return reader.found - {"mock"}
+
+    def declared(self) -> set:
+        start = PAGE.index("  .mock {")
+        body = PAGE[start:PAGE.index("}", start)]
+        return set(re.findall(r"(--[a-z0-9-]+):", body))
+
+    def test_a_mockup_redeclares_every_theme_colour_it_reaches_for(self):
+        inside = self.inside_a_mockup()
+        self.assertIn("blocked", inside, "the browser mockup is not marked as one")
+        style = PAGE[PAGE.index("<style>"):PAGE.index("</style>")]
+        style = re.sub(r"/\*.*?\*/", "", style, flags=re.DOTALL)
+        declared = self.declared()
+        for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", style):
+            names = set(re.findall(r"\.([a-zA-Z][\w-]*)", selector))
+            if not names or not names <= inside:
+                continue
+            for used in set(re.findall(r"var\((--[a-z0-9-]+)\)", body)) & self.THEMED:
+                with self.subTest(rule=selector.strip()[:48], var=used):
+                    self.assertIn(
+                        used, declared,
+                        "this rule takes a colour from the page's theme, "
+                        "so it changes when the page does",
+                    )
+
+    def test_the_text_in_a_mockup_states_its_own_colour(self):
+        # A heading with no colour of its own inherits the body's, which
+        # is the page's ink and not any variable the rule mentions. That
+        # is how the clock went invisible: nothing in its rule was wrong.
+        for rule in (".blocked h4", ".blocked .clock"):
+            with self.subTest(rule=rule):
+                start = PAGE.index("  " + rule + " {")
+                self.assertIn("color:", PAGE[start:PAGE.index("}", start)],
+                              "this inherits its colour from the page")
+
+
+class AButtonModifierCannotLoseToTheButton(unittest.TestCase):
+    """
+    .bargrab was written bare, tied with .btn on specificity, and lost on
+    source order: a 34px bar button kept the hero's 50px height and was
+    clipped at both edges of a 60px bar. The same trap took .relaygrid
+    earlier in the same afternoon.
+
+    So a modifier on .btn is written .btn.x or scoped to its parent,
+    never bare, and then where it sits in the file stops mattering.
+    """
+
+    def modifiers(self) -> set:
+        found = set()
+        for value in re.findall(r'class="([^"]*\bbtn\b[^"]*)"', PAGE):
+            found |= set(value.split()) - {"btn"}
+        return found
+
+    def test_every_button_modifier_outranks_the_button(self):
+        style = PAGE[PAGE.index("<style>"):PAGE.index("</style>")]
+        for name in sorted(self.modifiers()):
+            bare = re.findall(rf"(?m)^\s*\.{re.escape(name)}(?![\w-])[^{{]*\{{", style)
+            with self.subTest(modifier=name):
+                self.assertEqual(
+                    [], bare,
+                    f".{name} is written bare, so whether it beats .btn "
+                    "depends on which rule happens to come last",
+                )
+
+
 class EveryDownloadPointsAtSomethingReal(unittest.TestCase):
     """
     A download link with last release's version in it is a 404, and it is

@@ -131,10 +131,14 @@
   .bar nav a:hover .ic, .bar nav a[data-here="yes"] .ic { opacity: 1; color: var(--amber); }
   /* Small, because it is a second chance at the thing the page already
      opens with, not the main event. */
-  .bargrab { height: 34px; padding: 0 14px; border-radius: 8px; font-size: 12.5px; box-shadow: none; }
-  .bargrab:hover { box-shadow: none; transform: none; }
-  .bargrab .ic { font-size: 14px; }
-  @media (max-width: 680px) { .bargrab { display: none; } }
+  /* Scoped to the bar on purpose. Written as a bare .bargrab it tied
+     with .btn on specificity and lost on source order, which is how a
+     50px button ended up in a 60px bar, clipped at both edges. */
+  .bar .bargrab { height: 34px; padding: 0 15px; border-radius: 8px; font-size: 12.5px;
+                  font-weight: 700; letter-spacing: 0; box-shadow: none; }
+  .bar .bargrab:hover { box-shadow: none; transform: none; background: #ffa04a; }
+  .bar .bargrab .ic { font-size: 14px; }
+  @media (max-width: 680px) { .bar .bargrab { display: none; } }
 
   /* One button showing the state it is in. */
   .theme { width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--hair-2);
@@ -1062,15 +1066,44 @@
      photographed, so they stay sharp and a test can check the words. */
   .browsers { display: grid; grid-template-columns: 1.35fr 1fr; gap: 20px; align-items: start; }
   @media (max-width: 820px) { .browsers { grid-template-columns: 1fr; } }
+  /* ---- mockups of other people's software ----
+     The browser and the extension popup are pictures of Chrome, the
+     same way the hero is a picture of a laptop. They keep one set of
+     colours in both themes, and they keep it by redeclaring the theme's
+     own variables inside themselves rather than by every inner rule
+     remembering not to use one.
+
+     That last part is the whole point. Half of these rules did use the
+     theme variables, so on a light page the blocked screen kept its
+     hard coded dark background while its heading and its clock turned
+     dark with the page and vanished. Scoping the variables fixes every
+     rule inside at once, including the ones written later.
+
+     The headline colour has to be stated too: h4 and .clock take their
+     colour from the page, which is the body's colour and not a variable
+     any rule here mentions. */
+  .mock {
+    --ink: #f2f5f9;
+    --dim: #9aa3b2;
+    --faint: #78808f;
+    --hair: #26262b;
+    --hair-2: #3a3a42;
+    --panel: #18181b;
+    --panel-2: #212126;
+    --amber: #ff8a1f;
+    --green: #5ddc8b;
+    color: var(--ink);
+  }
   .chrome { border: 1px solid var(--hair); border-radius: 11px; overflow: hidden; background: #18181b; }
   .chrome .tabs { display: flex; align-items: center; gap: 8px; padding: 9px 12px; background: var(--panel-2); border-bottom: 1px solid var(--hair); }
   .chrome .tabs i { width: 9px; height: 9px; border-radius: 50%; background: var(--hair-2); }
   .chrome .url { margin-left: 8px; flex: 1; background: #04050a; border: 1px solid var(--hair); border-radius: 999px; padding: 3px 12px; font-size: 11px; color: var(--faint); }
   .blocked { padding: 42px 24px; text-align: center; font-family: var(--sans); }
-  .blocked h4 { font-size: 19px; margin: 0 0 7px; font-weight: 700; }
+  .blocked h4 { font-size: 19px; margin: 0 0 7px; font-weight: 700; color: var(--ink); }
   .blocked h4 span { color: var(--amber); }
   .blocked p { color: var(--dim); margin: 0; font-size: 13px; }
-  .blocked .clock { font-family: var(--mono); font-size: 40px; font-weight: 800; margin: 16px 0 2px; }
+  .blocked .clock { font-family: var(--mono); font-size: 40px; font-weight: 800; margin: 16px 0 2px;
+                    color: var(--ink); }
   .blocked .meta { font-size: 11.5px; color: var(--faint); }
   .blocked ul { list-style: none; padding: 0; margin: 18px 0 0; display: flex; flex-wrap: wrap; gap: 7px; justify-content: center; }
   .blocked li { background: rgba(255,255,255,.07); border-radius: 999px; padding: 4px 11px; font-size: 11.5px; color: var(--dim); font-family: var(--mono); }
@@ -1135,6 +1168,9 @@
       focus
     </a>
     <nav>
+      <a class="btn solid bargrab" href="#install">
+        <svg class="ic"><use href="#i-download"/></svg>Download
+      </a>
       <a href="#how"><svg class="ic"><use href="#i-clock"/></svg>How</a>
       <a href="#account"><svg class="ic"><use href="#i-cloud"/></svg>Relay</a>
       <a href="#install"><svg class="ic"><use href="#i-download"/></svg>Install</a>
@@ -1145,9 +1181,6 @@
         in a block of its own halfway down the page. The section below
         says what the relay is; this says who you are.
       -->
-      <a class="btn solid bargrab" href="#install">
-        <svg class="ic"><use href="#i-download"/></svg>Download
-      </a>
       <!-- One button, three states, cycling in that order. A pair of
            buttons would need a third for "follow the system", and three
            controls for one setting is how a header starts to look like a
@@ -1818,7 +1851,7 @@ focusctl pair</pre></div>
         <div class="chead"><svg class="ic big"><use href="#i-chrome"/></svg><h3>The browser half</h3></div>
         <p class="line">Chrome allows the task's sites and nothing else. One window can be let through, and the timer says so until you take it back.</p>
         <div class="browsers">
-          <div class="chrome">
+          <div class="mock chrome">
             <div class="tabs"><i></i><i></i><i></i><span class="url">news.example.com</span></div>
             <div class="blocked">
               <h4><span>Focus</span> is holding this</h4>
@@ -1830,7 +1863,7 @@ focusctl pair</pre></div>
               <button type="button">Check again</button>
             </div>
           </div>
-          <div class="popup">
+          <div class="mock popup">
             <div class="ptop"><b>Focus</b> · this window</div>
             <p class="pstate">Focus block, 17:48 left. Nothing is unlocked.</p>
             <button class="pbtn key" type="button">Unlock this window for Claude</button>
