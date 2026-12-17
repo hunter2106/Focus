@@ -166,7 +166,7 @@ The two halves share no code. `desktop/focus/core/plan.py` mirrors
 they cannot drift apart unnoticed.
 
 ```bash
-python3 desktop/tests/run.py                # 1906 tests, no dependencies
+python3 desktop/tests/run.py                # 1913 tests, no dependencies
 ```
 
 ```bash

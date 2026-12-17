@@ -17,6 +17,7 @@ lying.
 import json
 import pathlib
 import re
+from html.parser import HTMLParser
 import unittest
 
 
@@ -265,22 +266,34 @@ class TheHeroShowsTheWindowAtItsRealSize(unittest.TestCase):
         self.assertIn(".stage.out .screen", PAGE, "nothing describes the second state")
         self.assertIn("classList.toggle('out'", PAGE, "nothing moves between them")
 
-    def test_the_picture_comes_before_everything_it_is_selling(self):
-        # The window at its real size is the argument. The version line, the
-        # headline and the download buttons are all things you read once it
-        # has been made, so the page opens on the screen and nothing else.
-        for later in ('class="eyebrow"', "<h1>", 'class="cta"'):
-            with self.subTest(later=later):
-                self.assertLess(
-                    PAGE.index('class="stage"'), PAGE.index(later),
-                    f"the hero's picture has fallen below {later}",
-                )
+    def test_the_headline_names_the_picture_and_the_buttons_follow_it(self):
+        """
+        Headline, then the picture, then the buttons.
+
+        This used to be the other way round, picture first and everything
+        else after it, and it read badly: a headline ranged left under a
+        centred animation looks like a caption that has come loose, and
+        the download buttons ended up a scroll away from the thing they
+        download. The order here is the fix, so it is the order asserted.
+        """
+        order = ('class="eyebrow"', "<h1>", 'class="sub"',
+                 'class="stage"', 'class="herocta"', 'class="cta"')
+        found = [PAGE.index(piece) for piece in order]
+        for before, after, a, b in zip(order, order[1:], found, found[1:]):
+            with self.subTest(pair=f"{before} then {after}"):
+                self.assertLess(a, b, f"{before} no longer comes before {after}")
+
+    def test_the_buttons_are_not_a_scroll_away_from_the_picture(self):
+        # Nothing between the animation and the thing it is selling.
+        between = PAGE[PAGE.index('class="phone"'):PAGE.index('class="cta"')]
+        self.assertNotIn("<section", between, "a section wandered in between")
+        self.assertNotIn("<h2", between, "a heading wandered in between")
 
     def test_the_screen_is_drawn_inside_the_laptop_s_lid(self):
         # The frame is only honest while it holds the thing it frames: a
         # lid that drifts away from the stage is a picture of a laptop with
         # a screenshot beside it.
-        frame = PAGE[PAGE.index('class="laptop"'):PAGE.index('class="hero"')]
+        frame = PAGE[PAGE.index('class="laptop"'):PAGE.index('class="herocta"')]
         self.assertLess(
             frame.index('class="lid"'), frame.index('class="stage"'),
             "the stage is not inside the lid",
@@ -631,7 +644,17 @@ class BothDevicesShowOneSession(unittest.TestCase):
     """
 
     def hero(self) -> str:
-        return PAGE[PAGE.index('class="rig"'):PAGE.index('class="hero"')]
+        """
+        The animation, bounded by its own markup.
+
+        It used to be sliced from the rig to the headline, which quietly
+        became an empty string the day the headline moved above it: every
+        assertion about the two devices then passed over nothing. Bounded
+        by the thing that follows it instead, and asserted to be real.
+        """
+        found = PAGE[PAGE.index('class="rig"'):PAGE.index('class="herocta"')]
+        self.assertGreater(len(found), 2000, "the animation is no longer where this looks")
+        return found
 
     def script(self) -> str:
         return PAGE.split("</script>")[-2]
@@ -812,7 +835,7 @@ class TheAccountPanelSaysWhatTheDatabaseKnows(unittest.TestCase):
         come to different conclusions about the same person.
         """
         self.assertIn('html[data-account="in"] .signin', PAGE)
-        self.assertIn('html[data-account="out"] .whoami', PAGE)
+        self.assertIn('html[data-account="out"] .avatar', PAGE)
         # Set once, in one line, each way.
         self.assertEqual(2, PAGE.count("documentElement.dataset.account"))
 
@@ -823,9 +846,18 @@ class TheAccountPanelSaysWhatTheDatabaseKnows(unittest.TestCase):
 
     def test_signing_in_is_in_the_bar_where_people_look_for_it(self):
         bar = PAGE[PAGE.index("<header>"):PAGE.index("</header>")]
-        for piece in ('id="signin"', 'id="signout"', 'id="acct-email"'):
+        for piece in ('id="signin"', 'id="signout"', 'id="acct-email"', 'id="avatar"'):
             with self.subTest(piece=piece):
                 self.assertIn(piece, bar, "the account control left the bar")
+
+    def test_the_bar_shows_a_letter_and_keeps_the_address_for_the_hover(self):
+        # A bar has room for one letter. Putting the whole address there
+        # was the complaint; putting it nowhere would be worse.
+        self.assertIn("badge.textContent = (email || '?').charAt(0)", PAGE)
+        self.assertIn("badge.title = email", PAGE)
+        # And the menu, which is where somebody checking their account
+        # would look, carries all of it.
+        self.assertIn('class="mmail" id="acct-email"', PAGE)
 
     def test_the_subscribe_button_admits_there_is_nothing_behind_it(self):
         # The worst outcome here is a button that looks like it takes money
@@ -844,6 +876,98 @@ class TheAccountPanelSaysWhatTheDatabaseKnows(unittest.TestCase):
         self.assertIn("provider=google", PAGE)
         self.assertNotIn("scopes=", PAGE, "the page asks Google for more than the default")
         self.assertIn("never leave your own two devices", PAGE)
+
+
+class TheIconsAreDrawnOnceAndReferenced(unittest.TestCase):
+    """
+    There are a dozen icons and they are drawn thirty odd times between
+    them. Pasted at each call site, that is a dozen chances for two copies
+    of the same icon to stop matching, so they are symbols in one sprite
+    and every use is a reference.
+
+    What breaks silently is a reference to a symbol that is not there:
+    nothing errors, nothing logs, the icon is simply absent and the row it
+    was in looks slightly wrong in a way nobody can place.
+    """
+
+    def symbols(self) -> set:
+        return set(re.findall(r'<symbol id="(i-[a-z]+)"', PAGE))
+
+    def uses(self) -> set:
+        return set(re.findall(r'<use[^>]*href="#(i-[a-z]+)"', PAGE))
+
+    def test_every_icon_the_page_asks_for_is_in_the_sprite(self):
+        missing = self.uses() - self.symbols()
+        self.assertEqual(set(), missing, "these icons are referenced and not drawn")
+
+    def test_no_icon_is_drawn_and_never_used(self):
+        # Not a crime, but it is weight in every page load and a sign that
+        # something was meant to be there and is not.
+        spare = self.symbols() - self.uses()
+        self.assertEqual(set(), spare, "these icons are drawn and never used")
+
+    def test_the_icons_are_drawn_once_each(self):
+        for name in self.symbols():
+            with self.subTest(icon=name):
+                self.assertEqual(
+                    1, len(re.findall(rf'<symbol id="{name}"', PAGE)),
+                    "this icon is defined more than once",
+                )
+
+    def test_the_sprite_is_not_shown(self):
+        # Unhidden, it is a column of icons above the header.
+        self.assertIn(".sprite { display: none; }", PAGE)
+
+
+class TheMarkupIsWellFormed(unittest.TestCase):
+    """
+    One misplaced closing tag is how a whole section ends up nested
+    inside the laptop frame, which is a thing the page would still render
+    and nothing else here would notice. This reads it the way a browser
+    does and fails on the mismatch itself.
+    """
+
+    def test_every_tag_closes_the_tag_it_opened(self):
+        void = {
+            "area", "base", "br", "col", "embed", "hr", "img", "input",
+            "link", "meta", "source", "track", "wbr",
+            # svg's own, which are written self closing in this page
+            "use", "path", "circle", "rect", "image", "stop", "ellipse",
+            "line", "polyline", "polygon",
+        }
+
+        class Reader(HTMLParser):
+            def __init__(self) -> None:
+                super().__init__(convert_charrefs=True)
+                self.open: list = []
+                self.wrong: list = []
+
+            def handle_starttag(self, tag, attrs):
+                if tag not in void:
+                    self.open.append((tag, self.getpos()[0]))
+
+            def handle_endtag(self, tag):
+                if tag in void:
+                    return
+                if not self.open:
+                    self.wrong.append(f"line {self.getpos()[0]}: stray </{tag}>")
+                    return
+                was, line = self.open[-1]
+                if was != tag:
+                    self.wrong.append(
+                        f"line {self.getpos()[0]}: </{tag}> closes <{was}> from line {line}",
+                    )
+                    for i in range(len(self.open) - 1, -1, -1):
+                        if self.open[i][0] == tag:
+                            del self.open[i:]
+                            return
+                    return
+                self.open.pop()
+
+        reader = Reader()
+        reader.feed(PAGE)
+        self.assertEqual([], reader.wrong[:5], "the markup does not close cleanly")
+        self.assertEqual([], reader.open, "these tags are never closed")
 
 
 class TheStylesheetStillCoversThePage(unittest.TestCase):

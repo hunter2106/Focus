@@ -50,39 +50,66 @@
   .wrap { max-width: 1120px; margin: 0 auto; padding: 0 28px; }
   .rule { border-top: 1px solid var(--hair); }
 
+  /* ---- icons ----
+     One size and one stroke by default, overridden where a thing is
+     bigger. Stroke rather than fill so they take the colour of whatever
+     they sit in and never need a second version for a dark panel. */
+  .sprite { display: none; }
+  .ic { width: 1em; height: 1em; flex: none; vertical-align: -.14em;
+        fill: none; stroke: currentColor; stroke-width: 1.7;
+        stroke-linecap: round; stroke-linejoin: round; }
+  .ic.big { stroke-width: 1.5; }
+
   /* ---- header ---- */
   header { position: sticky; top: 0; z-index: 30; background: rgba(6,7,10,.86); backdrop-filter: blur(10px); border-bottom: 1px solid var(--hair); }
-  .bar { display: flex; align-items: center; height: 58px; gap: 26px; }
+  .bar { display: flex; align-items: center; height: 60px; gap: 26px; }
   .logo { display: flex; align-items: center; gap: 9px; font-weight: 800; letter-spacing: -.01em; font-size: 15px; }
   .bar nav { margin-left: auto; display: flex; align-items: center; gap: 24px; font-size: 12.5px; color: var(--dim); }
+  .bar nav a:not(.gh) { position: relative; padding: 4px 0; }
   .bar nav a:hover { color: var(--ink); }
+  /* Which part of the page you are in, said by the bar rather than left
+     to be worked out from the scrollbar. */
+  .bar nav a[data-here="yes"] { color: var(--ink); }
+  .bar nav a:not(.gh)::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0;
+                               height: 1.5px; border-radius: 2px; background: var(--amber);
+                               transform: scaleX(0); transform-origin: left; transition: transform .18s; }
+  .bar nav a[data-here="yes"]::after { transform: scaleX(1); }
   .bar .gh { border: 1px solid var(--hair-2); border-radius: 7px; padding: 6px 12px; }
   .bar .gh:hover { border-color: var(--amber); color: var(--amber); }
   @media (max-width: 820px) { .bar nav a:not(.gh) { display: none; } }
 
   /* ---- hero ---- */
-  .hero { padding: 40px 0 0; max-width: 68ch; }
-  @media (max-width: 940px) { .hero { padding: 30px 0 0; } }
-  .herocta { margin-top: 30px; }
+  /* Centred, and above the animation rather than beside it. A headline
+     ranged left under a centred picture reads as a caption that has come
+     loose. */
+  .hero { padding: 48px 0 34px; max-width: 60ch; margin: 0 auto; text-align: center; }
+  @media (max-width: 940px) { .hero { padding: 32px 0 26px; } }
+  .herocta { margin-top: 34px; text-align: center; }
 
   .eyebrow { font-size: 11.5px; letter-spacing: .18em; text-transform: uppercase; color: var(--faint); margin: 0 0 22px; }
   .eyebrow b { color: var(--amber); font-weight: 400; }
   h1 {
     font-family: var(--sans); font-size: clamp(34px, 5vw, 54px); line-height: 1.04;
-    letter-spacing: -.035em; font-weight: 800; margin: 0 0 20px; max-width: 15ch;
+    letter-spacing: -.035em; font-weight: 800; margin: 0 0 18px;
   }
   h1 span { color: var(--amber); }
-  .sub { color: var(--dim); font-size: 15px; max-width: 54ch; margin: 0 0 32px; }
+  .sub { color: var(--dim); font-size: 15.5px; max-width: 50ch; margin: 0 auto; line-height: 1.6; }
 
-  .cta { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-  .btn { display: inline-flex; align-items: center; gap: 10px; height: 46px; padding: 0 20px; border-radius: 8px;
-         font-weight: 700; font-size: 13.5px; letter-spacing: -.01em; border: 1px solid transparent; transition: .15s; }
+  .cta { display: flex; flex-wrap: wrap; gap: 13px; align-items: center; justify-content: center; }
+  .btn { display: inline-flex; align-items: center; gap: 9px; height: 50px; padding: 0 24px; border-radius: 10px;
+         font-weight: 700; font-size: 14px; letter-spacing: -.01em; border: 1px solid transparent; transition: .15s; }
+  .btn .ic { font-size: 17px; stroke-width: 1.9; }
+  .btn.solid { box-shadow: 0 8px 26px rgba(255,138,31,.16); }
+  .btn.solid:hover { transform: translateY(-1px); box-shadow: 0 11px 30px rgba(255,138,31,.24); }
   .btn.solid { background: var(--amber); color: #150a00; }
   .btn.solid:hover { background: #ffa04a; }
   .btn.line { border-color: var(--hair-2); color: var(--ink); background: var(--panel); }
   .btn.line:hover { border-color: var(--amber); color: var(--amber); }
   .btn svg { opacity: .9; }
-  .specs { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 20px; font-size: 11.5px; color: var(--faint); }
+  .specs { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 22px; font-size: 11.5px;
+           color: var(--faint); justify-content: center; align-items: center; }
+  .specs span, .specs a { display: inline-flex; align-items: center; gap: 6px; }
+  .specs .ic { font-size: 13px; opacity: .8; }
   .specs b { color: var(--dim); font-weight: 400; }
   .specs a { color: var(--dim); border-bottom: 1px dashed var(--hair-2); }
 
@@ -582,30 +609,100 @@
      places on the page answer to it: the control in the bar and the
      state in the section. Two scripts setting two flags is how they end
      up disagreeing about whether somebody is signed in. */
-  .acct { display: flex; align-items: center; gap: 12px; }
-  .signin { display: flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 7px;
+  .acct { position: relative; display: flex; align-items: center; }
+  .signin { display: flex; align-items: center; gap: 7px; padding: 6px 13px; border-radius: 999px;
             border: 1px solid var(--hair-2); background: transparent; color: var(--dim);
-            font: inherit; font-size: 12.5px; cursor: pointer; }
+            font: inherit; font-size: 12.5px; cursor: pointer; transition: .16s; }
   .signin:hover { border-color: var(--amber); color: var(--amber); }
-  .whoami { font-weight: 400; color: var(--dim); font-size: 12.5px;
-            max-width: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .signout { padding: 0; border: 0; background: none; color: var(--faint); font: inherit;
-             font-size: 12.5px; cursor: pointer; }
-  .signout:hover { color: var(--amber); }
-  html[data-account="in"] .signin,
-  html[data-account="out"] .whoami,
-  html[data-account="out"] .signout { display: none; }
-  @media (max-width: 820px) { .whoami { display: none; } }
+  /* The whole of an address is too much for a bar, so the bar gets the
+     letter, the hover gets the address, and the click gets both. */
+  .avatar { width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--hair-2);
+            background: linear-gradient(145deg, #2a3140, #171c25); color: var(--ink);
+            font: inherit; font-size: 13px; font-weight: 700; text-transform: uppercase;
+            cursor: pointer; display: grid; place-items: center; transition: .16s; padding: 0; }
+  .avatar:hover, .acct[data-open="yes"] .avatar { border-color: var(--amber); color: var(--amber); }
+  .menu { position: absolute; top: calc(100% + 10px); right: 0; min-width: 232px;
+          border: 1px solid var(--hair-2); border-radius: 11px; background: var(--panel);
+          box-shadow: 0 18px 44px rgba(0,0,0,.55); padding: 6px; z-index: 40;
+          opacity: 0; visibility: hidden; transform: translateY(-5px); transition: .14s; }
+  .acct[data-open="yes"] .menu { opacity: 1; visibility: visible; transform: none; }
+  .menu .mwho { padding: 10px 11px 11px; border-bottom: 1px solid var(--hair); margin-bottom: 6px; }
+  .menu .mlabel { display: block; font-size: 10px; letter-spacing: .16em; text-transform: uppercase;
+                  color: var(--faint); margin-bottom: 4px; }
+  .menu .mmail { font-size: 12.5px; color: var(--ink); font-weight: 400; word-break: break-all; }
+  .menu button, .menu a { display: flex; align-items: center; gap: 9px; width: 100%;
+                          padding: 9px 11px; border: 0; border-radius: 7px; background: none;
+                          color: var(--dim); font: inherit; font-size: 12.5px; cursor: pointer;
+                          text-align: left; }
+  .menu button:hover, .menu a:hover { background: var(--panel-2); color: var(--ink); }
+  html[data-account="in"] .signin, html[data-account="out"] .avatar,
+  html[data-account="out"] .menu { display: none; }
+
+  /* ---- the ladder ----
+     Four lanes, lit in turn, so the order is visible rather than stated.
+     The three free ones fail and cross themselves out; the fourth lights
+     and carries a dot across, which is what paying for it buys. */
+  .relaygrid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr);
+               gap: 30px; align-items: start; }
+  @media (max-width: 940px) { .relaygrid { grid-template-columns: 1fr; } }
+  .ladder { background: #090b10; border: 1px solid var(--hair); border-radius: 11px; padding: 18px; }
+  .ladder svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .ladder text { font-family: var(--mono); }
+  .endicon { fill: none; stroke: var(--dim); stroke-width: 1.5;
+             stroke-linecap: round; stroke-linejoin: round; }
+  .rungicon { fill: none; stroke: currentColor; stroke-width: 1.6;
+              stroke-linecap: round; stroke-linejoin: round; }
+  .rname { font-size: 11.5px; fill: var(--ink); }
+  .rsay { font-size: 10px; fill: var(--faint); }
+  .wire { stroke: var(--hair-2); stroke-width: 1.4; stroke-dasharray: 3 4; }
+  .rung { color: var(--faint); animation: tryit 8s calc(var(--i) * 1.3s) infinite; }
+  .rung .rname { animation: namelit 8s calc(var(--i) * 1.3s) infinite; }
+  .rung .wire { animation: wirelit 8s calc(var(--i) * 1.3s) infinite; }
+  .xout { stroke: #f87171; stroke-width: 2; stroke-linecap: round; opacity: 0;
+          animation: nope 8s calc(var(--i) * 1.3s) infinite; }
+  /* It is tried for a moment, then given up on. */
+  @keyframes tryit { 0%, 3% { color: var(--faint); } 8%, 15% { color: var(--amber); } 22%, 100% { color: var(--faint); } }
+  @keyframes namelit { 0%, 3% { fill: var(--faint); } 8%, 15% { fill: var(--ink); } 22%, 100% { fill: var(--faint); } }
+  @keyframes wirelit {
+    0%, 3% { stroke: var(--hair-2); }
+    8%, 15% { stroke: var(--amber); stroke-dasharray: 3 4; }
+    22%, 100% { stroke: var(--hair); }
+  }
+  @keyframes nope { 0%, 14% { opacity: 0; } 20%, 94% { opacity: .85; } 100% { opacity: 0; } }
+  /* The fourth one works, so it never crosses itself out. */
+  .rung.paid { animation: works 8s 3.9s infinite; }
+  .rung.paid .rname { animation: namelit 8s 3.9s infinite; }
+  .rung.paid .wire { animation: carries 8s 3.9s infinite; }
+  .pip { fill: var(--green); opacity: 0; animation: travel 8s 3.9s infinite; }
+  @keyframes works { 0%, 3% { color: var(--faint); } 8%, 94% { color: var(--green); } 100% { color: var(--faint); } }
+  @keyframes carries {
+    0%, 3% { stroke: var(--hair-2); }
+    8%, 94% { stroke: var(--green); stroke-dasharray: 3 4; }
+    100% { stroke: var(--hair-2); }
+  }
+  @keyframes travel {
+    0%, 6% { opacity: 0; transform: translateX(0); }
+    10% { opacity: 1; transform: translateX(0); }
+    34%, 94% { opacity: 1; transform: translateX(316px); }
+    100% { opacity: 0; transform: translateX(316px); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .rung, .rung .rname, .rung .wire, .xout, .pip { animation: none; }
+    .rung.paid { color: var(--green); }
+    .rung.paid .wire { stroke: var(--green); }
+    .xout { opacity: .85; }
+  }
 
   .account { border: 1px solid var(--hair); border-radius: 12px; background: var(--panel);
-             padding: 20px; max-width: 520px; }
-  .acct-state { display: flex; align-items: baseline; gap: 10px; }
+             padding: 20px; }
+  .acct-state { display: flex; align-items: center; gap: 9px; }
+  .acct-state .ic { font-size: 15px; color: var(--faint); }
   .acct-label { font-size: 11px; letter-spacing: .16em; text-transform: uppercase;
                 color: var(--faint); }
   .acct-state b { font-weight: 400; color: var(--ink); font-size: 13.5px; }
   .acct-says { margin: 8px 0 16px; font-size: 13px; color: var(--dim); max-width: 48ch; }
-  .acct-note { margin: 14px 0 0; color: var(--faint); font-size: 11.5px; line-height: 1.6;
-               max-width: 52ch; }
+  .acct-note { margin: 14px 0 0; color: var(--faint); font-size: 11.5px; line-height: 1.6; }
+  .acct-note .ic { font-size: 13px; }
   /* The one line that changes with what you have paid for, so the one
      line allowed to be coloured. */
   .account[data-paid="yes"] .acct-state b { color: var(--green); }
@@ -616,21 +713,122 @@
 
   /* ---- sections ---- */
   section { padding: 62px 0; border-top: 1px solid var(--hair); }
-  .label { font-size: 11.5px; letter-spacing: .18em; text-transform: uppercase; color: var(--faint); margin-bottom: 14px; }
+  .label { display: flex; align-items: center; gap: 8px; font-size: 11.5px; letter-spacing: .18em;
+           text-transform: uppercase; color: var(--faint); margin-bottom: 14px; }
+  .label .ic { font-size: 14px; color: var(--amber); }
   h2 { font-family: var(--sans); font-size: clamp(22px, 2.8vw, 30px); letter-spacing: -.025em; font-weight: 800; margin: 0 0 12px; }
   .lead { color: var(--dim); margin: 0 0 34px; max-width: 60ch; }
 
   .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 12px; overflow: hidden; }
   @media (max-width: 820px) { .three { grid-template-columns: 1fr; } }
-  .cell { background: var(--panel); padding: 24px; }
+  .cell { background: var(--panel); padding: 22px 22px 24px; }
   .cell .n { font-size: 11px; color: var(--amber); letter-spacing: .16em; margin-bottom: 14px; }
-  .cell h3 { font-family: var(--sans); font-size: 16px; letter-spacing: -.02em; margin: 0 0 8px; font-weight: 700; }
-  .cell p { margin: 0; color: var(--dim); font-size: 13px; }
+  .chead { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+  .chead .ic { font-size: 19px; color: var(--amber); }
+  .cell h3 { font-family: var(--sans); font-size: 16px; letter-spacing: -.02em; margin: 0; font-weight: 700; }
+  .cell p { margin: 14px 0 0; color: var(--dim); font-size: 13px; line-height: 1.6; }
+
+  /* ---- the three little demos ----
+     One 6s loop for all three, so the row reads as one thing moving
+     rather than three animations that happen to share a border. Every
+     piece is drawn from the same palette as the rest of the page; there
+     are no images here, which is why they stay sharp and weigh nothing. */
+  .demo { background: #090b10; border: 1px solid var(--hair); border-radius: 9px;
+          padding: 14px 15px; }
+  .demo svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .demo text { font-family: var(--mono); fill: var(--faint); }
+  .dk { font-size: 12px; fill: var(--dim); }
+  .dv { font-size: 12px; fill: var(--dim); }
+  .dt { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; }
+  .dt.on { fill: var(--amber); }
+  .drule { stroke: var(--hair-2); stroke-width: 1; stroke-dasharray: 2 3; }
+
+  /* 01 · the split */
+  .dbar { fill: var(--amber); width: 0;
+          animation: grow 6s calc(var(--i) * .12s) infinite; }
+  .row:nth-child(2) .dbar { fill: #ffa04a; }
+  .row:nth-child(3) .dbar { fill: #c47a2a; }
+  @keyframes grow {
+    0%, 6% { width: 0; }
+    26%, 82% { width: calc(var(--w) * 1px); }
+    96%, 100% { width: 0; }
+  }
+  .row { animation: fadein 6s calc(var(--i) * .12s) infinite; }
+  @keyframes fadein { 0%, 4% { opacity: .25; } 20%, 88% { opacity: 1; } 100% { opacity: .25; } }
+
+  /* 02 · the freeze */
+  .wbody { fill: var(--panel-2); stroke: var(--hair-2); stroke-width: 1; }
+  .wline { stroke: var(--hair-2); stroke-width: 1; }
+  .wdot { fill: var(--hair-2); }
+  .wname { font-size: 11px; fill: var(--dim); }
+  .wrows path { stroke: var(--hair-2); stroke-width: 5; stroke-linecap: round; }
+  .appwin { animation: shiver 6s infinite; }
+  @keyframes shiver {
+    0%, 30% { transform: none; }
+    34% { transform: translateX(-2px); }
+    38% { transform: translateX(2px); }
+    42%, 100% { transform: none; }
+  }
+  .frost rect { fill: rgba(248,113,113,.10); stroke: rgba(248,113,113,.45); stroke-width: 1; }
+  .frost { opacity: 0; animation: freeze 6s infinite; }
+  .flockicon { fill: none; stroke: #fca5a5; stroke-width: 2;
+               stroke-linecap: round; stroke-linejoin: round;
+               animation: thud 6s infinite; }
+  .fsay { font-size: 9.5px; fill: #fca5a5; letter-spacing: .1em; text-transform: uppercase; }
+  @keyframes freeze { 0%, 34% { opacity: 0; } 46%, 88% { opacity: 1; } 100% { opacity: 0; } }
+  @keyframes thud {
+    0%, 36% { transform: translate(140px, 46px) scale(.5); }
+    48%, 100% { transform: translate(140px, 46px) scale(1); }
+  }
+
+  /* 03 · effort */
+  .trace { fill: none; stroke: var(--green); stroke-width: 1.8; stroke-linecap: round;
+           stroke-linejoin: round; stroke-dasharray: 420; stroke-dashoffset: 420;
+           animation: draw 6s infinite; }
+  @keyframes draw {
+    0%, 4% { stroke-dashoffset: 420; stroke: var(--green); }
+    62% { stroke-dashoffset: 0; stroke: var(--green); }
+    76%, 92% { stroke-dashoffset: 0; stroke: var(--faint); }
+    100% { stroke-dashoffset: 420; stroke: var(--faint); }
+  }
+  .sweep { display: none; }
+  .head { display: none; }
+  .verdict text { font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; }
+  .verdict .go { fill: var(--green); animation: swapout 6s infinite; }
+  .verdict .stop { fill: var(--amber); opacity: 0; animation: swapin 6s infinite; }
+  @keyframes swapout { 0%, 64% { opacity: 1; } 72%, 100% { opacity: 0; } }
+  @keyframes swapin { 0%, 66% { opacity: 0; } 76%, 96% { opacity: 1; } 100% { opacity: 0; } }
+
+  @media (prefers-reduced-motion: reduce) {
+    .dbar, .row, .appwin, .frost, .flockicon, .trace, .verdict .go, .verdict .stop { animation: none; }
+    .dbar { width: calc(var(--w) * 1px); }
+    .frost { opacity: 1; }
+    .flockicon { transform: translate(140px, 46px); }
+    .trace { stroke-dashoffset: 0; }
+    .verdict .stop { opacity: 0; }
+  }
+
+  /* ---- the order the pieces go in ----
+     Four boxes and three arrows, because the commands below say how and
+     this says what order, which is the half people get wrong. */
+  .flow { display: flex; align-items: stretch; gap: 10px; margin-bottom: 26px; flex-wrap: wrap; }
+  .fstep { flex: 1 1 150px; display: flex; flex-direction: column; gap: 5px;
+           border: 1px solid var(--hair); border-radius: 10px; background: var(--panel);
+           padding: 15px 16px; }
+  .fstep .ic { font-size: 20px; color: var(--amber); margin-bottom: 4px; }
+  .fstep b { font-size: 13.5px; color: var(--ink); font-weight: 700; }
+  .fstep span { font-size: 11.5px; color: var(--faint); }
+  .fstep.done { border-color: rgba(93,220,139,.3); }
+  .fstep.done .ic { color: var(--green); }
+  .farrow { font-size: 17px; color: var(--hair-2); align-self: center; flex: none; }
+  @media (max-width: 820px) { .farrow { transform: rotate(90deg); } }
 
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
   @media (max-width: 820px) { .two { grid-template-columns: 1fr; } }
   .card { border: 1px solid var(--hair); border-radius: 12px; background: var(--panel); padding: 24px; }
-  .card .head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 20px; }
+  .card .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+  .card .head h3 { display: flex; align-items: center; gap: 8px; }
+  .card .head .ic { font-size: 17px; color: var(--amber); }
   .card h3 { font-family: var(--sans); font-size: 17px; letter-spacing: -.02em; margin: 0; font-weight: 700; }
   .card .head span { font-size: 11px; color: var(--faint); }
   ol.steps { counter-reset: s; list-style: none; margin: 0; padding: 0; }
@@ -643,7 +841,8 @@
   .code { position: relative; margin-top: 9px; }
   .code pre { margin: 0; padding: 12px 46px 12px 14px; background: #04050800; border: 1px solid var(--hair);
               border-radius: 8px; font-size: 12.5px; line-height: 1.7; overflow-x: auto; color: #cbd4e2; background: #04050a; }
-  .copy { position: absolute; top: 7px; right: 7px; border: 1px solid var(--hair-2); background: var(--panel-2);
+  .copy { display: inline-flex; align-items: center; gap: 5px;
+          position: absolute; top: 7px; right: 7px; border: 1px solid var(--hair-2); background: var(--panel-2);
           color: var(--faint); border-radius: 6px; font-family: var(--mono); font-size: 10px; padding: 3px 7px; cursor: pointer; }
   .copy:hover { color: var(--amber); border-color: var(--amber); }
 
@@ -657,6 +856,7 @@
 
   .notes { display: flex; flex-wrap: wrap; gap: 10px; }
   .note { border: 1px solid var(--hair); border-radius: 8px; padding: 12px 14px; font-size: 12px; color: var(--dim); background: var(--panel); flex: 1 1 240px; }
+  .note b .ic { font-size: 13px; color: var(--amber); }
   .note b { color: var(--ink); display: block; margin-bottom: 3px; font-size: 12px; }
 
 
@@ -742,6 +942,34 @@
 </head>
 <body>
 
+<!-- The icons, defined once and used by reference.
+     A <symbol> drawn with <use> rather than the same path pasted at every
+     call site: there are a dozen of these and they are drawn thirty odd
+     times between them, so a copy per use is a dozen chances for two of
+     them to stop matching. One stroke width, one grid, one place to
+     change them. -->
+<svg class="sprite" aria-hidden="true" focusable="false"><defs>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="10.5" width="16" height="10" rx="2.5"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/><circle cx="12" cy="15.5" r="1.4" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 5.5h3"/></symbol>
+  <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="4.5" width="16" height="11" rx="1.6"/><path d="M2 19.5h20"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2.5 8.8a14 14 0 0 1 19 0"/><path d="M6 12.4a9 9 0 0 1 12 0"/><path d="M9.3 16a4.3 4.3 0 0 1 5.4 0"/><circle cx="12" cy="19.4" r="1.1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-cable" viewBox="0 0 24 24"><path d="M7 3v5"/><path d="M11 3v5"/><path d="M5 8h8v4a4 4 0 0 1-4 4 4 4 0 0 0-4 4v1"/><path d="M15 21v-5"/><path d="M19 21v-5"/><path d="M13 16h8v-4a4 4 0 0 0-4-4 4 4 0 0 1-4-4V3"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M6.5 18.5A4.5 4.5 0 0 1 6 9.6a6 6 0 0 1 11.6-1.2 4.1 4.1 0 0 1-.6 10.1z"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.6" cy="6.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="4.6" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="4.6" cy="17.5" r="1.3" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-cursor" viewBox="0 0 24 24"><path d="M5 3l6.4 17 2.6-7.2 7.2-2.6z"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5"/><path d="M4 20h16"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="M7 10l2.6 2.4L7 14.8"/><path d="M12.6 15h4.4"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="12" height="12" rx="2"/><path d="M15.5 5.5h-10a2 2 0 0 0-2 2v10"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m0 0l-5.5-5.5M19 12l-5.5 5.5"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2.6l8 3v6.2c0 4.8-3.3 8.4-8 9.6-4.7-1.2-8-4.8-8-9.6V5.6z"/><path d="M8.6 12.2l2.4 2.4 4.4-5"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="14.5" r="4"/><path d="M10.6 11.9L20 2.6"/><path d="M16.4 6.8l2.6 2.6"/></symbol>
+  <symbol id="i-chrome" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.6"/><path d="M14.6 9.2H21M9.4 13.8L6.2 19.4M14.6 13.8l-3.2 5.6"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M12 2.8l8 4.4v9.6l-8 4.4-8-4.4V7.2z"/><path d="M4.3 7.4L12 11.7l7.7-4.3M12 11.7V21"/></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v9"/><path d="M6.6 6.6a8 8 0 1 0 10.8 0"/></symbol>
+</defs></svg>
+
+
 <header>
   <div class="wrap bar">
     <a class="logo" href="#top">
@@ -761,13 +989,23 @@
         in a block of its own halfway down the page. The section below
         says what the relay is; this says who you are.
       -->
-      <span class="acct">
+      <span class="acct" id="acct" data-open="no">
         <button class="signin" type="button" id="signin">
           <svg width="13" height="13" viewBox="0 0 48 48" aria-hidden="true"><path fill="#4285f4" d="M45 24c0-1.6-.1-2.7-.4-3.9H24v7.1h12c-.2 1.9-1.5 4.7-4.4 6.6l6.8 5.2c4-3.7 6.6-9.1 6.6-15z"/><path fill="#34a853" d="M24 46c5.9 0 10.9-2 14.5-5.3l-6.9-5.3c-1.8 1.3-4.3 2.2-7.6 2.2-5.8 0-10.7-3.8-12.5-9.1l-7.1 5.5C8 41.2 15.4 46 24 46z"/><path fill="#fbbc05" d="M11.5 28.5c-.5-1.4-.7-2.9-.7-4.5s.3-3.1.7-4.5l-7.1-5.5C2.9 17 2 20.4 2 24s.9 7 2.4 10z"/><path fill="#ea4335" d="M24 9.5c4.1 0 6.9 1.8 8.5 3.3l6.2-6C34.9 3.4 29.9 1 24 1 15.4 1 8 5.8 4.4 14l7.1 5.5C13.3 14.2 18.2 9.5 24 9.5z"/></svg>
           Sign in
         </button>
-        <b class="whoami" id="acct-email"></b>
-        <button class="signout" type="button" id="signout">Sign out</button>
+        <button class="avatar" type="button" id="avatar" aria-haspopup="menu"
+                aria-expanded="false" title="">?</button>
+        <div class="menu" role="menu">
+          <div class="mwho">
+            <span class="mlabel">Signed in as</span>
+            <span class="mmail" id="acct-email"></span>
+          </div>
+          <a href="#account" role="menuitem"><svg class="ic"><use href="#i-cloud"/></svg>Your relay</a>
+          <button type="button" id="signout" role="menuitem">
+            <svg class="ic"><use href="#i-power"/></svg>Sign out
+          </button>
+        </div>
       </span>
     </nav>
   </div>
@@ -775,6 +1013,12 @@
 
 <main id="top">
   <div class="wrap">
+    <div class="hero">
+      <p class="eyebrow">[ <b>v0.1.0</b> · android + linux · mit ]</p>
+      <h1>The timer only moves while you <span>work</span>.</h1>
+      <p class="sub">One session on your phone and your PC at once. Blocked apps are frozen by the kernel, not asked to close.</p>
+    </div>
+
     <!-- The timer at the size it takes on a screen, and then a whole
          session running on both devices at once. What a screenshot cannot
          say is all of the motion: that three of these windows will not
@@ -969,135 +1213,237 @@
       </div>
     </div>
 
-    <div class="hero">
-      <p class="eyebrow">[ <b>v0.1.0</b> · android + linux · mit ]</p>
-      <h1>The timer only moves while you <span>work</span>.</h1>
-      <p class="sub">
-        One pomodoro session on your phone and your PC at once. Blocked apps are frozen
-        by the kernel, not asked to close. Sit still and the block does not end.
-      </p>
-    </div>
-
     <div class="herocta">
       <div class="cta">
         <a class="btn solid" href="https://github.com/hunter2106/Focus/releases/download/v0.1.0/focus-android-0.1.0.apk">
+          <svg class="ic"><use href="#i-phone"/></svg>
           Download APK
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 3v13m0 0l-5-5m5 5l5-5M4 21h16"/></svg>
         </a>
         <a class="btn line" href="https://github.com/hunter2106/Focus/releases/download/v0.1.0/focus-linux-0.1.0.tar.gz">
+          <svg class="ic"><use href="#i-laptop"/></svg>
           Download for Linux
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 3v13m0 0l-5-5m5 5l5-5M4 21h16"/></svg>
         </a>
       </div>
       <div class="specs">
-        <span><b>apk</b> 35.2 MiB · android 12+</span>
-        <span><b>tar.gz</b> 395 KiB · ubuntu 22.04+</span>
-        <a href="https://github.com/hunter2106/Focus/releases/download/v0.1.0/SHA256SUMS.txt">sha256</a>
+        <span><svg class="ic"><use href="#i-box"/></svg><b>apk</b> 35.2 MiB · android 12+</span>
+        <span><svg class="ic"><use href="#i-box"/></svg><b>tar.gz</b> 395 KiB · ubuntu 22.04+</span>
+        <a href="https://github.com/hunter2106/Focus/releases/download/v0.1.0/SHA256SUMS.txt"><svg class="ic"><use href="#i-shield"/></svg>sha256</a>
       </div>
-    </div>
-  </div>
-
-  <div class="wrap" style="padding-bottom:62px">
-    <div class="term">
-      <div class="top"><i></i><i></i><i></i><span>focusctl status · a real session, four minutes in</span></div>
-<pre><span class="p">$</span> focusctl status
-  session       Study
-  phase         focus 1 of 7
-  work left     <span class="k">17:48</span>
-  effort done   7:12
-  clock         <span class="k">Waiting on you</span> · nothing counted for 34s
-  blocking      discord, telegram-desktop, slack, vlc
-
-<span class="c"># twenty seconds of typing later</span>
-  work left     <span class="k">17:28</span>
-  effort done   7:32
-  clock         <span class="p">Counting while you work</span></pre>
     </div>
   </div>
 
   <section id="how">
     <div class="wrap">
-      <p class="label">[ how it works ]</p>
+      <p class="label"><svg class="ic"><use href="#i-clock"/></svg> how it works</p>
       <h2>Three mechanisms, one session.</h2>
       <p class="lead">Both devices derive everything from the same three numbers, so losing the connection unblocks nothing.</p>
       <div class="three">
+
         <div class="cell">
-          <div class="n">01</div>
-          <h3>Say what today is for</h3>
-          <p>A list of tasks and one total. Give a task two hours by hand, or let the split work it out.</p>
+          <div class="chead"><svg class="ic big"><use href="#i-list"/></svg><h3>Say what today is for</h3></div>
+          <!-- The split, doing its one job: hours in at the bottom, shares
+               worked out above. Drawn rather than described, because the
+               sentence that describes it is longer than the picture. -->
+          <div class="demo">
+            <svg viewBox="0 0 280 104" role="img" aria-label="Six hours split across three tasks">
+              <g class="row" style="--i:0">
+                <text class="dk" x="0" y="15">Study</text>
+                <rect class="dbar" x="76" y="6" height="11" rx="5.5" style="--w:66"/>
+                <text class="dv" x="280" y="15" text-anchor="end">2:00</text>
+              </g>
+              <g class="row" style="--i:1">
+                <text class="dk" x="0" y="43">Code</text>
+                <rect class="dbar" x="76" y="34" height="11" rx="5.5" style="--w:99"/>
+                <text class="dv" x="280" y="43" text-anchor="end">3:00</text>
+              </g>
+              <g class="row" style="--i:2">
+                <text class="dk" x="0" y="71">Read</text>
+                <rect class="dbar" x="76" y="62" height="11" rx="5.5" style="--w:33"/>
+                <text class="dv" x="280" y="71" text-anchor="end">1:00</text>
+              </g>
+              <path class="drule" d="M0 84h280"/>
+              <text class="dt" x="0" y="100">the day</text>
+              <text class="dt on" x="280" y="100" text-anchor="end">6:00</text>
+            </svg>
+          </div>
+          <p>A list of tasks and one total. By hand, or let the split work it out.</p>
         </div>
+
         <div class="cell">
-          <div class="n">02</div>
-          <h3>The block is real</h3>
-          <p>On Linux the app is frozen in a root owned cgroup and you cannot thaw it. On Android it is covered the moment it opens.</p>
+          <div class="chead"><svg class="ic big"><use href="#i-lock"/></svg><h3>The block is real</h3></div>
+          <!-- What "frozen" means, shown as the thing it happens to. The
+               window does not close and does not ask: it stops. -->
+          <div class="demo">
+            <svg viewBox="0 0 280 104" role="img" aria-label="An app window frozen by the kernel">
+              <g class="appwin">
+                <rect class="wbody" x="24" y="12" width="232" height="80" rx="8"/>
+                <path class="wline" d="M24 32h232"/>
+                <circle class="wdot" cx="38" cy="22" r="3"/>
+                <circle class="wdot" cx="50" cy="22" r="3"/>
+                <circle class="wdot" cx="62" cy="22" r="3"/>
+                <text class="wname" x="76" y="26">discord</text>
+                <g class="wrows">
+                  <path d="M40 48h120M40 60h170M40 72h92"/>
+                </g>
+              </g>
+              <g class="frost">
+                <rect x="24" y="12" width="232" height="80" rx="8"/>
+                <use class="flockicon" href="#i-lock" x="-11" y="-11" width="22" height="22"/>
+                <text class="fsay" x="140" y="78" text-anchor="middle">sigstop · root owned cgroup</text>
+              </g>
+            </svg>
+          </div>
+          <p>Frozen in a cgroup you do not own. On Android, covered the moment it opens.</p>
         </div>
+
         <div class="cell">
-          <div class="n">03</div>
-          <h3>Effort, not attendance</h3>
-          <p>Keyboard, mouse and touch, from either device. Fifteen seconds of stillness counts as away.</p>
+          <div class="chead"><svg class="ic big"><use href="#i-cursor"/></svg><h3>Effort, not attendance</h3></div>
+          <!-- The clock's own rule, as a trace: it counts while the line
+               moves and stops fifteen seconds after it flattens. -->
+          <div class="demo">
+            <svg viewBox="0 0 280 104" role="img" aria-label="The clock stops when the input stops">
+              <path class="trace" d="M4 58 L22 40 L34 66 L50 36 L64 62 L78 42 L94 64 L108 38 L124 60 L138 44 L152 58 L166 50 L178 58 L280 58"/>
+              <g class="sweep"><rect x="0" y="0" width="280" height="104"/></g>
+              <circle class="head" cx="0" cy="0" r="3.4"/>
+              <g class="verdict">
+                <text class="go" x="4" y="92">counting while you work</text>
+                <text class="stop" x="4" y="92">waiting on you · 15s still</text>
+              </g>
+              <text class="dt" x="276" y="22" text-anchor="end">keyboard · mouse · touch</text>
+            </svg>
+          </div>
+          <p>From either device. Fifteen seconds of stillness counts as away.</p>
         </div>
+
       </div>
     </div>
   </section>
 
   <!-- The one part of this that needs an account, and the only part that
        costs anything to run. Everything local is free and stays account
-       free: the cable and your own wifi work with no internet and no
-       Google, so signing in is asked for by the rendezvous and by nothing
-       else. -->
-  <!-- The one part of this that needs an account, and the only part that
-       costs anything to run. Everything local is free and stays account
        free, which is why nothing else on this page mentions signing in. -->
   <section id="account">
     <div class="wrap">
-      <p class="label">[ reaching it from anywhere ]</p>
+      <p class="label"><svg class="ic"><use href="#i-cloud"/></svg> reaching it from anywhere</p>
       <h2>Out of the house, no cable.</h2>
-      <p class="lead">The cable and your own wifi are tried first and cost nothing. The relay is the fourth way in, for when neither is there, and the only part that runs on somebody else's computer.</p>
+      <p class="lead">Your phone tries four ways to your PC, in order, and stops at the first that answers.</p>
 
-      <div class="account" id="account-panel">
-        <div class="acct-state">
-          <span class="acct-label">Relay</span>
-          <b id="acct-status">Off</b>
+      <div class="relaygrid">
+        <!-- The ladder, which is the whole idea: three rungs that cost
+             nothing and need no account, and one that does. Watching it
+             fall through says more than a paragraph saying it falls
+             through. -->
+        <div class="ladder">
+          <svg viewBox="0 0 440 232" role="img" aria-label="The four ways the phone reaches the PC, tried in order">
+            <g transform="translate(16 86)">
+              <use class="endicon" href="#i-phone" width="34" height="34"/>
+              <text class="dt" x="17" y="52" text-anchor="middle">phone</text>
+            </g>
+            <g transform="translate(390 86)">
+              <use class="endicon" href="#i-laptop" width="34" height="34"/>
+              <text class="dt" x="17" y="52" text-anchor="middle">your pc</text>
+            </g>
+
+            <g class="rung" style="--i:0">
+              <path class="wire" d="M62 22h316"/>
+              <use class="rungicon" href="#i-cable" x="62" y="2" width="15" height="15"/>
+              <text class="rname" x="84" y="14">usb cable</text>
+              <text class="rsay" x="378" y="14" text-anchor="end">fastest · no network at all</text>
+              <path class="xout" d="M213 15l14 14M227 15l-14 14"/>
+            </g>
+            <g class="rung" style="--i:1">
+              <path class="wire" d="M62 74h316"/>
+              <use class="rungicon" href="#i-wifi" x="62" y="54" width="15" height="15"/>
+              <text class="rname" x="84" y="66">the address it knows</text>
+              <text class="rsay" x="378" y="66" text-anchor="end">your own wifi</text>
+              <path class="xout" d="M213 67l14 14M227 67l-14 14"/>
+            </g>
+            <g class="rung" style="--i:2">
+              <path class="wire" d="M62 126h316"/>
+              <use class="rungicon" href="#i-key" x="62" y="106" width="15" height="15"/>
+              <text class="rname" x="84" y="118">a look round the network</text>
+              <text class="rsay" x="378" y="118" text-anchor="end">if the address moved</text>
+              <path class="xout" d="M213 119l14 14M227 119l-14 14"/>
+            </g>
+            <g class="rung paid" style="--i:3">
+              <path class="wire" d="M62 178h316"/>
+              <use class="rungicon" href="#i-cloud" x="62" y="158" width="15" height="15"/>
+              <text class="rname" x="84" y="170">the relay</text>
+              <text class="rsay" x="378" y="170" text-anchor="end">anywhere · needs an account</text>
+              <circle class="pip" cx="62" cy="178" r="3.6"/>
+            </g>
+          </svg>
         </div>
-        <p class="acct-says" id="acct-says">Sign in to see what your account has.</p>
-        <button class="btn solid" type="button" id="subscribe">Subscribe</button>
-        <p class="acct-note" id="acct-soon">Free while it is being built. Signing in tells this page your email address and nothing else: your tasks, your hours and what you block never leave your own two devices.</p>
+
+        <div class="account" id="account-panel">
+          <div class="acct-state">
+            <svg class="ic"><use href="#i-cloud"/></svg>
+            <span class="acct-label">Relay</span>
+            <b id="acct-status">Off</b>
+          </div>
+          <p class="acct-says" id="acct-says">Sign in to see what your account has.</p>
+          <button class="btn solid" type="button" id="subscribe">
+            <svg class="ic"><use href="#i-arrow"/></svg>Subscribe
+          </button>
+          <p class="acct-note" id="acct-soon"><svg class="ic"><use href="#i-shield"/></svg> Free while it is being built. Signing in tells this page your email address and nothing else: your tasks, your hours and what you block never leave your own two devices.</p>
+        </div>
       </div>
     </div>
   </section>
 
   <section id="install">
     <div class="wrap">
-      <p class="label">[ install ]</p>
+      <p class="label"><svg class="ic"><use href="#i-download"/></svg> install</p>
       <h2>No installer, three places.</h2>
+      <p class="lead">Every command below says what it does. Nothing here builds anything.</p>
+
+      <!-- The three pieces and the order they go in, before the commands,
+           because the commands are the easy part: knowing that the phone
+           is paired from the PC and not the other way round is the part
+           people get wrong. -->
+      <div class="flow">
+        <div class="fstep"><svg class="ic big"><use href="#i-laptop"/></svg><b>PC</b><span>daemon + window</span></div>
+        <svg class="ic farrow"><use href="#i-arrow"/></svg>
+        <div class="fstep"><svg class="ic big"><use href="#i-phone"/></svg><b>Phone</b><span>apk + accessibility</span></div>
+        <svg class="ic farrow"><use href="#i-arrow"/></svg>
+        <div class="fstep"><svg class="ic big"><use href="#i-chrome"/></svg><b>Chrome</b><span>unpacked extension</span></div>
+        <svg class="ic farrow"><use href="#i-arrow"/></svg>
+        <div class="fstep done"><svg class="ic big"><use href="#i-key"/></svg><b>Pair</b><span>six digits, from the PC</span></div>
+      </div>
+
       <div class="two">
         <div class="card">
-          <div class="head"><h3>Linux</h3><span>ubuntu 22.04+ · gnome · python 3.10+</span></div>
+          <div class="head"><h3><svg class="ic"><use href="#i-laptop"/></svg> Linux</h3><span>ubuntu 22.04+ · gnome · python 3.10+</span></div>
           <ol class="steps">
             <li><b>Unpack it.</b>
-              <div class="code"><button class="copy" type="button">copy</button><pre>tar xzf focus-linux-0.1.0.tar.gz &amp;&amp; cd focus-0.1.0</pre></div>
+              <div class="code"><button class="copy" type="button"><svg class="ic"><use href="#i-copy"/></svg><span>copy</span></button><pre><span class="c"># unpack the release and step into it</span>
+tar xzf focus-linux-0.1.0.tar.gz &amp;&amp; cd focus-0.1.0</pre></div>
             </li>
             <li><b>Install the daemon and the window.</b>
-              <div class="code"><button class="copy" type="button">copy</button><pre>sudo desktop/packaging/install.sh
+              <div class="code"><button class="copy" type="button"><svg class="ic"><use href="#i-copy"/></svg><span>copy</span></button><pre><span class="c"># puts focusctl, the daemon and the window in place</span>
+sudo desktop/packaging/install.sh
+<span class="c"># start it now, and on every boot from here</span>
 sudo systemctl enable --now focus-daemon</pre></div>
             </li>
             <li><b>Open it.</b> Focus is in the app drawer, or run it.
-              <div class="code"><button class="copy" type="button">copy</button><pre>focus-overlay &amp;</pre></div>
+              <div class="code"><button class="copy" type="button"><svg class="ic"><use href="#i-copy"/></svg><span>copy</span></button><pre><span class="c"># the floating timer, which is the app</span>
+focus-overlay &amp;</pre></div>
             </li>
           </ol>
         </div>
 
         <div class="card">
-          <div class="head"><h3>Android &amp; Chrome</h3><span>android 12+ · mv3</span></div>
+          <div class="head"><h3><svg class="ic"><use href="#i-phone"/></svg> Android &amp; Chrome</h3><span>android 12+ · mv3</span></div>
           <ol class="steps">
             <li><b>Sideload the APK</b>, then turn on the accessibility service and uninstall protection in the app's Setup tab.</li>
             <li><b>Load <code>extension/</code> unpacked</b> at <code>chrome://extensions</code>. No build step.</li>
-            <li><b>Pair the phone.</b> It prints the address and token the Setup tab asks for.
-              <div class="code"><button class="copy" type="button">copy</button><pre>focusctl pair</pre></div>
+            <li><b>Pair the phone from the PC.</b> It prints six digits; type them into the phone's Setup tab.
+              <div class="code"><button class="copy" type="button"><svg class="ic"><use href="#i-copy"/></svg><span>copy</span></button><pre><span class="c"># opens a two minute window and prints the code</span>
+focusctl pair</pre></div>
             </li>
           </ol>
           <div class="notes" style="margin-top:18px">
-            <div class="note"><b>Debug signed</b>An accessibility blocker cannot go on the Play Store, so sideloading is the only route.</div>
+            <div class="note"><b><svg class="ic"><use href="#i-shield"/></svg> Debug signed</b>An accessibility blocker cannot go on the Play Store, so sideloading is the only route.</div>
           </div>
         </div>
       </div>
@@ -1106,7 +1452,7 @@ sudo systemctl enable --now focus-daemon</pre></div>
 
   <section id="guide">
     <div class="wrap">
-      <p class="label">[ guide ]</p>
+      <p class="label"><svg class="ic"><use href="#i-terminal"/></svg> guide</p>
       <h2>Everything is in the window.</h2>
       <p class="lead">The floating timer is the app. Every step below is a click in it; the terminal is there if you prefer it.</p>
 
@@ -1321,6 +1667,24 @@ sudo systemctl enable --now focus-daemon</pre></div>
   </section>
 </main>
 
+  <div class="wrap" style="padding-bottom:62px">
+    <div class="term">
+      <div class="top"><i></i><i></i><i></i><span>focusctl status · a real session, four minutes in</span></div>
+<pre><span class="p">$</span> focusctl status
+  session       Study
+  phase         focus 1 of 7
+  work left     <span class="k">17:48</span>
+  effort done   7:12
+  clock         <span class="k">Waiting on you</span> · nothing counted for 34s
+  blocking      discord, telegram-desktop, slack, vlc
+
+<span class="c"># twenty seconds of typing later</span>
+  work left     <span class="k">17:28</span>
+  effort done   7:32
+  clock         <span class="p">Counting while you work</span></pre>
+    </div>
+  </div>
+
 <footer class="wrap">
   <div class="fbar">
     <span>built for one motorola edge 60 pro and one ubuntu laptop</span>
@@ -1460,6 +1824,7 @@ sudo systemctl enable --now focus-daemon</pre></div>
 
     function signedOut() {
       document.documentElement.dataset.account = 'out';
+      document.getElementById('acct').dataset.open = 'no';
       panel.removeAttribute('data-paid');
       document.getElementById('acct-email').textContent = '';
       say('Off', 'Sign in to see what your account has.');
@@ -1488,13 +1853,14 @@ sudo systemctl enable --now focus-daemon</pre></div>
         say('Unknown', 'Could not reach the account service just now.');
         return;
       }
-      // The part before the @, because the bar is a bar and the domain
-      // is the half of an address nobody needs to recognise themselves
-      // by. The whole of it is on the title, for anybody who does.
+      // A bar has room for one letter. The address is on the hover and
+      // in the menu, which is where somebody checking which account they
+      // are on would look for it.
       var email = (person && person.email) || '';
-      var name = document.getElementById('acct-email');
-      name.textContent = email ? email.split('@')[0] : 'signed in';
-      name.title = email;
+      document.getElementById('acct-email').textContent = email || 'your Google account';
+      var badge = document.getElementById('avatar');
+      badge.textContent = (email || '?').charAt(0);
+      badge.title = email;
       // No row is not an error. It is what an account that has never
       // subscribed looks like, and it means exactly what "none" means.
       var status = (row && row.status) || 'none';
@@ -1517,6 +1883,33 @@ sudo systemctl enable --now focus-daemon</pre></div>
         if (trouble) say('Off', trouble);
       }
     }
+
+    // The menu. Opened by the avatar, closed by anything else, because a
+    // panel that only closes by its own button is one somebody leaves
+    // open over the rest of the page.
+    var acct = document.getElementById('acct');
+    var badge = document.getElementById('avatar');
+    badge.addEventListener('click', function (event) {
+      event.stopPropagation();
+      var open = acct.dataset.open !== 'yes';
+      acct.dataset.open = open ? 'yes' : 'no';
+      badge.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    document.addEventListener('click', function () {
+      acct.dataset.open = 'no';
+      badge.setAttribute('aria-expanded', 'false');
+    });
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape') {
+        acct.dataset.open = 'no';
+        badge.setAttribute('aria-expanded', 'false');
+      }
+    });
+    acct.querySelector('.menu').addEventListener('click', function (event) {
+      // Clicks inside it are its own; only Sign out and the link close it.
+      if (event.target.closest('a, button')) return;
+      event.stopPropagation();
+    });
 
     document.getElementById('signin').addEventListener('click', function () {
       // Back to this page, without the fragment: Supabase appends its own.
@@ -1546,6 +1939,40 @@ sudo systemctl enable --now focus-daemon</pre></div>
     });
 
     show();
+  })();
+</script>
+
+<script>
+  // Which section the bar should be pointing at.
+  //
+  // An observer rather than a scroll handler: the browser works out what
+  // is on screen, and a scroll handler that recalculates four rectangles
+  // on every frame is the usual way a page like this starts to feel
+  // heavy on a phone.
+  (function () {
+    var links = {};
+    document.querySelectorAll('.bar nav a[href^="#"]').forEach(function (link) {
+      links[link.getAttribute('href').slice(1)] = link;
+    });
+    var sections = Object.keys(links)
+      .map(function (id) { return document.getElementById(id); })
+      .filter(Boolean);
+    if (!sections.length || !window.IntersectionObserver) return;
+
+    var seen = {};
+    var watch = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) { seen[entry.target.id] = entry.intersectionRatio; });
+      // The one showing most of itself, so a long section does not lose
+      // to the inch of the next one creeping in at the bottom.
+      var best = '', most = 0;
+      Object.keys(seen).forEach(function (id) {
+        if (seen[id] > most) { most = seen[id]; best = id; }
+      });
+      Object.keys(links).forEach(function (id) {
+        links[id].dataset.here = (id === best && most > 0.08) ? 'yes' : 'no';
+      });
+    }, { threshold: [0, .08, .25, .5, .75, 1], rootMargin: '-60px 0px 0px 0px' });
+    sections.forEach(function (section) { watch.observe(section); });
   })();
 </script>
 
@@ -1922,10 +2349,21 @@ sudo systemctl enable --now focus-daemon</pre></div>
       var text = clone.textContent.split('\n').map(function (l) { return l.trim(); })
                       .filter(function (l) { return l.length; }).join('\n');
       navigator.clipboard.writeText(text).then(function () {
-        var was = button.textContent;
-        button.textContent = 'copied';
-        setTimeout(function () { button.textContent = was; }, 1400);
-      }, function () { button.textContent = 'ctrl+c'; });
+        // The word only, so the icon beside it survives the swap.
+        var word = button.querySelector('span') || button;
+        var was = word.textContent;
+        word.textContent = 'copied';
+        setTimeout(function () { word.textContent = was; }, 1200);
+      }).catch(function () {
+        // A browser can refuse the clipboard: no permission, or the
+        // document is not focused. Said rather than thrown, because an
+        // uncaught rejection here tells the user nothing and the console
+        // everything.
+        var word = button.querySelector('span') || button;
+        var was = word.textContent;
+        word.textContent = 'select it';
+        setTimeout(function () { word.textContent = was; }, 1600);
+      });
     });
   });
 </script>
