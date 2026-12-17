@@ -20,6 +20,7 @@ import dev.rakshit.focuslock.core.shouldBlock
 import dev.rakshit.focuslock.core.urlToOpen
 import dev.rakshit.focuslock.data.ActiveSession
 import dev.rakshit.focuslock.data.FocusApi
+import dev.rakshit.focuslock.data.adoptRelay
 import dev.rakshit.focuslock.data.FocusStore
 import dev.rakshit.focuslock.data.Graph
 import dev.rakshit.focuslock.data.endpoints
@@ -217,8 +218,9 @@ class BlockerAccessibilityService : AccessibilityService() {
             val pairing = store.pairingNow()
             if (!pairing.isPaired) continue
             val reached = raceToReach(pairing.endpoints()) { endpoint ->
-                FocusApi(endpoint.host, endpoint.port, pairing.token).session()
+                FocusApi(endpoint.baseUrl, pairing.token).session()
             }
+            adoptRelay(store, pairing, reached?.result)
             val tabs = (reached?.result as? ApiResult.Ok)?.tabs ?: continue
             store.rememberOpenTabs(tabs)
 

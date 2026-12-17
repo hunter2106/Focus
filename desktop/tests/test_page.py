@@ -17,6 +17,7 @@ lying.
 import json
 import pathlib
 import re
+from html.parser import HTMLParser
 import unittest
 
 
@@ -265,22 +266,34 @@ class TheHeroShowsTheWindowAtItsRealSize(unittest.TestCase):
         self.assertIn(".stage.out .screen", PAGE, "nothing describes the second state")
         self.assertIn("classList.toggle('out'", PAGE, "nothing moves between them")
 
-    def test_the_picture_comes_before_everything_it_is_selling(self):
-        # The window at its real size is the argument. The version line, the
-        # headline and the download buttons are all things you read once it
-        # has been made, so the page opens on the screen and nothing else.
-        for later in ('class="eyebrow"', "<h1>", 'class="cta"'):
-            with self.subTest(later=later):
-                self.assertLess(
-                    PAGE.index('class="stage"'), PAGE.index(later),
-                    f"the hero's picture has fallen below {later}",
-                )
+    def test_the_headline_names_the_picture_and_the_buttons_follow_it(self):
+        """
+        Headline, then the picture, then the buttons.
+
+        This used to be the other way round, picture first and everything
+        else after it, and it read badly: a headline ranged left under a
+        centred animation looks like a caption that has come loose, and
+        the download buttons ended up a scroll away from the thing they
+        download. The order here is the fix, so it is the order asserted.
+        """
+        order = ('class="eyebrow"', "<h1>", 'class="sub"',
+                 'class="stage"', 'class="herocta"', 'class="cta"')
+        found = [PAGE.index(piece) for piece in order]
+        for before, after, a, b in zip(order, order[1:], found, found[1:]):
+            with self.subTest(pair=f"{before} then {after}"):
+                self.assertLess(a, b, f"{before} no longer comes before {after}")
+
+    def test_the_buttons_are_not_a_scroll_away_from_the_picture(self):
+        # Nothing between the animation and the thing it is selling.
+        between = PAGE[PAGE.index('class="phone"'):PAGE.index('class="cta"')]
+        self.assertNotIn("<section", between, "a section wandered in between")
+        self.assertNotIn("<h2", between, "a heading wandered in between")
 
     def test_the_screen_is_drawn_inside_the_laptop_s_lid(self):
         # The frame is only honest while it holds the thing it frames: a
         # lid that drifts away from the stage is a picture of a laptop with
         # a screenshot beside it.
-        frame = PAGE[PAGE.index('class="laptop"'):PAGE.index('class="hero"')]
+        frame = PAGE[PAGE.index('class="laptop"'):PAGE.index('class="herocta"')]
         self.assertLess(
             frame.index('class="lid"'), frame.index('class="stage"'),
             "the stage is not inside the lid",
@@ -631,7 +644,17 @@ class BothDevicesShowOneSession(unittest.TestCase):
     """
 
     def hero(self) -> str:
-        return PAGE[PAGE.index('class="rig"'):PAGE.index('class="hero"')]
+        """
+        The animation, bounded by its own markup.
+
+        It used to be sliced from the rig to the headline, which quietly
+        became an empty string the day the headline moved above it: every
+        assertion about the two devices then passed over nothing. Bounded
+        by the thing that follows it instead, and asserted to be real.
+        """
+        found = PAGE[PAGE.index('id="rig"'):PAGE.index('class="herocta"')]
+        self.assertGreater(len(found), 2000, "the animation is no longer where this looks")
+        return found
 
     def script(self) -> str:
         return PAGE.split("</script>")[-2]
@@ -721,7 +744,7 @@ class TheBorrowedArtIsCredited(unittest.TestCase):
     """
 
     def test_the_hands_are_on_the_page_and_so_is_who_drew_them(self):
-        hero = PAGE[PAGE.index('class="rig"'):PAGE.index('<footer')]
+        hero = PAGE[PAGE.index('id="rig"'):PAGE.index('<footer')]
         self.assertIn('class="hand"', hero, "the phone has no hand")
         for part in ('class="point"', 'class="open"'):
             with self.subTest(part=part):
@@ -731,6 +754,562 @@ class TheBorrowedArtIsCredited(unittest.TestCase):
             with self.subTest(credit=credit):
                 self.assertIn(credit, footer.lower(),
                               "the borrowed drawing is not credited where it can be read")
+
+
+class TheAccountPanelSaysWhatTheDatabaseKnows(unittest.TestCase):
+    """
+    The page and the database both have an opinion about what a
+    subscription can be. The database's is the one that decides whether
+    the relay carries you; the page's is only words. If they drift, the
+    failure is silent and specific: an account in a state the page has no
+    line for shows a blank where its state should be.
+
+    So the words are data in the page rather than branches in a script,
+    and these hold them to the statuses the database actually recognises.
+    """
+
+    def config(self) -> dict:
+        found = re.search(
+            r'<script type="application/json" id="account-config">(.*?)</script>',
+            PAGE, re.DOTALL,
+        )
+        self.assertIsNotNone(found, "the page has no account config")
+        return json.loads(found.group(1))
+
+    def entitling(self) -> set:
+        """The statuses the database carries calls for."""
+        sql = (ROOT / "cloud" / "migrations" / "0002_subscriptions.sql").read_text()
+        found = re.search(r"status in \(([^)]+)\)", sql)
+        self.assertIsNotNone(found, "the migration no longer says who is entitled")
+        return {part.strip().strip("'") for part in found.group(1).split(",")}
+
+    def test_every_state_that_pays_has_words_on_the_page(self):
+        for status in self.entitling():
+            with self.subTest(status=status):
+                self.assertIn(status, self.config()["says"],
+                              "an account in this state would show a blank")
+
+    def test_the_page_and_the_script_agree_about_which_states_pay(self):
+        # Two lists of the same three strings, one in SQL and one in JS.
+        # The second decides whether the Subscribe button is shown, so a
+        # drift here offers to sell something somebody already has.
+        script = PAGE[PAGE.index("id=\"account-config\""):]
+        found = re.search(r"\['trialing', 'active', 'past_due'\]", script)
+        self.assertIsNotNone(found, "the page decides who pays some other way now")
+        self.assertEqual(self.entitling(), {"trialing", "active", "past_due"})
+
+    def test_not_subscribed_is_a_state_with_words_rather_than_an_error(self):
+        # An account that has never paid has no row at all, which is not a
+        # failure and must not read as one.
+        self.assertIn("none", self.config()["says"])
+        self.assertIn("unknown", self.config(),
+                      "a state nobody planned for has nothing to say")
+
+    def test_the_key_in_the_page_is_the_one_meant_to_be_public(self):
+        self.assertTrue(
+            self.config()["key"].startswith("sb_publishable_"),
+            "the page carries a key that is not the publishable one",
+        )
+
+    def test_no_secret_is_anywhere_on_this_page(self):
+        """
+        The page is served to the world, so anything in it is published.
+
+        A service role key would bypass every row level security policy on
+        the project, and the way it gets into a file like this is somebody
+        pasting the wrong one of two keys that look alike.
+        """
+        for pattern, what in (
+            (r"service_role", "a service role key"),
+            (r"eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}", "a JWT"),
+            (r"sb_secret_", "a secret key"),
+            (r"client_secret", "an OAuth client secret"),
+        ):
+            with self.subTest(what=what):
+                self.assertIsNone(re.search(pattern, PAGE), f"the page contains {what}")
+
+    def test_signed_in_or_out_is_said_in_exactly_one_place(self):
+        """
+        Two places on the page answer to it: the control in the bar and
+        the state in the section. One flag, on the root, so they cannot
+        come to different conclusions about the same person.
+        """
+        self.assertIn('html[data-account="in"] .signin', PAGE)
+        self.assertIn('html[data-account="out"] .avatar', PAGE)
+        # Set once, in one line, each way.
+        self.assertEqual(2, PAGE.count("documentElement.dataset.account"))
+
+    def test_the_bar_does_not_flash_both_controls_before_the_script_runs(self):
+        # Without a starting value the rules match nothing, so a reload
+        # shows Sign in and Sign out side by side until the script lands.
+        self.assertIn('<html lang="en" data-account="out">', PAGE)
+
+    def test_signing_in_is_in_the_bar_where_people_look_for_it(self):
+        bar = PAGE[PAGE.index("<header>"):PAGE.index("</header>")]
+        for piece in ('id="signin"', 'id="signout"', 'id="acct-email"', 'id="avatar"'):
+            with self.subTest(piece=piece):
+                self.assertIn(piece, bar, "the account control left the bar")
+
+    def test_the_bar_shows_a_letter_and_keeps_the_address_for_the_hover(self):
+        # A bar has room for one letter. Putting the whole address there
+        # was the complaint; putting it nowhere would be worse.
+        self.assertIn("badge.textContent = (email || '?').charAt(0)", PAGE)
+        self.assertIn("badge.title = email", PAGE)
+        # And the menu, which is where somebody checking their account
+        # would look, carries all of it.
+        self.assertIn('class="mmail" id="acct-email"', PAGE)
+
+    def test_the_subscribe_button_admits_there_is_nothing_behind_it(self):
+        # The worst outcome here is a button that looks like it takes money
+        # and quietly does nothing.
+        self.assertIn('id="subscribe"', PAGE)
+        # And it is not offered to somebody who is not signed in, where
+        # pressing it could not do anything even in principle.
+        self.assertIn('html[data-account="out"] #subscribe', PAGE)
+        panel = PAGE[PAGE.index('id="account-panel"'):PAGE.index('<section id="install"')]
+        self.assertIn("no payment processor wired up", PAGE)
+        self.assertIn("Free while it is being built", panel)
+
+    def test_signing_in_asks_for_nothing_but_an_address(self):
+        # The claim the page makes under the button. Google's basic scopes
+        # are email and profile, and asking for more would make it false.
+        self.assertIn("provider=google", PAGE)
+        self.assertNotIn("scopes=", PAGE, "the page asks Google for more than the default")
+        self.assertIn("never leave your own two devices", PAGE)
+
+
+class TheGuideShowsRatherThanClaims(unittest.TestCase):
+    """
+    The last step claims the two devices are one session. A figure that
+    draws two clocks would be claiming it a second time, and would be
+    free to draw them disagreeing. So the clock in it is one group,
+    placed twice, which makes the claim unfalsifiable by construction.
+    """
+
+    def figure(self) -> str:
+        return PAGE[PAGE.index('class="pairfig"'):PAGE.index("</svg>", PAGE.index('class="pairfig"'))]
+
+    def test_the_two_devices_share_one_clock_object(self):
+        figure = self.figure()
+        self.assertEqual(1, figure.count('<g id="oneclock">'),
+                         "the figure draws its clock more than once")
+        self.assertEqual(2, figure.count('href="#oneclock"'),
+                         "the figure no longer places that one clock on both devices")
+
+    def test_the_last_step_shows_something(self):
+        # It used to be three paragraphs claiming the devices agreed,
+        # with nothing to look at.
+        step = PAGE[PAGE.index('<div class="n">05</div>'):]
+        step = step[:step.index("</section>")]
+        self.assertIn('class="pairfig"', step, "the last step has nothing to look at")
+
+    def test_every_guide_step_is_introduced_by_an_icon(self):
+        guide = PAGE[PAGE.index('<section id="guide">'):]
+        guide = guide[:guide.index("</section>")]
+        heads = guide.count('<div class="chead">')
+        steps = guide.count('<div class="step">')
+        self.assertEqual(steps, heads, "a guide step lost its icon")
+        self.assertGreaterEqual(steps, 5)
+
+
+class TheLightThemeIsDesignedRatherThanInverted(unittest.TestCase):
+    """
+    A light theme that only overrides some of the colours is worse than
+    none: the page half turns, and whatever was missed stays a dark value
+    on a white panel, usually text you cannot read. So every colour the
+    dark theme names has to be named again.
+    """
+
+    def block(self, opener: str) -> dict:
+        start = PAGE.index(opener) + len(opener)
+        body = PAGE[start:PAGE.index("}", start)]
+        return dict(re.findall(r"(--[a-z0-9-]+):\s*([^;]+);", body))
+
+    def dark(self) -> dict:
+        return self.block("  :root {")
+
+    def light(self) -> dict:
+        return self.block('  html[data-theme="light"] {')
+
+    def test_the_light_theme_names_every_colour_the_dark_one_does(self):
+        # The fonts are not colours and are shared on purpose.
+        colours = {name for name in self.dark() if name not in ("--mono", "--sans")}
+        missing = colours - set(self.light())
+        self.assertEqual(set(), missing, "these stay at their dark value on a light page")
+
+    def test_the_light_theme_is_not_the_dark_one_inverted(self):
+        light = self.light()
+        # Paper, not a screen pretending to be paper.
+        self.assertNotIn(light["--bg"].strip().lower(), ("#fff", "#ffffff"),
+                         "the page background is pure white")
+        self.assertNotIn(light["--ink"].strip().lower(), ("#000", "#000000"),
+                         "the text is pure black")
+        # Amber and green glow against black and wash out against paper,
+        # so they are darker here or they are not readable.
+        for name in ("--amber", "--green"):
+            with self.subTest(colour=name):
+                self.assertNotEqual(
+                    self.dark()[name].strip(), light[name].strip(),
+                    "this colour was carried over from the dark theme unchanged",
+                )
+
+    def test_the_theme_is_chosen_before_anything_is_painted(self):
+        # Applied after first paint, a theme is a white flash on a dark
+        # page. This one script has to be blocking and has to be first.
+        self.assertLess(
+            PAGE.index("focus.theme"), PAGE.index("<style>"),
+            "the theme is decided after the stylesheet, which flashes",
+        )
+
+    def test_there_are_three_states_and_one_button(self):
+        self.assertIn("var order = ['auto', 'light', 'dark'];", PAGE)
+        self.assertEqual(1, PAGE.count('id="theme"'), "more than one theme control")
+        for state in ("auto", "light", "dark"):
+            with self.subTest(state=state):
+                self.assertIn(f'html[data-pick="{state}"]', PAGE,
+                              "this state has no icon of its own")
+
+    def test_the_device_mockups_keep_their_own_screens(self):
+        # A laptop in a photograph does not turn white because the page
+        # around it did. The reel's own colours are deliberate.
+        self.assertNotIn("--tone", self.light(), "the mockups were themed by accident")
+
+
+class TheMockupsDoNotFollowTheTheme(unittest.TestCase):
+    """
+    The browser and the extension popup are pictures of somebody else's
+    software, so they keep one set of colours in both themes.
+
+    They keep it by redeclaring the theme's variables on .mock, which
+    fixes every rule inside at once. The failure this guards is the one
+    that shipped: half the rules inside used the theme variables and the
+    background did not, so on a light page the blocked screen stayed dark
+    while its heading and its clock turned dark with the page and
+    disappeared. A rule written next week would do it again.
+    """
+
+    THEMED = {
+        "--ink", "--dim", "--faint", "--panel", "--panel-2",
+        "--hair", "--hair-2", "--bg", "--sunk", "--amber", "--green",
+    }
+
+    def inside_a_mockup(self) -> set:
+        """Every class that appears anywhere inside a .mock element."""
+
+        class Reader(HTMLParser):
+            def __init__(self) -> None:
+                super().__init__(convert_charrefs=True)
+                self.depth = 0
+                self.found: set = set()
+                self.stack: list = []
+
+            def handle_starttag(self, tag, attrs):
+                classes = dict(attrs).get("class", "").split()
+                self.stack.append((tag, "mock" in classes))
+                if self.depth or "mock" in classes:
+                    self.found |= set(classes)
+                if "mock" in classes:
+                    self.depth += 1
+                elif self.depth:
+                    self.depth += 1
+
+            def handle_endtag(self, tag):
+                if self.stack:
+                    self.stack.pop()
+                if self.depth:
+                    self.depth -= 1
+
+        reader = Reader()
+        reader.feed(PAGE)
+        return reader.found - {"mock"}
+
+    def declared(self) -> set:
+        start = PAGE.index("  .mock {")
+        body = PAGE[start:PAGE.index("}", start)]
+        return set(re.findall(r"(--[a-z0-9-]+):", body))
+
+    def test_a_mockup_redeclares_every_theme_colour_it_reaches_for(self):
+        inside = self.inside_a_mockup()
+        self.assertIn("blocked", inside, "the browser mockup is not marked as one")
+        style = PAGE[PAGE.index("<style>"):PAGE.index("</style>")]
+        style = re.sub(r"/\*.*?\*/", "", style, flags=re.DOTALL)
+        declared = self.declared()
+        for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", style):
+            names = set(re.findall(r"\.([a-zA-Z][\w-]*)", selector))
+            if not names or not names <= inside:
+                continue
+            for used in set(re.findall(r"var\((--[a-z0-9-]+)\)", body)) & self.THEMED:
+                with self.subTest(rule=selector.strip()[:48], var=used):
+                    self.assertIn(
+                        used, declared,
+                        "this rule takes a colour from the page's theme, "
+                        "so it changes when the page does",
+                    )
+
+    def test_only_a_mockup_paints_a_colour_the_theme_does_not_know(self):
+        """
+        The page's own surfaces are variables; the mockups' are literals.
+
+        Mixing the two is the failure, and it is never visible in the rule
+        that causes it. The code block had a hard coded near black
+        background while the comment inside it took its colour from the
+        theme, so on a light page the comments went dark on dark. Nothing
+        in either rule looked wrong. The clock went the same way, and so
+        did the reel's captions.
+
+        So: a literal background belongs to a mockup, where the whole
+        surface is fixed, or it does not belong on the page.
+        """
+        inside = self.inside_a_mockup()
+        style = PAGE[PAGE.index("<style>"):PAGE.index("</style>")]
+        style = re.sub(r"/\*.*?\*/", "", style, flags=re.DOTALL)
+        for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", style):
+            name = selector.strip()
+            if name.startswith("@") or name.startswith("html[data-theme") or name == ":root":
+                continue
+            if re.fullmatch(r"[\d.%, ]+", name):   # keyframe stops
+                continue
+            classes = re.findall(r"\.([a-zA-Z][\w-]*)", name)
+            if classes and classes[0] in inside:
+                continue
+            for painted in re.findall(r"background(?:-color)?:\s*([^;]+)", body):
+                value = painted.strip()
+                if "var(" in value or "gradient" in value:
+                    continue
+                if value in ("none", "transparent", "inherit"):
+                    continue
+                with self.subTest(rule=name[:44]):
+                    self.fail(
+                        f"paints {value[:30]} outside a mockup, so whatever "
+                        "text lands on it follows the theme and this does not",
+                    )
+
+    def test_the_text_in_a_mockup_states_its_own_colour(self):
+        # A heading with no colour of its own inherits the body's, which
+        # is the page's ink and not any variable the rule mentions. That
+        # is how the clock went invisible: nothing in its rule was wrong.
+        for rule in (".blocked h4", ".blocked .clock"):
+            with self.subTest(rule=rule):
+                start = PAGE.index("  " + rule + " {")
+                self.assertIn("color:", PAGE[start:PAGE.index("}", start)],
+                              "this inherits its colour from the page")
+
+
+class NothingInTheStylesheetIsDefinedByWhatItIsNot(unittest.TestCase):
+    """
+    The bar's section links were written .bar nav a:not(.gh), meaning
+    "every link here except GitHub". Adding a Download button to the bar
+    made it a section link by default: it took their padding, grew their
+    underline, and the scrollspy marked it current, because its href is
+    #install like theirs.
+
+    A rule that excludes the kinds it knows about is a rule that is wrong
+    the next time somebody adds a kind. They are named for what they are
+    instead, which is why there are no class exclusions left.
+    """
+
+    def test_no_rule_excludes_a_class_instead_of_naming_one(self):
+        style = PAGE[PAGE.index("<style>"):PAGE.index("</style>")]
+        style = re.sub(r"/\*.*?\*/", "", style, flags=re.DOTALL)
+        found = re.findall(r"[^{}]*:not\(\.[^)]+\)[^{}]*(?=\{)", style)
+        self.assertEqual(
+            [], [part.strip()[:60] for part in found],
+            "these say which classes they are not, so a new one joins them by accident",
+        )
+
+
+class EveryFigureSaysWhatColourItsWordsAre(unittest.TestCase):
+    """
+    SVG's default fill is black, and nothing warns you about it.
+
+    The ladder set a font for its labels and no fill, so "phone" and
+    "your pc" rendered black on a near black panel: present in the
+    markup, present in the accessibility tree, invisible on the screen.
+    The demos next to it happened to set one, which is why only that
+    figure went.
+
+    So every figure that holds words states what colour words are.
+    """
+
+    def figures(self) -> dict:
+        """Wrapper class -> whether its svg holds any <text>."""
+        found = {}
+        for wrapper, inner in re.findall(
+            r'<div class="([a-z-]+)"[^>]*>\s*(<svg.*?</svg>)', PAGE, re.DOTALL,
+        ):
+            if "<text" in inner or "<tspan" in inner:
+                found[wrapper] = True
+        return found
+
+    def test_there_are_figures_to_check(self):
+        self.assertGreaterEqual(len(self.figures()), 3, "the figures moved or were renamed")
+
+    def test_every_figure_sets_a_fill_for_its_text(self):
+        style = PAGE[PAGE.index("<style>"):PAGE.index("</style>")]
+        for wrapper in sorted(self.figures()):
+            found = re.search(rf"\.{re.escape(wrapper)}\s+text\s*\{{([^}}]*)\}}", style)
+            with self.subTest(figure=wrapper):
+                self.assertIsNotNone(
+                    found, f".{wrapper} holds words and sets no colour for them",
+                )
+                self.assertIn(
+                    "fill:", found.group(1),
+                    "without a fill these take SVG's default, which is black",
+                )
+
+
+class AButtonModifierCannotLoseToTheButton(unittest.TestCase):
+    """
+    .bargrab was written bare, tied with .btn on specificity, and lost on
+    source order: a 34px bar button kept the hero's 50px height and was
+    clipped at both edges of a 60px bar. The same trap took .relaygrid
+    earlier in the same afternoon.
+
+    So a modifier on .btn is written .btn.x or scoped to its parent,
+    never bare, and then where it sits in the file stops mattering.
+    """
+
+    def modifiers(self) -> set:
+        found = set()
+        for value in re.findall(r'class="([^"]*\bbtn\b[^"]*)"', PAGE):
+            found |= set(value.split()) - {"btn"}
+        return found
+
+    def test_every_button_modifier_outranks_the_button(self):
+        style = PAGE[PAGE.index("<style>"):PAGE.index("</style>")]
+        for name in sorted(self.modifiers()):
+            bare = re.findall(rf"(?m)^\s*\.{re.escape(name)}(?![\w-])[^{{]*\{{", style)
+            with self.subTest(modifier=name):
+                self.assertEqual(
+                    [], bare,
+                    f".{name} is written bare, so whether it beats .btn "
+                    "depends on which rule happens to come last",
+                )
+
+
+class EveryDownloadPointsAtSomethingReal(unittest.TestCase):
+    """
+    A download link with last release's version in it is a 404, and it is
+    the one link on the page nobody tries until they want the thing.
+    """
+
+    def links(self) -> list:
+        return re.findall(r'href="(https://github\.com/[^"]*/releases/download/[^"]+)"', PAGE)
+
+    def test_the_page_offers_both_builds_where_they_are_needed(self):
+        names = {link.rsplit("/", 1)[1] for link in self.links()}
+        self.assertTrue(any(name.endswith(".apk") for name in names), "no apk anywhere")
+        self.assertTrue(any(name.endswith(".tar.gz") for name in names), "no linux build anywhere")
+
+    def test_every_download_is_the_version_the_page_claims(self):
+        said = re.search(r'<b>v([0-9.]+)</b>', PAGE).group(1)
+        for link in self.links():
+            with self.subTest(link=link):
+                self.assertIn(
+                    f"/download/v{said}/", link,
+                    f"this link is not the v{said} the page says it is offering",
+                )
+
+    def test_the_extension_says_where_it_comes_from(self):
+        # It has no release asset of its own: it rides inside the linux
+        # archive, and a page that says "load extension/" without saying
+        # where that folder comes from is the reason this test exists.
+        install = PAGE[PAGE.index('<section id="install">'):]
+        install = install[:install.index("</section>")]
+        self.assertIn("already in what you unpacked", install)
+        self.assertIn("focus-0.1.0/extension", install)
+
+
+class TheIconsAreDrawnOnceAndReferenced(unittest.TestCase):
+    """
+    There are a dozen icons and they are drawn thirty odd times between
+    them. Pasted at each call site, that is a dozen chances for two copies
+    of the same icon to stop matching, so they are symbols in one sprite
+    and every use is a reference.
+
+    What breaks silently is a reference to a symbol that is not there:
+    nothing errors, nothing logs, the icon is simply absent and the row it
+    was in looks slightly wrong in a way nobody can place.
+    """
+
+    def symbols(self) -> set:
+        return set(re.findall(r'<symbol id="(i-[a-z]+)"', PAGE))
+
+    def uses(self) -> set:
+        return set(re.findall(r'<use[^>]*href="#(i-[a-z]+)"', PAGE))
+
+    def test_every_icon_the_page_asks_for_is_in_the_sprite(self):
+        missing = self.uses() - self.symbols()
+        self.assertEqual(set(), missing, "these icons are referenced and not drawn")
+
+    def test_no_icon_is_drawn_and_never_used(self):
+        # Not a crime, but it is weight in every page load and a sign that
+        # something was meant to be there and is not.
+        spare = self.symbols() - self.uses()
+        self.assertEqual(set(), spare, "these icons are drawn and never used")
+
+    def test_the_icons_are_drawn_once_each(self):
+        for name in self.symbols():
+            with self.subTest(icon=name):
+                self.assertEqual(
+                    1, len(re.findall(rf'<symbol id="{name}"', PAGE)),
+                    "this icon is defined more than once",
+                )
+
+    def test_the_sprite_is_not_shown(self):
+        # Unhidden, it is a column of icons above the header.
+        self.assertIn(".sprite { display: none; }", PAGE)
+
+
+class TheMarkupIsWellFormed(unittest.TestCase):
+    """
+    One misplaced closing tag is how a whole section ends up nested
+    inside the laptop frame, which is a thing the page would still render
+    and nothing else here would notice. This reads it the way a browser
+    does and fails on the mismatch itself.
+    """
+
+    def test_every_tag_closes_the_tag_it_opened(self):
+        void = {
+            "area", "base", "br", "col", "embed", "hr", "img", "input",
+            "link", "meta", "source", "track", "wbr",
+            # svg's own, which are written self closing in this page
+            "use", "path", "circle", "rect", "image", "stop", "ellipse",
+            "line", "polyline", "polygon",
+        }
+
+        class Reader(HTMLParser):
+            def __init__(self) -> None:
+                super().__init__(convert_charrefs=True)
+                self.open: list = []
+                self.wrong: list = []
+
+            def handle_starttag(self, tag, attrs):
+                if tag not in void:
+                    self.open.append((tag, self.getpos()[0]))
+
+            def handle_endtag(self, tag):
+                if tag in void:
+                    return
+                if not self.open:
+                    self.wrong.append(f"line {self.getpos()[0]}: stray </{tag}>")
+                    return
+                was, line = self.open[-1]
+                if was != tag:
+                    self.wrong.append(
+                        f"line {self.getpos()[0]}: </{tag}> closes <{was}> from line {line}",
+                    )
+                    for i in range(len(self.open) - 1, -1, -1):
+                        if self.open[i][0] == tag:
+                            del self.open[i:]
+                            return
+                    return
+                self.open.pop()
+
+        reader = Reader()
+        reader.feed(PAGE)
+        self.assertEqual([], reader.wrong[:5], "the markup does not close cleanly")
+        self.assertEqual([], reader.open, "these tags are never closed")
 
 
 class TheStylesheetStillCoversThePage(unittest.TestCase):

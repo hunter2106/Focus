@@ -69,6 +69,7 @@ from .activity import ReportedProgress
 from .allowlist import Allowlist
 from .effort import Claim, EffectiveClock
 from .history import HistoryReport
+from .pairing import attempt, open_window
 from .plan import FocusPlan, FocusSettings, Session, adopt, offered_start
 from .state import StoredState
 from .tabs import FocusedApp, TabSet, parse_focus, parse_tabs, url_to_mirror
@@ -89,7 +90,14 @@ PROTOCOL = 2
 # Paths that work without a token. Only one, and it says as little as it can:
 # enough for a phone to confirm what it found over mDNS is this and not some
 # other service on the same port, and nothing about you or your work.
-OPEN_PATHS = ("/health",)
+#: Paths that are answered without the token.
+#:
+#: /pair is here because it is how a phone gets the token in the first
+#: place, which is the one request that cannot be asked to present it. It
+#: is not open in any other sense: core/pairing.py will only answer it
+#: while somebody at the PC has opened a window, and only from this
+#: network.
+OPEN_PATHS = ("/health", "/pair", "/pair/open")
 
 
 @dataclass(frozen=True)
@@ -132,6 +140,25 @@ class Outcome:
 
     #: Which application is in front of you, when the request said so.
     focused: FocusedApp | None = None
+
+    #: The pairing window as it now is, when the request was about pairing.
+    #:
+    #: Paired with [sets_window] rather than meaning "no change" when None,
+    #: because closing a window is exactly as much of an instruction as
+    #: opening one and the two must not be the same value.
+    window: object | None = None
+    sets_window: bool = False
+
+    #: The name and key of a device to write into the list, when a code was
+    #: just accepted. A pair rather than a Device because the id and the
+    #: time belong to the caller, which is also the thing that owns the
+    #: file: this function decides who may come in, not what the row says.
+    admits: tuple[str, str] | None = None
+
+    #: The id of a device to drop from the list, when somebody at the PC
+    #: asked for it. Its key stops working with it, which is the whole
+    #: point of each device having one.
+    forgets: str | None = None
 
     #: What the sender says it has watched you work in this session, when the
     #: request carried a claim. An intent like the rest: the daemon's loop
@@ -183,6 +210,63 @@ def is_loopback(address: str) -> bool:
     return parsed.is_loopback
 
 
+def _address(text: str):
+    """One client address, unwrapped, or None if it is not one."""
+    text = (text or "").strip().strip("[]")
+    if not text:
+        return None
+    try:
+        parsed = ipaddress.ip_address(text)
+    except ValueError:
+        return None
+    if getattr(parsed, "ipv4_mapped", None) is not None:
+        parsed = parsed.ipv4_mapped
+    return parsed
+
+
+def on_my_network(address: str, mine: tuple[str, ...] = ()) -> bool:
+    """
+    Whether a client is on a network you control.
+
+    Loopback counts, and so do the ranges a home router hands out, and so
+    does anything sharing a /64 with one of this machine's own addresses.
+
+    That last clause is here because of a live failure, and it is the
+    interesting one. On IPv4 "same network" and "private address" are the
+    same question, because every home is behind NAT. On IPv6 they are not:
+    a home router hands every device a globally routable address, so a
+    phone on the sofa reaches this machine from 2401:4900:... and a rule
+    that only trusted private ranges refused it. The honest question is not
+    "is this address private" but "is this address on my network", and the
+    only machine that can answer it is this one, which is why its own
+    addresses are passed in.
+
+    A /64 because that is what a home network is given and what every
+    router hands out of it. Not a guess that could be wrong by being too
+    generous: a /64 is the smallest unit anybody is delegated.
+
+    What never counts is anything that arrived from outside, which includes
+    the relay: a call through the rendezvous carries the client name
+    "relay" rather than an address, parses as nothing, and is refused.
+    Pairing is the one thing that must never be reachable from the
+    internet, because it is the thing that hands the token out.
+    """
+    parsed = _address(address)
+    if parsed is None:
+        return False
+    if parsed.is_loopback or parsed.is_private:
+        return True
+    for local in mine:
+        here = _address(local)
+        if here is None or here.version != parsed.version or here.version != 6:
+            continue
+        if ipaddress.ip_network(f"{here}/64", strict=False).supernet_of(
+            ipaddress.ip_network(f"{parsed}/128", strict=False)
+        ):
+            return True
+    return False
+
+
 def needs_token(method: str, path: str, from_loopback: bool) -> bool:
     """
     Whether a request has to present the token.
@@ -197,7 +281,7 @@ def needs_token(method: str, path: str, from_loopback: bool) -> bool:
     if from_loopback and method == "GET" and path == "/session":
         return False
     if from_loopback and path in (
-        "/progress", "/tabs", "/focus", "/history", "/unlock", "/lock"
+        "/progress", "/tabs", "/focus", "/history", "/unlock", "/lock", "/devices"
     ):
         # Whatever the method, because the route itself refuses anything that
         # is not loopback, so this cannot widen what is reachable. Exempting
@@ -280,6 +364,7 @@ def session_payload(
     focused: FocusedApp | None = None,
     grant: Grant | None = None,
     asked: UnlockRequest | None = None,
+    relay: str = "",
 ) -> dict[str, Any]:
     """
     The session as it travels.
@@ -319,6 +404,17 @@ def session_payload(
     # session is running. Being told early costs nothing, since the rules it
     # builds are empty outside a focus phase anyway.
     unlock = unlock_payload(grant, asked, now_wall_ms)
+    # A fact about this machine rather than about the session, like the tabs
+    # and the unlocked window, so it is in both shapes of this payload and
+    # outside the branch between them.
+    #
+    # It is here so that nobody has to type it twice. This machine is the one
+    # that knows where its own rendezvous is, and the phone is already
+    # talking to it every time they are on the same network, so the phone can
+    # be told rather than asked. Always sent, empty included: the difference
+    # between "I have no relay" and a daemon too old to have the idea is a
+    # difference the phone acts on, and it can only tell them apart if the
+    # key is there whenever the idea is.
     if state is None:
         return {
             "protocol": PROTOCOL,
@@ -326,6 +422,7 @@ def session_payload(
             "phase": None,
             "tabs": open_tabs,
             "unlock": unlock,
+            "relay": relay,
         }
     # Sent only while it is both recent and about today. A figure that fails
     # either test is worse than no figure: the phone would draw a bar from
@@ -337,6 +434,7 @@ def session_payload(
     )
     return {
         "protocol": PROTOCOL,
+        "relay": relay,
         "session": {
             "settings": state.session.settings.to_dict(),
             "start_wall_ms": state.session.start.wall_ms,
@@ -509,6 +607,11 @@ def handle(
     history: HistoryReport | None = None,
     grant: Grant | None = None,
     asked: UnlockRequest | None = None,
+    relay: str = "",
+    window=None,
+    mine: tuple[str, ...] = (),
+    devices: tuple = (),
+    fresh_token: str = "",
 ) -> Outcome:
     """
     The whole decision.
@@ -531,8 +634,12 @@ def handle(
     # adopts and enforces from.
     effective_ms = clock.effective_ms if clock is not None else 0
 
-    if needs_token(request.method, path, request.from_loopback) and not token_matches(
-        request.token, token
+    # The shared token, or any one device's own. Both, rather than only the
+    # second, because the extension and focusctl use the shared one and a
+    # browser is not a device you pair.
+    if needs_token(request.method, path, request.from_loopback) and not (
+        token_matches(request.token, token)
+        or any(token_matches(request.token, one.token) for one in devices)
     ):
         return Outcome(401, {"error": "a valid token is required"})
 
@@ -700,6 +807,107 @@ def handle(
             return Outcome(405, {"error": "method not allowed"})
         return Outcome(200, {"service": "focus", "protocol": PROTOCOL})
 
+    # ---- pairing, which is how the token gets to a phone ----------------
+    #
+    # Both of these are answered without the token, because the whole point
+    # of them is to hand it over. What stands in for it is in
+    # core/pairing.py: a window somebody at the PC opened, two minutes, five
+    # guesses, single use, and only from this network.
+    if path == "/pair/open":
+        if request.method != "POST":
+            return Outcome(405, {"error": "method not allowed"})
+        if not request.from_loopback:
+            # Opening a window is a thing you do at the machine. Nothing
+            # that is merely on the network gets to start one, or a stranger
+            # on your wifi could open windows all day and guess at them.
+            #
+            # Loopback rather than the token, and that is not a hole: on
+            # this machine the token file is already readable, so anything
+            # that could call this could have read it instead.
+            return Outcome(403, {"error": "open a window from the PC itself"})
+        asked = _body_json(request.body)
+        code = str(asked.get("code", "")) if isinstance(asked, dict) else ""
+        try:
+            opened = open_window(code, now_wall_ms)
+        except ValueError as error:
+            return Outcome(400, {"error": str(error)})
+        return Outcome(
+            200,
+            {"code": opened.code, "left_ms": opened.left_ms(now_wall_ms)},
+            window=opened,
+            sets_window=True,
+        )
+
+    if path == "/pair":
+        if request.method != "POST":
+            return Outcome(405, {"error": "method not allowed"})
+        asked = _body_json(request.body)
+        offered = str(asked.get("code", "")) if isinstance(asked, dict) else ""
+        tried = attempt(
+            window, offered, now_wall_ms,
+            from_local=on_my_network(request.client, mine),
+        )
+        if not tried.allowed:
+            # 403 for all of them. Which one it was is in the words, and the
+            # phone shows those; the status is the same because telling a
+            # guesser apart from a latecomer by the number is free help.
+            return Outcome(
+                403, {"error": tried.why}, window=tried.window, sets_window=True,
+            )
+        # A key of its own, not the shared one. That is what makes the
+        # list on the PC worth having: forgetting this phone later is
+        # forgetting this phone, rather than changing the secret and
+        # re-pairing everything that was using it.
+        #
+        # fresh_token is handed in because this function does not get to
+        # generate secrets, for the same reason it does not get to read a
+        # clock. With nothing handed in there is nothing to admit anybody
+        # with, and it says so rather than quietly falling back to the
+        # shared one.
+        if not fresh_token:
+            return Outcome(500, {"error": "this PC could not make a key for you"})
+        asked_name = str(asked.get("name", "")) if isinstance(asked, dict) else ""
+        return Outcome(
+            200,
+            {"token": fresh_token},
+            window=tried.window,
+            sets_window=True,
+            admits=(asked_name, fresh_token),
+        )
+
+    # ---- the list of devices, for the window on this machine -------------
+    #
+    # Loopback only, and no key in the answer. Anything on this machine can
+    # already read the shared token, so listing names and times is nothing
+    # new; handing out every paired device's own key would be, because one
+    # of those reaches this machine from outside the house.
+    if path == "/devices":
+        if not request.from_loopback:
+            return Outcome(403, {"error": "the device list is for this machine"})
+        if request.method == "GET":
+            return Outcome(200, {"devices": [
+                {
+                    "id": one.id,
+                    "name": one.name,
+                    "added_wall_ms": one.added_wall_ms,
+                    "last_seen_wall_ms": one.last_seen_wall_ms,
+                    "last_reach": one.last_reach,
+                    "seen_recently": one.seen_recently(now_wall_ms),
+                }
+                for one in devices
+            ]})
+        if request.method == "DELETE":
+            asked = _body_json(request.body)
+            which = str(asked.get("id", "")) if isinstance(asked, dict) else ""
+            if not which:
+                return Outcome(400, {"error": "which device?"})
+            if not any(one.id == which for one in devices):
+                # Idempotent on purpose: forgetting a device that is
+                # already gone is what the caller wanted either way.
+                return Outcome(200, {"forgotten": False})
+            return Outcome(200, {"forgotten": True}, forgets=which)
+        return Outcome(405, {"error": "method not allowed"})
+
     if path != "/session":
         return Outcome(404, {"error": "not found"})
 
@@ -713,7 +921,8 @@ def handle(
         return Outcome(
             200,
             session_payload(
-                state, now_wall_ms, clock, report, tabs, focused, grant, asked
+                state, now_wall_ms, clock, report, tabs, focused, grant, asked,
+                relay=relay,
             )
         )
 
@@ -733,7 +942,7 @@ def handle(
         # That is what focusctl stop does and for the same reason: the file
         # on disk is what makes the daemon hold apps, so leaving it behind is
         # not the harmless tidiness it looks like.
-        answer = dict(session_payload(None, now_wall_ms))
+        answer = dict(session_payload(None, now_wall_ms, relay=relay))
         answer["ended"] = state is not None
         return Outcome(200, answer, stop=state is not None)
 
@@ -765,6 +974,6 @@ def handle(
         200,
         # No clock: an offered session has banked no effort, whatever its
         # start time says. The start time is identity, not progress.
-        session_payload(requested, now_wall_ms),
+        session_payload(requested, now_wall_ms, relay=relay),
         start=requested,
     )

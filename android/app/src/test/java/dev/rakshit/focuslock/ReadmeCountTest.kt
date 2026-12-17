@@ -21,21 +21,6 @@ class ReadmeCountTest {
 
     private val stated = Regex("""testDebugUnitTest\s+#\s+(\d+)\s+unit tests""")
 
-    /**
-     * Found by walking up to the directory that holds .git, rather than by
-     * counting ".." from the working directory, for the same reason
-     * NoEmDashTest does it: Gradle runs tests from the module directory, and a
-     * relative path silently stopped covering the repository root once the app
-     * moved into android/.
-     */
-    private fun repoRoot(): File {
-        var dir: File? = File(".").canonicalFile
-        while (dir != null) {
-            if (File(dir, ".git").exists()) return dir
-            dir = dir.parentFile
-        }
-        error("No .git found above " + File(".").canonicalPath)
-    }
 
     @Test
     fun `the readme states the phone's test count and states the real one`() {

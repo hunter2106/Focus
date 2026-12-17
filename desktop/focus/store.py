@@ -20,6 +20,8 @@ import pathlib
 import secrets
 import tempfile
 
+from .core.devices import decode as decode_devices
+from .core.devices import encode as encode_devices
 from .core.effort import EffectiveClock
 from .core.effort import decode as decode_clock
 from .core.effort import encode as encode_clock
@@ -217,6 +219,32 @@ class UnlockStore:
 
     def writable(self) -> bool:
         return os.access(self.path.parent, os.W_OK) if self.path.parent.exists() else False
+
+
+class DeviceStore:
+    """
+    The phones this daemon has let in, and the key it gave each one.
+
+    Root only, unlike the shared token beside it, and for a reason that
+    took the shared one's docstring to make clear: that file is readable
+    because reading it buys you the ability to start a session on a machine
+    you are already sitting at. This file is every paired device's key, and
+    one of those reaches this machine from outside the house through the
+    relay. Being able to read it is not the same capability at all.
+    """
+
+    def __init__(self, path: pathlib.Path | str = CONFIG_DIR / "devices.json"):
+        self.path = pathlib.Path(path)
+
+    def load(self) -> tuple:
+        """The list, or nothing. Never raises."""
+        try:
+            return decode_devices(self.path.read_text())
+        except (OSError, UnicodeDecodeError):
+            return ()
+
+    def save(self, devices) -> None:
+        write_atomically(self.path, encode_devices(tuple(devices)), 0o600)
 
 
 class TokenStore:

@@ -581,6 +581,17 @@ sealed interface ApiResult {
     data class Ok(
         val session: RemoteSession?,
         val tabs: OpenTabs? = null,
+        /**
+         * The PC's rendezvous, beside the session for the same reason the
+         * tabs are: it is a fact about that machine and arrives whether or
+         * not a session is running.
+         *
+         * Null means the PC never mentioned it, which is what a build older
+         * than the relay does. Empty means it mentioned it and has none.
+         * The two are different instructions and [relayToAdopt] keeps them
+         * apart: one changes nothing, the other clears what is stored.
+         */
+        val relay: String? = null,
     ) : ApiResult
 
     /** The token was wrong or missing. Pairing needs redoing. */
@@ -601,16 +612,34 @@ sealed interface ApiResult {
  * empty session, since treating it as empty would have the phone quietly
  * adopt nothing and report success.
  */
+/**
+ * The rendezvous the PC named, or null if it named none.
+ *
+ * Null and empty are different answers and the caller acts on the
+ * difference, so this does not flatten them: a PC older than the relay has
+ * no such key and must not be read as one saying it has no relay.
+ */
+fun parseRelay(json: String): String? {
+    val root = try {
+        JSONObject(json)
+    } catch (error: Exception) {
+        return null
+    }
+    if (!root.has("relay") || root.isNull("relay")) return null
+    return root.optString("relay", "").trim()
+}
+
 fun readSessionResponse(status: Int, body: String): ApiResult = when (status) {
     200 -> {
         val parsed = parseSessionPayload(body)
         // Read from the same body either way, and never from the session.
         val tabs = parseOpenTabs(body)
+        val relay = parseRelay(body)
         when {
-            parsed != null -> ApiResult.Ok(parsed, tabs)
+            parsed != null -> ApiResult.Ok(parsed, tabs, relay)
             // A deliberate "nothing here" says so in the payload, and that is
             // the one case where failing to parse a session is not an error.
-            looksLikeNoSession(body) -> ApiResult.Ok(null, tabs)
+            looksLikeNoSession(body) -> ApiResult.Ok(null, tabs, relay)
             else -> ApiResult.Failed("the reply could not be read")
         }
     }
@@ -908,4 +937,53 @@ data class AddressCandidate(
 fun preferredAddress(candidates: List<AddressCandidate>): String? {
     val usable = candidates.filter { it.isUsable }
     return usable.firstOrNull { it.isIpv4 }?.literal ?: usable.firstOrNull()?.literal
+}
+
+// -- pairing with a code ---------------------------------------------------
+
+/**
+ * How many digits a pairing code has. DIGITS in core/pairing.py, and the
+ * two are checked against each other by a test, because a phone that asks
+ * for five would refuse every code a PC ever shows.
+ */
+const val CODE_DIGITS = 6
+
+/**
+ * What came back from offering a code to a PC.
+ *
+ * [Refused] is kept apart from [Failed] because they send a person to
+ * different places. Refused means the PC answered and said no, and its
+ * words say which no it was: nobody opened a window, the code has expired,
+ * that is not the code. Failed means nothing answered, which is a question
+ * about cables and wifi and not about what was typed.
+ */
+sealed interface PairResult {
+    data class Ok(val token: String) : PairResult
+    data class Refused(val why: String) : PairResult
+    data class Failed(val why: String) : PairResult
+}
+
+/** The PC's answer to a code, as a value. */
+fun readPairResponse(status: Int, body: String): PairResult = when (status) {
+    200 -> {
+        val token = try {
+            JSONObject(body).optString("token", "").trim()
+        } catch (error: Exception) {
+            ""
+        }
+        if (token.isEmpty()) PairResult.Failed("the PC's answer could not be read")
+        else PairResult.Ok(token)
+    }
+    // Every refusal is a 403 and the words carry which one, on purpose: a
+    // status that told a guesser apart from a latecomer would be free help.
+    403 -> {
+        val why = try {
+            JSONObject(body).optString("error", "").trim()
+        } catch (error: Exception) {
+            ""
+        }
+        PairResult.Refused(why.ifEmpty { "that code was not accepted" })
+    }
+    404, 405 -> PairResult.Failed("that PC is too old to pair with a code")
+    else -> PairResult.Failed("unexpected reply from the PC ($status)")
 }

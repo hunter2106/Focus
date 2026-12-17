@@ -1,15 +1,33 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-account="out">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Focus · the timer only moves while you work</title>
 <meta name="description" content="A pomodoro timer that freezes the apps you choose, on Android and Linux at once. The break is earned by measured work, not by time passing.">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="dark light">
 <meta property="og:title" content="Focus · the timer only moves while you work">
 <meta property="og:description" content="Blocked apps are frozen by the kernel. The break is earned by work, not by waiting.">
 <meta property="og:image" content="https://hunter2106.github.io/Focus/img/laptop-timer.png">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%2306070a'/><circle cx='16' cy='16' r='9' fill='none' stroke='%23ff8a1f' stroke-width='3.5' stroke-dasharray='42 14' stroke-linecap='round'/></svg>">
+<script>
+  // Before the stylesheet, on purpose.
+  //
+  // A theme applied after first paint is a white flash on a dark page,
+  // or worse the other way round. This is the one script in the file
+  // that has to be blocking, which is why it is nine lines and reads no
+  // element: it sets two attributes on <html> and gets out of the way.
+  (function () {
+    var pick = 'auto';
+    try { pick = localStorage.getItem('focus.theme') || 'auto'; } catch (error) { /* private mode */ }
+    if (pick !== 'light' && pick !== 'dark') pick = 'auto';
+    var root = document.documentElement;
+    root.dataset.pick = pick;
+    var light = pick === 'light' || (pick === 'auto'
+      && window.matchMedia('(prefers-color-scheme: light)').matches);
+    if (light) root.dataset.theme = 'light'; else delete root.dataset.theme;
+  })();
+</script>
 <style>
   @font-face {
     font-family: "JetBrains Mono"; font-style: normal; font-weight: 400; font-display: swap;
@@ -32,12 +50,74 @@
     --hair-2: #262d3a;
     --ink: #f2f5f9;
     --dim: #97a1b2;
-    --faint: #5c6677;
+    --faint: #7d8798;
     --amber: #ff8a1f;
     --amber-soft: rgba(255,138,31,.12);
     --green: #5ddc8b;
     --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     --sans: Inter, "Helvetica Neue", Helvetica, Arial, system-ui, sans-serif;
+    /* The inset surfaces: figures and the terminal, which sit below the
+       page rather than on it. Dark it is a hole; light it is a shelf. */
+    --sunk: #090b10;
+    --term-ink: #c9d2e0;
+    --barbg: rgba(6,7,10,.86);
+    --shadow: 0 18px 44px rgba(0,0,0,.55);
+    --glow: rgba(255,138,31,.16);
+    --glow-2: rgba(255,138,31,.24);
+    --red: #f87171;
+    --red-soft: #fca5a5;
+    --code-bg: #04050a;
+    --code-ink: #cbd4e2;
+    --violet: #c77dff;
+    --violet-glow: rgba(199,125,255,.45);
+    --violet-lift: #e2b3ff;
+    --violet-edge: rgba(199,125,255,.42);
+    /* Amber is a background as well as a colour, so what goes on top of
+       it is a decision the theme has to make too: near black on bright
+       amber, white on the darker amber that light needs. */
+    --on-amber: #150a00;
+    --amber-lift: #ffa04a;
+  }
+
+  /* ---- light ----
+     Not the dark theme inverted. Pure white on a screen at night is the
+     thing people complain about, so the page is a warm off white, the
+     ink is a warm near black rather than #000, and the amber and green
+     are darkened until they hold their contrast against paper instead of
+     glowing the way they do against black.
+
+     The device mockups keep their own dark screens in both themes, on
+     purpose: a laptop in a photograph does not turn white because the
+     page around it did. */
+  html[data-theme="light"] {
+    --bg: #faf8f5;
+    --panel: #ffffff;
+    --panel-2: #fbf8f2;
+    --hair: #e7e2d9;
+    --hair-2: #d6cfc2;
+    --ink: #1d1a16;
+    --dim: #5d564c;
+    --faint: #635c50;
+    --amber: #a85300;
+    --amber-soft: rgba(168,83,0,.10);
+    --green: #1f7a46;
+    --sunk: #efeae0;
+    --term-ink: #2c2822;
+    --barbg: rgba(250,248,245,.88);
+    --shadow: 0 16px 38px rgba(60,48,30,.14);
+    --glow: rgba(168,83,0,.18);
+    --glow-2: rgba(168,83,0,.26);
+    --red: #c0392b;
+    --red-soft: #a33226;
+    --code-bg: #f6f2e9;
+    --code-ink: #2c2822;
+    --violet: #7b1fd4;
+    --violet-glow: rgba(123,31,212,0);
+    --violet-lift: #5d14a8;
+    --violet-edge: rgba(123,31,212,.38);
+    --on-amber: #ffffff;
+    --amber-lift: #c96305;
+    color-scheme: light;
   }
   * { box-sizing: border-box; }
   html { scroll-behavior: smooth; }
@@ -50,39 +130,90 @@
   .wrap { max-width: 1120px; margin: 0 auto; padding: 0 28px; }
   .rule { border-top: 1px solid var(--hair); }
 
+  /* ---- icons ----
+     One size and one stroke by default, overridden where a thing is
+     bigger. Stroke rather than fill so they take the colour of whatever
+     they sit in and never need a second version for a dark panel. */
+  .sprite { display: none; }
+  .ic { width: 1em; height: 1em; flex: none; vertical-align: -.14em;
+        fill: none; stroke: currentColor; stroke-width: 1.7;
+        stroke-linecap: round; stroke-linejoin: round; }
+  .ic.big { stroke-width: 1.5; }
+
   /* ---- header ---- */
-  header { position: sticky; top: 0; z-index: 30; background: rgba(6,7,10,.86); backdrop-filter: blur(10px); border-bottom: 1px solid var(--hair); }
-  .bar { display: flex; align-items: center; height: 58px; gap: 26px; }
+  header { position: sticky; top: 0; z-index: 30; background: var(--barbg); backdrop-filter: blur(10px); border-bottom: 1px solid var(--hair); }
+  .bar { display: flex; align-items: center; height: 60px; gap: 26px; }
   .logo { display: flex; align-items: center; gap: 9px; font-weight: 800; letter-spacing: -.01em; font-size: 15px; }
-  .bar nav { margin-left: auto; display: flex; align-items: center; gap: 24px; font-size: 12.5px; color: var(--dim); }
+  .bar nav { margin-left: auto; display: flex; align-items: center; gap: 20px; font-size: 12.5px; color: var(--dim); }
+  .bar nav a { display: inline-flex; align-items: center; gap: 7px; }
+  .bar nav a .ic { font-size: 14px; opacity: .75; }
+  .bar nav a:hover .ic, .bar nav a[data-here="yes"] .ic { opacity: 1; color: var(--amber); }
+  /* Small, because it is a second chance at the thing the page already
+     opens with, not the main event. */
+  /* Scoped to the bar on purpose. Written as a bare .bargrab it tied
+     with .btn on specificity and lost on source order, which is how a
+     50px button ended up in a 60px bar, clipped at both edges. */
+  .bar .bargrab { height: 34px; padding: 0 19px; border-radius: 8px; font-size: 12.5px;
+                  font-weight: 700; letter-spacing: 0; gap: 8px; box-shadow: none; }
+  .bar .bargrab:hover { box-shadow: none; transform: none; background: var(--amber-lift); }
+  .bar .bargrab .ic { font-size: 14px; }
+  @media (max-width: 680px) { .bar .bargrab { display: none; } }
+
+  /* One button showing the state it is in. */
+  .theme { width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--hair-2);
+           background: transparent; color: var(--dim); cursor: pointer; padding: 0;
+           display: grid; place-items: center; transition: .16s; }
+  .theme:hover { border-color: var(--amber); color: var(--amber); }
+  .theme .ic { font-size: 16px; grid-area: 1 / 1; }
+  .theme .t-auto, .theme .t-light, .theme .t-dark { display: none; }
+  html[data-pick="auto"] .t-auto,
+  html[data-pick="light"] .t-light,
+  html[data-pick="dark"] .t-dark { display: block; }
+  .bar nav a.seclink { position: relative; padding: 4px 0; }
   .bar nav a:hover { color: var(--ink); }
+  /* Which part of the page you are in, said by the bar rather than left
+     to be worked out from the scrollbar. */
+  .bar nav a[data-here="yes"] { color: var(--ink); }
+  .bar nav a.seclink::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0;
+                               height: 1.5px; border-radius: 2px; background: var(--amber);
+                               transform: scaleX(0); transform-origin: left; transition: transform .18s; }
+  .bar nav a[data-here="yes"]::after { transform: scaleX(1); }
   .bar .gh { border: 1px solid var(--hair-2); border-radius: 7px; padding: 6px 12px; }
   .bar .gh:hover { border-color: var(--amber); color: var(--amber); }
-  @media (max-width: 820px) { .bar nav a:not(.gh) { display: none; } }
+  @media (max-width: 820px) { .bar nav a.seclink { display: none; } }
 
   /* ---- hero ---- */
-  .hero { padding: 40px 0 0; max-width: 68ch; }
-  @media (max-width: 940px) { .hero { padding: 30px 0 0; } }
-  .herocta { margin-top: 30px; }
+  /* Centred, and above the animation rather than beside it. A headline
+     ranged left under a centred picture reads as a caption that has come
+     loose. */
+  .hero { padding: 48px 0 34px; max-width: 60ch; margin: 0 auto; text-align: center; }
+  @media (max-width: 940px) { .hero { padding: 32px 0 26px; } }
+  .herocta { position: relative; z-index: 1; margin-top: 44px; text-align: center; }
 
   .eyebrow { font-size: 11.5px; letter-spacing: .18em; text-transform: uppercase; color: var(--faint); margin: 0 0 22px; }
   .eyebrow b { color: var(--amber); font-weight: 400; }
   h1 {
     font-family: var(--sans); font-size: clamp(34px, 5vw, 54px); line-height: 1.04;
-    letter-spacing: -.035em; font-weight: 800; margin: 0 0 20px; max-width: 15ch;
+    letter-spacing: -.035em; font-weight: 800; margin: 0 0 18px;
   }
   h1 span { color: var(--amber); }
-  .sub { color: var(--dim); font-size: 15px; max-width: 54ch; margin: 0 0 32px; }
+  .sub { color: var(--dim); font-size: 15.5px; max-width: 50ch; margin: 0 auto; line-height: 1.6; }
 
-  .cta { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-  .btn { display: inline-flex; align-items: center; gap: 10px; height: 46px; padding: 0 20px; border-radius: 8px;
-         font-weight: 700; font-size: 13.5px; letter-spacing: -.01em; border: 1px solid transparent; transition: .15s; }
-  .btn.solid { background: var(--amber); color: #150a00; }
-  .btn.solid:hover { background: #ffa04a; }
+  .cta { display: flex; flex-wrap: wrap; gap: 13px; align-items: center; justify-content: center; }
+  .btn { display: inline-flex; align-items: center; gap: 9px; height: 50px; padding: 0 24px; border-radius: 10px;
+         font-weight: 700; font-size: 14px; letter-spacing: -.01em; border: 1px solid transparent; transition: .15s; }
+  .btn .ic { font-size: 17px; stroke-width: 1.9; }
+  .btn.solid { background: var(--amber); color: var(--on-amber);
+               box-shadow: 0 8px 26px var(--glow); }
+  .btn.solid:hover { background: var(--amber-lift); transform: translateY(-1px);
+                     box-shadow: 0 11px 30px var(--glow-2); }
   .btn.line { border-color: var(--hair-2); color: var(--ink); background: var(--panel); }
   .btn.line:hover { border-color: var(--amber); color: var(--amber); }
   .btn svg { opacity: .9; }
-  .specs { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 20px; font-size: 11.5px; color: var(--faint); }
+  .specs { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 22px; font-size: 11.5px;
+           color: var(--faint); justify-content: center; align-items: center; }
+  .specs span, .specs a { display: inline-flex; align-items: center; gap: 6px; }
+  .specs .ic { font-size: 13px; opacity: .8; }
   .specs b { color: var(--dim); font-weight: 400; }
   .specs a { color: var(--dim); border-bottom: 1px dashed var(--hair-2); }
 
@@ -572,28 +703,277 @@
   .term .top { display: flex; align-items: center; gap: 8px; padding: 9px 13px; border-bottom: 1px solid var(--hair); background: var(--panel-2); }
   .term .top i { width: 9px; height: 9px; border-radius: 50%; background: var(--hair-2); display: block; }
   .term .top span { margin-left: 8px; font-size: 11px; color: var(--faint); }
-  .term pre { margin: 0; padding: 16px 18px; font-size: 12.5px; line-height: 1.75; overflow-x: auto; color: #c9d2e0; }
+  .term pre { margin: 0; padding: 16px 18px; font-size: 12.5px; line-height: 1.75; overflow-x: auto; color: var(--term-ink); }
   .p { color: var(--green); }
   .k { color: var(--amber); }
+  /* the words you type, as opposed to the numbers it reports */
+  .kw { color: var(--violet); }
   .c { color: var(--faint); }
+
+  /* ---- the account ----
+     Signed in or out is said once, on the root element, because two
+     places on the page answer to it: the control in the bar and the
+     state in the section. Two scripts setting two flags is how they end
+     up disagreeing about whether somebody is signed in. */
+  .acct { position: relative; display: flex; align-items: center; }
+  .signin { display: flex; align-items: center; gap: 7px; padding: 6px 13px; border-radius: 999px;
+            border: 1px solid var(--hair-2); background: transparent; color: var(--ink);
+            font: inherit; font-size: 12.5px; cursor: pointer; transition: .16s; }
+  .signin:hover { border-color: var(--amber); color: var(--amber); }
+  /* The whole of an address is too much for a bar, so the bar gets the
+     letter, the hover gets the address, and the click gets both. */
+  .avatar { width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--hair-2);
+            background: var(--panel-2); color: var(--ink);
+            font: inherit; font-size: 13px; font-weight: 700; text-transform: uppercase;
+            cursor: pointer; display: grid; place-items: center; transition: .16s; padding: 0; }
+  .avatar:hover, .acct[data-open="yes"] .avatar { border-color: var(--amber); color: var(--amber); }
+  .menu { position: absolute; top: calc(100% + 10px); right: 0; min-width: 232px;
+          border: 1px solid var(--hair-2); border-radius: 11px; background: var(--panel);
+          box-shadow: var(--shadow); padding: 6px; z-index: 40;
+          opacity: 0; visibility: hidden; transform: translateY(-5px); transition: .14s; }
+  .acct[data-open="yes"] .menu { opacity: 1; visibility: visible; transform: none; }
+  .menu .mwho { padding: 10px 11px 11px; border-bottom: 1px solid var(--hair); margin-bottom: 6px; }
+  .menu .mlabel { display: block; font-size: 10px; letter-spacing: .16em; text-transform: uppercase;
+                  color: var(--faint); margin-bottom: 4px; }
+  .menu .mmail { font-size: 12.5px; color: var(--ink); font-weight: 400; word-break: break-all; }
+  .menu button, .menu a { display: flex; align-items: center; gap: 9px; width: 100%;
+                          padding: 9px 11px; border: 0; border-radius: 7px; background: none;
+                          color: var(--dim); font: inherit; font-size: 12.5px; cursor: pointer;
+                          text-align: left; }
+  .menu button:hover, .menu a:hover { background: var(--panel-2); color: var(--ink); }
+  html[data-account="in"] .signin, html[data-account="out"] .avatar,
+  html[data-account="out"] .menu { display: none; }
+
+  /* ---- the ladder ----
+     Four lanes, lit in turn, so the order is visible rather than stated.
+     The three free ones fail and cross themselves out; the fourth lights
+     and carries a dot across, which is what paying for it buys. */
+  .relaygrid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr);
+               gap: 30px; align-items: start; }
+  @media (max-width: 940px) { .relaygrid { grid-template-columns: 1fr; } }
+  .ladder { background: var(--sunk); border: 1px solid var(--hair); border-radius: 11px; padding: 18px; }
+  .ladder svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .ladder text { font-family: var(--mono); fill: var(--faint); }
+  .endicon { fill: none; stroke: var(--dim); stroke-width: 1.5;
+             stroke-linecap: round; stroke-linejoin: round; }
+  .rungicon { fill: none; stroke: currentColor; stroke-width: 1.6;
+              stroke-linecap: round; stroke-linejoin: round; }
+  .rname { font-size: 11.5px; fill: var(--ink); }
+  .rsay { font-size: 10px; fill: var(--faint); }
+  .wire { stroke: var(--hair-2); stroke-width: 1.4; stroke-dasharray: 3 4; }
+  .rung { color: var(--faint); animation: tryit 8s calc(var(--i) * 1.3s) infinite; }
+  .rung .rname { animation: namelit 8s calc(var(--i) * 1.3s) infinite; }
+  .rung .wire { animation: wirelit 8s calc(var(--i) * 1.3s) infinite; }
+  .xout { stroke: var(--red); stroke-width: 2; stroke-linecap: round; opacity: 0;
+          animation: nope 8s calc(var(--i) * 1.3s) infinite; }
+  /* It is tried for a moment, then given up on. */
+  @keyframes tryit { 0%, 3% { color: var(--faint); } 8%, 15% { color: var(--amber); } 22%, 100% { color: var(--faint); } }
+  @keyframes namelit { 0%, 3% { fill: var(--faint); } 8%, 15% { fill: var(--ink); } 22%, 100% { fill: var(--faint); } }
+  @keyframes wirelit {
+    0%, 3% { stroke: var(--hair-2); }
+    8%, 15% { stroke: var(--amber); stroke-dasharray: 3 4; }
+    22%, 100% { stroke: var(--hair); }
+  }
+  @keyframes nope { 0%, 14% { opacity: 0; } 20%, 94% { opacity: .85; } 100% { opacity: 0; } }
+  /* The fourth one works, so it never crosses itself out. */
+  .rung.paid { animation: works 8s 3.9s infinite; }
+  .rung.paid .rname { animation: namelit 8s 3.9s infinite; }
+  .rung.paid .wire { animation: carries 8s 3.9s infinite; }
+  .pip { fill: var(--green); opacity: 0; animation: travel 8s 3.9s infinite; }
+  @keyframes works { 0%, 3% { color: var(--faint); } 8%, 94% { color: var(--green); } 100% { color: var(--faint); } }
+  @keyframes carries {
+    0%, 3% { stroke: var(--hair-2); }
+    8%, 94% { stroke: var(--green); stroke-dasharray: 3 4; }
+    100% { stroke: var(--hair-2); }
+  }
+  @keyframes travel {
+    0%, 6% { opacity: 0; transform: translateX(0); }
+    10% { opacity: 1; transform: translateX(0); }
+    34%, 94% { opacity: 1; transform: translateX(316px); }
+    100% { opacity: 0; transform: translateX(316px); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .rung, .rung .rname, .rung .wire, .xout, .pip { animation: none; }
+    .rung.paid { color: var(--green); }
+    .rung.paid .wire { stroke: var(--green); }
+    .xout { opacity: .85; }
+  }
+
+  .account { border: 1px solid var(--hair); border-radius: 12px; background: var(--panel);
+             padding: 20px; }
+  .acct-state { display: flex; align-items: center; gap: 9px; }
+  .acct-state .ic { font-size: 15px; color: var(--faint); }
+  .acct-label { font-size: 11px; letter-spacing: .16em; text-transform: uppercase;
+                color: var(--faint); }
+  .acct-state b { font-weight: 400; color: var(--ink); font-size: 13.5px; }
+  .acct-says { margin: 8px 0 16px; font-size: 13px; color: var(--dim); max-width: 48ch; }
+  .acct-note { margin: 14px 0 0; color: var(--faint); font-size: 11.5px; line-height: 1.6; }
+  .acct-note .ic { font-size: 13px; }
+  /* The one line that changes with what you have paid for, so the one
+     line allowed to be coloured. */
+  .account[data-paid="yes"] .acct-state b { color: var(--green); }
+  .account[data-paid="no"] .acct-state b { color: var(--amber); }
+  /* Nothing to buy with until there is somebody to buy it for. */
+  .account[data-paid="yes"] #subscribe,
+  html[data-account="out"] #subscribe { display: none; }
 
   /* ---- sections ---- */
   section { padding: 62px 0; border-top: 1px solid var(--hair); }
-  .label { font-size: 11.5px; letter-spacing: .18em; text-transform: uppercase; color: var(--faint); margin-bottom: 14px; }
+  .label { display: flex; align-items: center; gap: 8px; font-size: 11.5px; letter-spacing: .18em;
+           text-transform: uppercase; color: var(--faint); margin-bottom: 14px; }
+  .label .ic { font-size: 14px; color: var(--amber); }
   h2 { font-family: var(--sans); font-size: clamp(22px, 2.8vw, 30px); letter-spacing: -.025em; font-weight: 800; margin: 0 0 12px; }
   .lead { color: var(--dim); margin: 0 0 34px; max-width: 60ch; }
 
   .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 12px; overflow: hidden; }
   @media (max-width: 820px) { .three { grid-template-columns: 1fr; } }
-  .cell { background: var(--panel); padding: 24px; }
+  .cell { background: var(--panel); padding: 22px 22px 24px; }
   .cell .n { font-size: 11px; color: var(--amber); letter-spacing: .16em; margin-bottom: 14px; }
-  .cell h3 { font-family: var(--sans); font-size: 16px; letter-spacing: -.02em; margin: 0 0 8px; font-weight: 700; }
-  .cell p { margin: 0; color: var(--dim); font-size: 13px; }
+  .chead { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+  .chead .ic { font-size: 19px; color: var(--amber); }
+  .chead h3 { margin: 0; }
+  .cell h3 { font-family: var(--sans); font-size: 16px; letter-spacing: -.02em; margin: 0; font-weight: 700; }
+  .cell p { margin: 14px 0 0; color: var(--dim); font-size: 13px; line-height: 1.6; }
+
+  /* ---- the three little demos ----
+     One 6s loop for all three, so the row reads as one thing moving
+     rather than three animations that happen to share a border. Every
+     piece is drawn from the same palette as the rest of the page; there
+     are no images here, which is why they stay sharp and weigh nothing. */
+  .demo { background: var(--sunk); border: 1px solid var(--hair); border-radius: 9px;
+          padding: 14px 15px; }
+  .demo svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .demo text { font-family: var(--mono); fill: var(--faint); }
+  .dk { font-size: 12px; fill: var(--dim); }
+  .dv { font-size: 12px; fill: var(--dim); }
+  .dt { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; }
+  .dt.on { fill: var(--amber); }
+  .drule { stroke: var(--hair-2); stroke-width: 1; stroke-dasharray: 2 3; }
+
+  /* 01 · the split */
+  .dbar { fill: var(--amber); width: 0;
+          animation: grow 6s calc(var(--i) * .12s) infinite; }
+  .row:nth-child(2) .dbar { fill: #ffa04a; }
+  .row:nth-child(3) .dbar { fill: #c47a2a; }
+  @keyframes grow {
+    0%, 6% { width: 0; }
+    26%, 82% { width: calc(var(--w) * 1px); }
+    96%, 100% { width: 0; }
+  }
+  .row { animation: fadein 6s calc(var(--i) * .12s) infinite; }
+  @keyframes fadein { 0%, 4% { opacity: .25; } 20%, 88% { opacity: 1; } 100% { opacity: .25; } }
+
+  /* 02 · the freeze */
+  .wbody { fill: var(--panel-2); stroke: var(--hair-2); stroke-width: 1; }
+  .wline { stroke: var(--hair-2); stroke-width: 1; }
+  .wdot { fill: var(--hair-2); }
+  .wname { font-size: 11px; fill: var(--dim); }
+  .wrows path { stroke: var(--hair-2); stroke-width: 5; stroke-linecap: round; }
+  .appwin { animation: shiver 6s infinite; }
+  @keyframes shiver {
+    0%, 30% { transform: none; }
+    34% { transform: translateX(-2px); }
+    38% { transform: translateX(2px); }
+    42%, 100% { transform: none; }
+  }
+  .frost rect { fill: color-mix(in srgb, var(--red) 10%, transparent);
+                stroke: color-mix(in srgb, var(--red) 45%, transparent); stroke-width: 1; }
+  .frost { opacity: 0; animation: freeze 6s infinite; }
+  .flockicon { fill: none; stroke: var(--red-soft); stroke-width: 2;
+               stroke-linecap: round; stroke-linejoin: round;
+               animation: thud 6s infinite; }
+  .fsay { font-size: 9.5px; fill: var(--red-soft); letter-spacing: .1em; text-transform: uppercase; }
+  @keyframes freeze { 0%, 34% { opacity: 0; } 46%, 88% { opacity: 1; } 100% { opacity: 0; } }
+  @keyframes thud {
+    0%, 36% { transform: translate(140px, 46px) scale(.5); }
+    48%, 100% { transform: translate(140px, 46px) scale(1); }
+  }
+
+  /* 03 · effort */
+  .trace { fill: none; stroke: var(--green); stroke-width: 1.8; stroke-linecap: round;
+           stroke-linejoin: round; stroke-dasharray: 420; stroke-dashoffset: 420;
+           animation: draw 6s infinite; }
+  @keyframes draw {
+    0%, 4% { stroke-dashoffset: 420; stroke: var(--green); }
+    62% { stroke-dashoffset: 0; stroke: var(--green); }
+    76%, 92% { stroke-dashoffset: 0; stroke: var(--faint); }
+    100% { stroke-dashoffset: 420; stroke: var(--faint); }
+  }
+  .sweep { display: none; }
+  .head { display: none; }
+  .verdict text { font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; }
+  .verdict .go { fill: var(--green); animation: swapout 6s infinite; }
+  .verdict .stop { fill: var(--amber); opacity: 0; animation: swapin 6s infinite; }
+  @keyframes swapout { 0%, 64% { opacity: 1; } 72%, 100% { opacity: 0; } }
+  @keyframes swapin { 0%, 66% { opacity: 0; } 76%, 96% { opacity: 1; } 100% { opacity: 0; } }
+
+  @media (prefers-reduced-motion: reduce) {
+    .dbar, .row, .appwin, .frost, .flockicon, .trace, .verdict .go, .verdict .stop { animation: none; }
+    .dbar { width: calc(var(--w) * 1px); }
+    .frost { opacity: 1; }
+    .flockicon { transform: translate(140px, 46px); }
+    .trace { stroke-dashoffset: 0; }
+    .verdict .stop { opacity: 0; }
+  }
+
+  /* ---- the order the pieces go in ----
+     Four boxes and three arrows, because the commands below say how and
+     this says what order, which is the half people get wrong. */
+  /* Two halves, not a chain. The computer's pieces on one row, the
+     phone on another, and the join between them drawn as a hexagon so
+     that it cannot be read as a fourth box in the same sequence. */
+  .setup { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
+           align-items: stretch; gap: 12px; justify-items: stretch; }
+  .setup .join { grid-column: 1 / -1; justify-self: center; position: relative;
+                 width: 132px; height: 116px; display: grid; place-items: center;
+                 margin: 6px 0; }
+  /* The lines in and out of it, so the two rows read as joined rather
+     than merely stacked. */
+  .setup .join::before, .setup .join::after {
+    content: ""; position: absolute; left: 50%; width: 1px; height: 18px;
+    background: var(--hair-2);
+  }
+  .setup .join::before { top: -18px; }
+  .setup .join::after { bottom: -18px; }
+  .hex { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .hex polygon { fill: var(--amber-soft); stroke: var(--amber); stroke-width: 1.4;
+                 stroke-linejoin: round; }
+  .jointext { position: relative; text-align: center; display: grid; gap: 2px; justify-items: center; }
+  .jointext .ic { font-size: 17px; color: var(--amber); }
+  .jointext b { font-size: 13.5px; color: var(--ink); font-weight: 700; }
+  .jointext span { font-size: 10px; color: var(--faint); max-width: 15ch; line-height: 1.4; }
+  .setup .lone { grid-column: 1 / -1; justify-self: center; min-width: 240px; }
+  @media (max-width: 680px) {
+    .setup { grid-template-columns: 1fr; }
+    .setup .farrow { transform: rotate(90deg); justify-self: center; }
+  }
+  /* The download where the instruction needs it, rather than only at
+     the top of the page. Smaller than the hero's, because by here you
+     have already decided. */
+  .btn.small { height: 38px; padding: 0 16px; border-radius: 8px; font-size: 12.5px;
+               box-shadow: none; font-family: var(--mono); font-weight: 400; }
+  .btn.small:hover { box-shadow: none; transform: none; }
+  .btn.small .ic { font-size: 15px; }
+  .grab { display: flex; align-items: center; gap: 11px; flex-wrap: wrap; margin-top: 10px; }
+  .grabnote { font-size: 11px; color: var(--faint); }
+
+  .aside { margin: 18px 0 26px; color: var(--faint); font-size: 12.5px; max-width: 72ch; }
+
+  .fstep { flex: 1 1 150px; display: flex; flex-direction: column; gap: 5px;
+           border: 1px solid var(--hair); border-radius: 10px; background: var(--panel);
+           padding: 15px 16px; }
+  .fstep .ic { font-size: 20px; color: var(--amber); margin-bottom: 4px; }
+  .fstep b { font-size: 13.5px; color: var(--ink); font-weight: 700; }
+  .fstep span { font-size: 11.5px; color: var(--faint); }
+  .farrow { font-size: 18px; color: var(--hair-2); align-self: center; justify-self: center;
+            width: 18px; height: 18px; }
 
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
   @media (max-width: 820px) { .two { grid-template-columns: 1fr; } }
   .card { border: 1px solid var(--hair); border-radius: 12px; background: var(--panel); padding: 24px; }
-  .card .head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 20px; }
+  .card .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+  .card .head h3 { display: flex; align-items: center; gap: 8px; }
+  .card .head .ic { font-size: 17px; color: var(--amber); }
   .card h3 { font-family: var(--sans); font-size: 17px; letter-spacing: -.02em; margin: 0; font-weight: 700; }
   .card .head span { font-size: 11px; color: var(--faint); }
   ol.steps { counter-reset: s; list-style: none; margin: 0; padding: 0; }
@@ -604,22 +984,18 @@
   ol.steps li:last-child { margin-bottom: 0; }
 
   .code { position: relative; margin-top: 9px; }
-  .code pre { margin: 0; padding: 12px 46px 12px 14px; background: #04050800; border: 1px solid var(--hair);
-              border-radius: 8px; font-size: 12.5px; line-height: 1.7; overflow-x: auto; color: #cbd4e2; background: #04050a; }
-  .copy { position: absolute; top: 7px; right: 7px; border: 1px solid var(--hair-2); background: var(--panel-2);
+  .code pre { margin: 0; padding: 12px 46px 12px 14px; border: 1px solid var(--hair);
+              border-radius: 8px; font-size: 12.5px; line-height: 1.7; overflow-x: auto;
+              background: var(--code-bg); color: var(--code-ink); }
+  .copy { display: inline-flex; align-items: center; gap: 5px;
+          position: absolute; top: 7px; right: 7px; border: 1px solid var(--hair-2); background: var(--panel-2);
           color: var(--faint); border-radius: 6px; font-family: var(--mono); font-size: 10px; padding: 3px 7px; cursor: pointer; }
   .copy:hover { color: var(--amber); border-color: var(--amber); }
 
-  .shot-inline { margin-top: 18px; border: 1px solid var(--hair); border-radius: 8px; overflow: hidden; background: #0a0d12; }
-    /* The render is 640 px wide for a 320 px window, so capping the display
-     width at 360 keeps it near 1.8 device pixels per logical one. Letting it
-     fill the card would put it at about 1x, which is where the old screen
-     capture looked soft. */
-  .shot-inline img { display: block; width: 100%; max-width: 360px; margin: 0 auto; }
-  .shot-inline .cap { padding: 8px 12px; border-top: 1px solid var(--hair); font-size: 11px; color: var(--faint); }
-
   .notes { display: flex; flex-wrap: wrap; gap: 10px; }
   .note { border: 1px solid var(--hair); border-radius: 8px; padding: 12px 14px; font-size: 12px; color: var(--dim); background: var(--panel); flex: 1 1 240px; }
+  .note b { display: flex; align-items: center; gap: 7px; }
+  .note b .ic { font-size: 13px; color: var(--amber); }
   .note b { color: var(--ink); display: block; margin-bottom: 3px; font-size: 12px; }
 
 
@@ -630,12 +1006,44 @@
   .step:first-of-type { border-top: 0; padding-top: 0; margin-top: 0; }
   .step .n { font-size: 11px; color: var(--amber); letter-spacing: .16em; }
   .step h3 { font-family: var(--sans); font-size: clamp(18px,2.2vw,23px); letter-spacing: -.025em; font-weight: 800; margin: 8px 0 8px; }
+  .step .chead { margin: 10px 0 10px; }
   .step p.line { color: var(--dim); margin: 0 0 22px; max-width: 62ch; }
 
   /* The figures are drawn by tools/draw_guide.py from the probe the
      screenshot writes, so the arrows are where the widgets are. */
   /* No overflow: visible. The viewBox already holds the gutters, and
      letting it overflow also lets the screenshot escape a crop. */
+  /* ---- one session, two devices ----
+     The clock is one <g>, placed twice. The ring says who is working;
+     the clock never changes, because there is only one of it to change. */
+  .pairfig { background: var(--sunk); border: 1px solid var(--hair); border-radius: 11px;
+             padding: 18px; max-width: 620px; margin: 0 auto; }
+  .pairfig svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .pairfig text { font-family: var(--mono); fill: var(--faint); }
+  .devscreen { fill: var(--panel-2); stroke: var(--hair-2); stroke-width: 1.3; }
+  .base { stroke: var(--hair-2); stroke-width: 2.4; stroke-linecap: round; }
+  .pclock { font-size: 26px; font-weight: 800; fill: var(--ink); letter-spacing: -.02em; }
+  .pphase { font-size: 9px; fill: var(--faint); letter-spacing: .12em; text-transform: uppercase; }
+  .plabel { font-size: 10.5px; fill: var(--faint); letter-spacing: .1em; text-transform: uppercase; }
+  .pedge { font-size: 9.5px; fill: var(--faint); letter-spacing: .14em; text-transform: uppercase; }
+  .wireflow { stroke: var(--hair-2); stroke-width: 1.4; stroke-dasharray: 4 5;
+              animation: drift 2.4s linear infinite; }
+  .wireflow.back { animation-direction: reverse; }
+  @keyframes drift { to { stroke-dashoffset: -18; } }
+  /* The dot the window itself shows: filled while the work counts. */
+  .live { fill: var(--green); animation: beat 2.6s ease-in-out infinite; }
+  @keyframes beat { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+  .here { fill: none; stroke: var(--amber); stroke-width: 1.6; rx: 10;
+          animation: handover 7s infinite; }
+  @keyframes handover {
+    0%, 38%  { x: 8px;   y: 18px; width: 198px; height: 124px; }
+    46%, 88% { x: 350px; y: 8px;  width: 98px;  height: 144px; }
+    96%, 100% { x: 8px;  y: 18px; width: 198px; height: 124px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .wireflow, .live, .here { animation: none; }
+  }
+
   .figure { display: block; width: 100%; height: auto; margin: 0 auto; max-width: 1040px; }
   .figure .lead { fill: none; stroke: var(--hair-2); stroke-width: 1.6; }
   .figure .dot { fill: var(--amber); }
@@ -657,11 +1065,20 @@
   }
 
   details.cmds { margin-top: 18px; border: 1px solid var(--hair); border-radius: 9px; background: var(--panel); }
-  details.cmds > summary { cursor: pointer; list-style: none; padding: 11px 15px; font-size: 12px; color: var(--dim); display: flex; align-items: center; gap: 9px; }
+  /* This is a thing you can open, and nothing about a row of grey text
+     says so. The whole line takes the editor purple, in the monospace
+     the terminal behind it uses, so it reads as the terminal's own
+     label rather than as a caption that happens to sit above one. */
+  details.cmds > summary { cursor: pointer; list-style: none; padding: 11px 15px;
+                           font-family: var(--mono); font-size: 12px; font-weight: 700;
+                           letter-spacing: -.01em; color: var(--violet);
+                           text-shadow: 0 0 14px var(--violet-glow);
+                           display: flex; align-items: center; gap: 9px; transition: .14s; }
   details.cmds > summary::-webkit-details-marker { display: none; }
-  details.cmds > summary::before { content: "+"; color: var(--amber); font-weight: 700; width: 10px; }
+  details.cmds > summary::before { content: "+"; font-weight: 700; width: 10px; }
   details.cmds[open] > summary::before { content: "\2212"; }
-  details.cmds > summary:hover { color: var(--ink); }
+  details.cmds > summary:hover { color: var(--violet-lift); }
+  details.cmds:hover { border-color: var(--violet-edge); }
   details.cmds .body { padding: 0 15px 15px; }
   details.cmds .code { margin-top: 0; }
 
@@ -672,15 +1089,45 @@
      photographed, so they stay sharp and a test can check the words. */
   .browsers { display: grid; grid-template-columns: 1.35fr 1fr; gap: 20px; align-items: start; }
   @media (max-width: 820px) { .browsers { grid-template-columns: 1fr; } }
+  /* ---- mockups of devices and of other people's software ----
+     The reel, the browser and the extension popup are pictures: of two
+     devices, and of Chrome. The
+     same way the hero is a picture of a laptop. They keep one set of
+     colours in both themes, and they keep it by redeclaring the theme's
+     own variables inside themselves rather than by every inner rule
+     remembering not to use one.
+
+     That last part is the whole point. Half of these rules did use the
+     theme variables, so on a light page the blocked screen kept its
+     hard coded dark background while its heading and its clock turned
+     dark with the page and vanished. Scoping the variables fixes every
+     rule inside at once, including the ones written later.
+
+     The headline colour has to be stated too: h4 and .clock take their
+     colour from the page, which is the body's colour and not a variable
+     any rule here mentions. */
+  .mock {
+    --ink: #f2f5f9;
+    --dim: #9aa3b2;
+    --faint: #78808f;
+    --hair: #26262b;
+    --hair-2: #3a3a42;
+    --panel: #18181b;
+    --panel-2: #212126;
+    --amber: #ff8a1f;
+    --green: #5ddc8b;
+    color: var(--ink);
+  }
   .chrome { border: 1px solid var(--hair); border-radius: 11px; overflow: hidden; background: #18181b; }
   .chrome .tabs { display: flex; align-items: center; gap: 8px; padding: 9px 12px; background: var(--panel-2); border-bottom: 1px solid var(--hair); }
   .chrome .tabs i { width: 9px; height: 9px; border-radius: 50%; background: var(--hair-2); }
   .chrome .url { margin-left: 8px; flex: 1; background: #04050a; border: 1px solid var(--hair); border-radius: 999px; padding: 3px 12px; font-size: 11px; color: var(--faint); }
   .blocked { padding: 42px 24px; text-align: center; font-family: var(--sans); }
-  .blocked h4 { font-size: 19px; margin: 0 0 7px; font-weight: 700; }
+  .blocked h4 { font-size: 19px; margin: 0 0 7px; font-weight: 700; color: var(--ink); }
   .blocked h4 span { color: var(--amber); }
   .blocked p { color: var(--dim); margin: 0; font-size: 13px; }
-  .blocked .clock { font-family: var(--mono); font-size: 40px; font-weight: 800; margin: 16px 0 2px; }
+  .blocked .clock { font-family: var(--mono); font-size: 40px; font-weight: 800; margin: 16px 0 2px;
+                    color: var(--ink); }
   .blocked .meta { font-size: 11.5px; color: var(--faint); }
   .blocked ul { list-style: none; padding: 0; margin: 18px 0 0; display: flex; flex-wrap: wrap; gap: 7px; justify-content: center; }
   .blocked li { background: rgba(255,255,255,.07); border-radius: 999px; padding: 4px 11px; font-size: 11.5px; color: var(--dim); font-family: var(--mono); }
@@ -705,6 +1152,37 @@
 </head>
 <body>
 
+<!-- The icons, defined once and used by reference.
+     A <symbol> drawn with <use> rather than the same path pasted at every
+     call site: there are a dozen of these and they are drawn thirty odd
+     times between them, so a copy per use is a dozen chances for two of
+     them to stop matching. One stroke width, one grid, one place to
+     change them. -->
+<svg class="sprite" aria-hidden="true" focusable="false"><defs>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="10.5" width="16" height="10" rx="2.5"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/><circle cx="12" cy="15.5" r="1.4" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 5.5h3"/></symbol>
+  <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="4.5" width="16" height="11" rx="1.6"/><path d="M2 19.5h20"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2.5 8.8a14 14 0 0 1 19 0"/><path d="M6 12.4a9 9 0 0 1 12 0"/><path d="M9.3 16a4.3 4.3 0 0 1 5.4 0"/><circle cx="12" cy="19.4" r="1.1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-cable" viewBox="0 0 24 24"><path d="M7 3v5"/><path d="M11 3v5"/><path d="M5 8h8v4a4 4 0 0 1-4 4 4 4 0 0 0-4 4v1"/><path d="M15 21v-5"/><path d="M19 21v-5"/><path d="M13 16h8v-4a4 4 0 0 0-4-4 4 4 0 0 1-4-4V3"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M6.5 18.5A4.5 4.5 0 0 1 6 9.6a6 6 0 0 1 11.6-1.2 4.1 4.1 0 0 1-.6 10.1z"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.6" cy="6.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="4.6" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="4.6" cy="17.5" r="1.3" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-cursor" viewBox="0 0 24 24"><path d="M5 3l6.4 17 2.6-7.2 7.2-2.6z"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5"/><path d="M4 20h16"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="M7 10l2.6 2.4L7 14.8"/><path d="M12.6 15h4.4"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="12" height="12" rx="2"/><path d="M15.5 5.5h-10a2 2 0 0 0-2 2v10"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m0 0l-5.5-5.5M19 12l-5.5 5.5"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2.6l8 3v6.2c0 4.8-3.3 8.4-8 9.6-4.7-1.2-8-4.8-8-9.6V5.6z"/><path d="M8.6 12.2l2.4 2.4 4.4-5"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="14.5" r="4"/><path d="M10.6 11.9L20 2.6"/><path d="M16.4 6.8l2.6 2.6"/></symbol>
+  <symbol id="i-chrome" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.6"/><path d="M14.6 9.2H21M9.4 13.8L6.2 19.4M14.6 13.8l-3.2 5.6"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M12 2.8l8 4.4v9.6l-8 4.4-8-4.4V7.2z"/><path d="M4.3 7.4L12 11.7l7.7-4.3M12 11.7V21"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.4v2.6M12 19v2.6M4.2 4.2l1.9 1.9M17.9 17.9l1.9 1.9M2.4 12H5M19 12h2.6M4.2 19.8l1.9-1.9M17.9 6.1l1.9-1.9"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 14.3A8.6 8.6 0 0 1 9.7 3.5a8.8 8.8 0 1 0 10.8 10.8z"/></symbol>
+  <symbol id="i-auto" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6"/><path d="M12 3.4v17.2a8.6 8.6 0 0 0 0-17.2z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v9"/><path d="M6.6 6.6a8 8 0 1 0 10.8 0"/></symbol>
+</defs></svg>
+
+
 <header>
   <div class="wrap bar">
     <a class="logo" href="#top">
@@ -714,22 +1192,64 @@
       focus
     </a>
     <nav>
-      <a href="#how">How</a>
-      <a href="#install">Install</a>
-      <a href="#guide">Guide</a>
-      <a class="gh" href="https://github.com/hunter2106/Focus">GitHub</a>
+      <a class="btn solid bargrab" href="#install">
+        <svg class="ic"><use href="#i-download"/></svg>Download
+      </a>
+      <a class="seclink" href="#how"><svg class="ic"><use href="#i-clock"/></svg>How</a>
+      <a class="seclink" href="#account"><svg class="ic"><use href="#i-cloud"/></svg>Relay</a>
+      <a class="seclink" href="#install"><svg class="ic"><use href="#i-download"/></svg>Install</a>
+      <a class="seclink" href="#guide"><svg class="ic"><use href="#i-terminal"/></svg>Guide</a>
+      <a class="gh" href="https://github.com/hunter2106/Focus"><svg class="ic"><use href="#i-box"/></svg>GitHub</a>
+      <!--
+        Signing in belongs up here, where every site puts it, rather than
+        in a block of its own halfway down the page. The section below
+        says what the relay is; this says who you are.
+      -->
+      <!-- One button, three states, cycling in that order. A pair of
+           buttons would need a third for "follow the system", and three
+           controls for one setting is how a header starts to look like a
+           dashboard. -->
+      <button class="theme" type="button" id="theme" title="Theme: follows your system">
+        <svg class="ic t-auto"><use href="#i-auto"/></svg>
+        <svg class="ic t-light"><use href="#i-sun"/></svg>
+        <svg class="ic t-dark"><use href="#i-moon"/></svg>
+      </button>
+      <span class="acct" id="acct" data-open="no">
+        <button class="signin" type="button" id="signin">
+          <svg width="13" height="13" viewBox="0 0 48 48" aria-hidden="true"><path fill="#4285f4" d="M45 24c0-1.6-.1-2.7-.4-3.9H24v7.1h12c-.2 1.9-1.5 4.7-4.4 6.6l6.8 5.2c4-3.7 6.6-9.1 6.6-15z"/><path fill="#34a853" d="M24 46c5.9 0 10.9-2 14.5-5.3l-6.9-5.3c-1.8 1.3-4.3 2.2-7.6 2.2-5.8 0-10.7-3.8-12.5-9.1l-7.1 5.5C8 41.2 15.4 46 24 46z"/><path fill="#fbbc05" d="M11.5 28.5c-.5-1.4-.7-2.9-.7-4.5s.3-3.1.7-4.5l-7.1-5.5C2.9 17 2 20.4 2 24s.9 7 2.4 10z"/><path fill="#ea4335" d="M24 9.5c4.1 0 6.9 1.8 8.5 3.3l6.2-6C34.9 3.4 29.9 1 24 1 15.4 1 8 5.8 4.4 14l7.1 5.5C13.3 14.2 18.2 9.5 24 9.5z"/></svg>
+          Sign in
+        </button>
+        <button class="avatar" type="button" id="avatar" aria-haspopup="menu"
+                aria-expanded="false" title="">?</button>
+        <div class="menu" role="menu">
+          <div class="mwho">
+            <span class="mlabel">Signed in as</span>
+            <span class="mmail" id="acct-email"></span>
+          </div>
+          <a href="#account" role="menuitem"><svg class="ic"><use href="#i-cloud"/></svg>Your relay</a>
+          <button type="button" id="signout" role="menuitem">
+            <svg class="ic"><use href="#i-power"/></svg>Sign out
+          </button>
+        </div>
+      </span>
     </nav>
   </div>
 </header>
 
 <main id="top">
   <div class="wrap">
+    <div class="hero">
+      <p class="eyebrow">[ <b>v0.1.0</b> · android + linux · mit ]</p>
+      <h1>The timer only moves while you <span>work</span>.</h1>
+      <p class="sub">One session on your phone and your PC at once. Blocked apps are frozen by the kernel, not asked to close.</p>
+    </div>
+
     <!-- The timer at the size it takes on a screen, and then a whole
          session running on both devices at once. What a screenshot cannot
          say is all of the motion: that three of these windows will not
          open, that the window you are in opens on the phone as you move,
          and that the app you reach for does not. -->
-    <div class="rig" id="rig" data-phase="ready" data-running="no" data-hand="off" data-skip="off" data-eye="both">
+    <div class="mock rig" id="rig" data-phase="ready" data-running="no" data-hand="off" data-skip="off" data-eye="both">
       <div class="laptop">
         <div class="lid">
           <div class="stage" id="stage">
@@ -918,72 +1438,179 @@
       </div>
     </div>
 
-    <div class="hero">
-      <p class="eyebrow">[ <b>v0.1.0</b> · android + linux · mit ]</p>
-      <h1>The timer only moves while you <span>work</span>.</h1>
-      <p class="sub">
-        One pomodoro session on your phone and your PC at once. Blocked apps are frozen
-        by the kernel, not asked to close. Sit still and the block does not end.
-      </p>
-    </div>
-
     <div class="herocta">
       <div class="cta">
         <a class="btn solid" href="https://github.com/hunter2106/Focus/releases/download/v0.1.0/focus-android-0.1.0.apk">
+          <svg class="ic"><use href="#i-phone"/></svg>
           Download APK
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 3v13m0 0l-5-5m5 5l5-5M4 21h16"/></svg>
         </a>
         <a class="btn line" href="https://github.com/hunter2106/Focus/releases/download/v0.1.0/focus-linux-0.1.0.tar.gz">
+          <svg class="ic"><use href="#i-laptop"/></svg>
           Download for Linux
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 3v13m0 0l-5-5m5 5l5-5M4 21h16"/></svg>
         </a>
       </div>
       <div class="specs">
-        <span><b>apk</b> 35.2 MiB · android 12+</span>
-        <span><b>tar.gz</b> 395 KiB · ubuntu 22.04+</span>
-        <a href="https://github.com/hunter2106/Focus/releases/download/v0.1.0/SHA256SUMS.txt">sha256</a>
+        <span><svg class="ic"><use href="#i-box"/></svg><b>apk</b> 35.2 MiB · android 12+</span>
+        <span><svg class="ic"><use href="#i-box"/></svg><b>tar.gz</b> 395 KiB · ubuntu 22.04+</span>
+        <a href="https://github.com/hunter2106/Focus/releases/download/v0.1.0/SHA256SUMS.txt"><svg class="ic"><use href="#i-shield"/></svg>sha256</a>
       </div>
-    </div>
-  </div>
-
-  <div class="wrap" style="padding-bottom:62px">
-    <div class="term">
-      <div class="top"><i></i><i></i><i></i><span>focusctl status · a real session, four minutes in</span></div>
-<pre><span class="p">$</span> focusctl status
-  session       Study
-  phase         focus 1 of 7
-  work left     <span class="k">17:48</span>
-  effort done   7:12
-  clock         <span class="k">Waiting on you</span> · nothing counted for 34s
-  blocking      discord, telegram-desktop, slack, vlc
-
-<span class="c"># twenty seconds of typing later</span>
-  work left     <span class="k">17:28</span>
-  effort done   7:32
-  clock         <span class="p">Counting while you work</span></pre>
     </div>
   </div>
 
   <section id="how">
     <div class="wrap">
-      <p class="label">[ how it works ]</p>
+      <p class="label"><svg class="ic"><use href="#i-clock"/></svg> how it works</p>
       <h2>Three mechanisms, one session.</h2>
       <p class="lead">Both devices derive everything from the same three numbers, so losing the connection unblocks nothing.</p>
       <div class="three">
+
         <div class="cell">
-          <div class="n">01</div>
-          <h3>Say what today is for</h3>
-          <p>A list of tasks and one total. Give a task two hours by hand, or let the split work it out.</p>
+          <div class="chead"><svg class="ic big"><use href="#i-list"/></svg><h3>Say what today is for</h3></div>
+          <!-- The split, doing its one job: hours in at the bottom, shares
+               worked out above. Drawn rather than described, because the
+               sentence that describes it is longer than the picture. -->
+          <div class="demo">
+            <svg viewBox="0 0 280 104" role="img" aria-label="Six hours split across three tasks">
+              <g class="row" style="--i:0">
+                <text class="dk" x="0" y="15">Study</text>
+                <rect class="dbar" x="76" y="6" height="11" rx="5.5" style="--w:66"/>
+                <text class="dv" x="280" y="15" text-anchor="end">2:00</text>
+              </g>
+              <g class="row" style="--i:1">
+                <text class="dk" x="0" y="43">Code</text>
+                <rect class="dbar" x="76" y="34" height="11" rx="5.5" style="--w:99"/>
+                <text class="dv" x="280" y="43" text-anchor="end">3:00</text>
+              </g>
+              <g class="row" style="--i:2">
+                <text class="dk" x="0" y="71">Read</text>
+                <rect class="dbar" x="76" y="62" height="11" rx="5.5" style="--w:33"/>
+                <text class="dv" x="280" y="71" text-anchor="end">1:00</text>
+              </g>
+              <path class="drule" d="M0 84h280"/>
+              <text class="dt" x="0" y="100">the day</text>
+              <text class="dt on" x="280" y="100" text-anchor="end">6:00</text>
+            </svg>
+          </div>
+          <p>A list of tasks and one total. By hand, or let the split work it out.</p>
         </div>
+
         <div class="cell">
-          <div class="n">02</div>
-          <h3>The block is real</h3>
-          <p>On Linux the app is frozen in a root owned cgroup and you cannot thaw it. On Android it is covered the moment it opens.</p>
+          <div class="chead"><svg class="ic big"><use href="#i-lock"/></svg><h3>The block is real</h3></div>
+          <!-- What "frozen" means, shown as the thing it happens to. The
+               window does not close and does not ask: it stops. -->
+          <div class="demo">
+            <svg viewBox="0 0 280 104" role="img" aria-label="An app window frozen by the kernel">
+              <g class="appwin">
+                <rect class="wbody" x="24" y="12" width="232" height="80" rx="8"/>
+                <path class="wline" d="M24 32h232"/>
+                <circle class="wdot" cx="38" cy="22" r="3"/>
+                <circle class="wdot" cx="50" cy="22" r="3"/>
+                <circle class="wdot" cx="62" cy="22" r="3"/>
+                <text class="wname" x="76" y="26">discord</text>
+                <g class="wrows">
+                  <path d="M40 48h120M40 60h170M40 72h92"/>
+                </g>
+              </g>
+              <g class="frost">
+                <rect x="24" y="12" width="232" height="80" rx="8"/>
+                <use class="flockicon" href="#i-lock" x="-11" y="-11" width="22" height="22"/>
+                <text class="fsay" x="140" y="78" text-anchor="middle">sigstop · root owned cgroup</text>
+              </g>
+            </svg>
+          </div>
+          <p>Frozen in a cgroup you do not own. On Android, covered the moment it opens.</p>
         </div>
+
         <div class="cell">
-          <div class="n">03</div>
-          <h3>Effort, not attendance</h3>
-          <p>Keyboard, mouse and touch, from either device. Fifteen seconds of stillness counts as away.</p>
+          <div class="chead"><svg class="ic big"><use href="#i-cursor"/></svg><h3>Effort, not attendance</h3></div>
+          <!-- The clock's own rule, as a trace: it counts while the line
+               moves and stops fifteen seconds after it flattens. -->
+          <div class="demo">
+            <svg viewBox="0 0 280 104" role="img" aria-label="The clock stops when the input stops">
+              <path class="trace" d="M4 58 L22 40 L34 66 L50 36 L64 62 L78 42 L94 64 L108 38 L124 60 L138 44 L152 58 L166 50 L178 58 L280 58"/>
+              <g class="sweep"><rect x="0" y="0" width="280" height="104"/></g>
+              <circle class="head" cx="0" cy="0" r="3.4"/>
+              <g class="verdict">
+                <text class="go" x="4" y="92">counting while you work</text>
+                <text class="stop" x="4" y="92">waiting on you · 15s still</text>
+              </g>
+              <text class="dt" x="276" y="22" text-anchor="end">keyboard · mouse · touch</text>
+            </svg>
+          </div>
+          <p>From either device. Fifteen seconds of stillness counts as away.</p>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- The one part of this that needs an account, and the only part that
+       costs anything to run. Everything local is free and stays account
+       free, which is why nothing else on this page mentions signing in. -->
+  <section id="account">
+    <div class="wrap">
+      <p class="label"><svg class="ic"><use href="#i-cloud"/></svg> reaching it from anywhere</p>
+      <h2>Out of the house, no cable.</h2>
+      <p class="lead">Your phone tries four ways to your PC, in order, and stops at the first that answers.</p>
+
+      <div class="relaygrid">
+        <!-- The ladder, which is the whole idea: three rungs that cost
+             nothing and need no account, and one that does. Watching it
+             fall through says more than a paragraph saying it falls
+             through. -->
+        <div class="ladder">
+          <svg viewBox="0 0 440 232" role="img" aria-label="The four ways the phone reaches the PC, tried in order">
+            <g transform="translate(16 86)">
+              <use class="endicon" href="#i-phone" width="34" height="34"/>
+              <text class="dt" x="17" y="52" text-anchor="middle">phone</text>
+            </g>
+            <g transform="translate(390 86)">
+              <use class="endicon" href="#i-laptop" width="34" height="34"/>
+              <text class="dt" x="17" y="52" text-anchor="middle">your pc</text>
+            </g>
+
+            <g class="rung" style="--i:0">
+              <path class="wire" d="M62 22h316"/>
+              <use class="rungicon" href="#i-cable" x="62" y="2" width="15" height="15"/>
+              <text class="rname" x="84" y="14">usb cable</text>
+              <text class="rsay" x="378" y="14" text-anchor="end">fastest · no network at all</text>
+              <path class="xout" d="M213 15l14 14M227 15l-14 14"/>
+            </g>
+            <g class="rung" style="--i:1">
+              <path class="wire" d="M62 74h316"/>
+              <use class="rungicon" href="#i-wifi" x="62" y="54" width="15" height="15"/>
+              <text class="rname" x="84" y="66">the address it knows</text>
+              <text class="rsay" x="378" y="66" text-anchor="end">your own wifi</text>
+              <path class="xout" d="M213 67l14 14M227 67l-14 14"/>
+            </g>
+            <g class="rung" style="--i:2">
+              <path class="wire" d="M62 126h316"/>
+              <use class="rungicon" href="#i-key" x="62" y="106" width="15" height="15"/>
+              <text class="rname" x="84" y="118">a look round the network</text>
+              <text class="rsay" x="378" y="118" text-anchor="end">if the address moved</text>
+              <path class="xout" d="M213 119l14 14M227 119l-14 14"/>
+            </g>
+            <g class="rung paid" style="--i:3">
+              <path class="wire" d="M62 178h316"/>
+              <use class="rungicon" href="#i-cloud" x="62" y="158" width="15" height="15"/>
+              <text class="rname" x="84" y="170">the relay</text>
+              <text class="rsay" x="378" y="170" text-anchor="end">anywhere · needs an account</text>
+              <circle class="pip" cx="62" cy="178" r="3.6"/>
+            </g>
+          </svg>
+        </div>
+
+        <div class="account" id="account-panel">
+          <div class="acct-state">
+            <svg class="ic"><use href="#i-cloud"/></svg>
+            <span class="acct-label">Relay</span>
+            <b id="acct-status">Off</b>
+          </div>
+          <p class="acct-says" id="acct-says">Sign in to see what your account has.</p>
+          <button class="btn solid" type="button" id="subscribe">
+            <svg class="ic"><use href="#i-arrow"/></svg>Subscribe
+          </button>
+          <p class="acct-note" id="acct-soon"><svg class="ic"><use href="#i-shield"/></svg> Free while it is being built. Signing in tells this page your email address and nothing else: your tasks, your hours and what you block never leave your own two devices.</p>
         </div>
       </div>
     </div>
@@ -991,36 +1618,89 @@
 
   <section id="install">
     <div class="wrap">
-      <p class="label">[ install ]</p>
-      <h2>No installer, three places.</h2>
+      <p class="label"><svg class="ic"><use href="#i-download"/></svg> install</p>
+      <h2>No installer, two halves.</h2>
+      <p class="lead">Every command says what it does, and every download is where you need it. Nothing here builds anything.</p>
+
+      <!-- The order the pieces go in, and the fact the commands cannot
+           say: the two halves are not a dependency. The phone blocks its
+           own apps with no PC in the room, and the PC blocks its own with
+           no phone. Pairing joins two working things; it does not
+           complete one. So they are drawn as two rows and not a chain,
+           and the join between them is a different shape from the pieces
+           it joins, because it is a different kind of thing. -->
+      <div class="setup">
+        <div class="fstep"><svg class="ic big"><use href="#i-laptop"/></svg><b>PC</b><span>daemon + floating window</span></div>
+        <svg class="ic farrow"><use href="#i-arrow"/></svg>
+        <div class="fstep"><svg class="ic big"><use href="#i-chrome"/></svg><b>Chrome</b><span>unpacked extension</span></div>
+
+        <div class="join">
+          <svg class="hex" viewBox="0 0 132 116" aria-hidden="true">
+            <polygon points="33,4 99,4 128,58 99,112 33,112 4,58"/>
+          </svg>
+          <div class="jointext">
+            <svg class="ic"><use href="#i-key"/></svg>
+            <b>Pair</b>
+            <span>six digits, from the PC</span>
+          </div>
+        </div>
+
+        <div class="fstep lone"><svg class="ic big"><use href="#i-phone"/></svg><b>Phone</b><span>apk + accessibility</span></div>
+      </div>
+      <p class="aside">Neither half needs the other to work. The phone blocks its own apps with no PC in the room, and the PC blocks its own with no phone. Pairing is what makes them one session.</p>
+
       <div class="two">
         <div class="card">
-          <div class="head"><h3>Linux</h3><span>ubuntu 22.04+ · gnome · python 3.10+</span></div>
+          <div class="head"><h3><svg class="ic"><use href="#i-laptop"/></svg> On the computer</h3><span>ubuntu 22.04+ · gnome · python 3.10+</span></div>
           <ol class="steps">
+            <li><b>Get the archive.</b> It holds the daemon, the window and the Chrome extension.
+              <div class="grab">
+                <a class="btn solid small" href="https://github.com/hunter2106/Focus/releases/download/v0.1.0/focus-linux-0.1.0.tar.gz">
+                  <svg class="ic"><use href="#i-download"/></svg>focus-linux-0.1.0.tar.gz
+                </a>
+                <span class="grabnote">395 KiB</span>
+              </div>
+            </li>
             <li><b>Unpack it.</b>
-              <div class="code"><button class="copy" type="button">copy</button><pre>tar xzf focus-linux-0.1.0.tar.gz &amp;&amp; cd focus-0.1.0</pre></div>
+              <div class="code"><button class="copy" type="button"><svg class="ic"><use href="#i-copy"/></svg><span>copy</span></button><pre><span class="c"># unpack the release and step into it</span>
+<span class="kw">tar</span> xzf focus-linux-0.1.0.tar.gz &amp;&amp; <span class="kw">cd</span> focus-0.1.0</pre></div>
             </li>
             <li><b>Install the daemon and the window.</b>
-              <div class="code"><button class="copy" type="button">copy</button><pre>sudo desktop/packaging/install.sh
-sudo systemctl enable --now focus-daemon</pre></div>
+              <div class="code"><button class="copy" type="button"><svg class="ic"><use href="#i-copy"/></svg><span>copy</span></button><pre><span class="c"># puts focusctl, the daemon and the window in place</span>
+<span class="kw">sudo</span> desktop/packaging/install.sh
+<span class="c"># start it now, and on every boot from here</span>
+<span class="kw">sudo</span> <span class="kw">systemctl</span> enable --now focus-daemon</pre></div>
             </li>
-            <li><b>Open it.</b> Focus is in the app drawer, or run it.
-              <div class="code"><button class="copy" type="button">copy</button><pre>focus-overlay &amp;</pre></div>
+            <li><b>Load the extension.</b> It is already in what you unpacked. Open <code>chrome://extensions</code>, turn on developer mode, choose <b>Load unpacked</b> and pick the folder. No build step, and no separate download.
+              <div class="code"><button class="copy" type="button"><svg class="ic"><use href="#i-copy"/></svg><span>copy</span></button><pre><span class="c"># the folder to point Load unpacked at</span>
+focus-0.1.0/extension</pre></div>
+            </li>
+            <li><b>Open the window.</b> Focus is in the app drawer, or run it.
+              <div class="code"><button class="copy" type="button"><svg class="ic"><use href="#i-copy"/></svg><span>copy</span></button><pre><span class="c"># the floating timer, which is the app</span>
+<span class="kw">focus-overlay</span> &amp;</pre></div>
             </li>
           </ol>
         </div>
 
         <div class="card">
-          <div class="head"><h3>Android &amp; Chrome</h3><span>android 12+ · mv3</span></div>
+          <div class="head"><h3><svg class="ic"><use href="#i-phone"/></svg> On the phone</h3><span>android 12+</span></div>
           <ol class="steps">
-            <li><b>Sideload the APK</b>, then turn on the accessibility service and uninstall protection in the app's Setup tab.</li>
-            <li><b>Load <code>extension/</code> unpacked</b> at <code>chrome://extensions</code>. No build step.</li>
-            <li><b>Pair the phone.</b> It prints the address and token the Setup tab asks for.
-              <div class="code"><button class="copy" type="button">copy</button><pre>focusctl pair</pre></div>
+            <li><b>Get the APK.</b>
+              <div class="grab">
+                <a class="btn solid small" href="https://github.com/hunter2106/Focus/releases/download/v0.1.0/focus-android-0.1.0.apk">
+                  <svg class="ic"><use href="#i-download"/></svg>focus-android-0.1.0.apk
+                </a>
+                <span class="grabnote">35.2 MiB</span>
+              </div>
+            </li>
+            <li><b>Sideload it</b>, then turn on the accessibility service and uninstall protection in the app's Setup tab.</li>
+            <li><b>Pair it, from the PC.</b> The PC prints six digits; type them into the phone's Setup tab. This is the step that makes the two one session, and it is the only one that needs both.
+              <div class="code"><button class="copy" type="button"><svg class="ic"><use href="#i-copy"/></svg><span>copy</span></button><pre><span class="c"># opens a two minute window and prints the code</span>
+<span class="kw">focusctl</span> pair</pre></div>
             </li>
           </ol>
           <div class="notes" style="margin-top:18px">
-            <div class="note"><b>Debug signed</b>An accessibility blocker cannot go on the Play Store, so sideloading is the only route.</div>
+            <div class="note"><b><svg class="ic"><use href="#i-shield"/></svg> Debug signed</b>An accessibility blocker cannot go on the Play Store, so sideloading is the only route.</div>
           </div>
         </div>
       </div>
@@ -1029,14 +1709,14 @@ sudo systemctl enable --now focus-daemon</pre></div>
 
   <section id="guide">
     <div class="wrap">
-      <p class="label">[ guide ]</p>
+      <p class="label"><svg class="ic"><use href="#i-terminal"/></svg> guide</p>
       <h2>Everything is in the window.</h2>
       <p class="lead">The floating timer is the app. Every step below is a click in it; the terminal is there if you prefer it.</p>
 
       <div class="step">
         <div class="n">01</div>
-        <h3>Say what the day is</h3>
-        <p class="line">Open <b>Settings</b> in the timer. Set the day's hours, then give each task its share. Priority runs top to bottom.</p>
+        <div class="chead"><svg class="ic big"><use href="#i-list"/></svg><h3>Say what the day is</h3></div>
+        <p class="line">Hours in, shares out. The labels below name every field.</p>
 <!-- guide:plan -->
 <svg class="figure" viewBox="0 832 1500 716" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The panel behind Settings, where a session and a day are set">
   <image href="img/laptop-plan.png" x="430" y="0" width="640" height="1552"/>
@@ -1082,21 +1762,21 @@ sudo systemctl enable --now focus-daemon</pre></div>
         <details class="cmds">
           <summary>The same thing from the terminal</summary>
           <div class="body">
-            <div class="code"><button class="copy" type="button">copy</button><pre><span class="p">$</span> focusctl total 7h
-<span class="p">$</span> focusctl add Study 3h
-<span class="p">$</span> focusctl add Project 2h30
-<span class="p">$</span> focusctl add Work <span class="c"># no figure: it takes a share of what is left</span>
-<span class="p">$</span> focusctl allot Project auto
-<span class="p">$</span> focusctl drop 3
-<span class="p">$</span> focusctl tasks</pre></div>
+            <div class="code"><button class="copy" type="button"><svg class="ic"><use href="#i-copy"/></svg><span>copy</span></button><pre><span class="p">$</span> <span class="kw">focusctl</span> total 7h
+<span class="p">$</span> <span class="kw">focusctl</span> add Study 3h
+<span class="p">$</span> <span class="kw">focusctl</span> add Project 2h30
+<span class="p">$</span> <span class="kw">focusctl</span> add Work <span class="c"># no figure: it takes a share of what is left</span>
+<span class="p">$</span> <span class="kw">focusctl</span> allot Project auto
+<span class="p">$</span> <span class="kw">focusctl</span> drop 3
+<span class="p">$</span> <span class="kw">focusctl</span> tasks</pre></div>
           </div>
         </details>
       </div>
 
       <div class="step">
         <div class="n">02</div>
-        <h3>Start a block</h3>
-        <p class="line">Pick how long you are sitting for, then press play. Blocks and breaks are worked out from the length, so there is nothing else to decide. Stopping early asks for your password.</p>
+        <div class="chead"><svg class="ic big"><use href="#i-clock"/></svg><h3>Start a block</h3></div>
+        <p class="line">Pick how long you are sitting for and press play. Stopping early asks for your password.</p>
 <!-- guide:start -->
 <svg class="figure" viewBox="0 64 1500 308" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The three buttons under the clock">
   <image href="img/laptop-timer.png" x="430" y="0" width="640" height="866"/>
@@ -1123,16 +1803,16 @@ sudo systemctl enable --now focus-daemon</pre></div>
         <details class="cmds">
           <summary>The same thing from the terminal</summary>
           <div class="body">
-            <div class="code"><button class="copy" type="button">copy</button><pre><span class="p">$</span> sudo focusctl start --target 120
-<span class="p">$</span> sudo focusctl stop         <span class="c"># ends it early</span></pre></div>
+            <div class="code"><button class="copy" type="button"><svg class="ic"><use href="#i-copy"/></svg><span>copy</span></button><pre><span class="p">$</span> <span class="kw">sudo</span> <span class="kw">focusctl</span> start --target 120
+<span class="p">$</span> <span class="kw">sudo</span> <span class="kw">focusctl</span> stop         <span class="c"># ends it early</span></pre></div>
           </div>
         </details>
       </div>
 
       <div class="step">
         <div class="n">03</div>
-        <h3>Work, and watch the dot</h3>
-        <p class="line">The clock falls only while the dot is filled. Stop touching the machine for fifteen seconds and it goes hollow, the clock stands still, and the block waits for you.</p>
+        <div class="chead"><svg class="ic big"><use href="#i-cursor"/></svg><h3>Work, and watch the dot</h3></div>
+        <p class="line">The clock falls only while the dot is filled. Fifteen seconds of stillness and it goes hollow.</p>
 <!-- guide:window -->
 <svg class="figure" viewBox="0 0 1500 866" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The floating timer during a focus block, with its parts named">
   <image href="img/laptop-timer.png" x="430" y="0" width="640" height="866"/>
@@ -1184,18 +1864,18 @@ sudo systemctl enable --now focus-daemon</pre></div>
         <details class="cmds">
           <summary>The same thing from the terminal</summary>
           <div class="body">
-            <div class="code"><button class="copy" type="button">copy</button><pre><span class="p">$</span> focusctl status
-<span class="p">$</span> focusctl studied           <span class="c"># worked against sat there</span></pre></div>
+            <div class="code"><button class="copy" type="button"><svg class="ic"><use href="#i-copy"/></svg><span>copy</span></button><pre><span class="p">$</span> <span class="kw">focusctl</span> status
+<span class="p">$</span> <span class="kw">focusctl</span> studied           <span class="c"># worked against sat there</span></pre></div>
           </div>
         </details>
       </div>
 
       <div class="step">
         <div class="n">04</div>
-        <h3>The browser half</h3>
-        <p class="line">During a block Chrome allows the task's sites and nothing else. One window can be let through for Claude, which costs a fingerprint and is visible in the timer until you take it back.</p>
+        <div class="chead"><svg class="ic big"><use href="#i-chrome"/></svg><h3>The browser half</h3></div>
+        <p class="line">Chrome allows the task's sites and nothing else. One window can be let through, and the timer says so until you take it back.</p>
         <div class="browsers">
-          <div class="chrome">
+          <div class="mock chrome">
             <div class="tabs"><i></i><i></i><i></i><span class="url">news.example.com</span></div>
             <div class="blocked">
               <h4><span>Focus</span> is holding this</h4>
@@ -1207,7 +1887,7 @@ sudo systemctl enable --now focus-daemon</pre></div>
               <button type="button">Check again</button>
             </div>
           </div>
-          <div class="popup">
+          <div class="mock popup">
             <div class="ptop"><b>Focus</b> · this window</div>
             <p class="pstate">Focus block, 17:48 left. Nothing is unlocked.</p>
             <button class="pbtn key" type="button">Unlock this window for Claude</button>
@@ -1218,31 +1898,89 @@ sudo systemctl enable --now focus-daemon</pre></div>
         <details class="cmds">
           <summary>The same thing from the terminal</summary>
           <div class="body">
-            <div class="code"><button class="copy" type="button">copy</button><pre><span class="p">$</span> focusctl lock              <span class="c"># block that window again, no password</span>
-<span class="p">$</span> focusctl status            <span class="c"># says whether a window is unlocked</span></pre></div>
+            <div class="code"><button class="copy" type="button"><svg class="ic"><use href="#i-copy"/></svg><span>copy</span></button><pre><span class="p">$</span> <span class="kw">focusctl</span> lock              <span class="c"># block that window again, no password</span>
+<span class="p">$</span> <span class="kw">focusctl</span> status            <span class="c"># says whether a window is unlocked</span></pre></div>
           </div>
         </details>
         <div class="must">
           <p class="why">Which sites a task allows has no window yet. It is a file:</p>
-          <div class="code"><button class="copy" type="button">copy</button><pre>~/.config/focus/allowlist.json</pre></div>
+          <div class="code"><button class="copy" type="button"><svg class="ic"><use href="#i-copy"/></svg><span>copy</span></button><pre>~/.config/focus/allowlist.json</pre></div>
         </div>
       </div>
 
       <div class="step">
         <div class="n">05</div>
-        <h3>And the phone is the same session</h3>
-        <p class="line">Paired, the phone shows the same block and blocks its own apps. Work on either device and both clocks move.</p>
-        <div class="sidebyside one">
-          <div class="notes" style="display:grid;gap:10px">
-            <div class="note"><b>Either device counts</b>Time at the desk and time on the phone fund the same block, and are never added twice.</div>
-            <div class="note"><b>Losing the link unblocks nothing</b>Both sides derive the phase from the same stored number, so a dropped connection just freezes it where it was.</div>
-            <div class="note"><b>No guaranteed end</b>Walk away for an hour and the block stays for that hour. <code>sudo focusctl stop</code> is the way out.</div>
-          </div>
+        <div class="chead"><svg class="ic big"><use href="#i-phone"/></svg><h3>And the phone is the same session</h3></div>
+        <p class="line">One clock, two keyboards. Either one funds it, and neither is added twice.</p>
+
+        <!-- The claim this step makes is that there is one session and not
+             two that agree. So there is one clock in this figure, drawn
+             once and placed twice with <use>: the picture cannot show the
+             two devices disagreeing, because there is nothing to disagree
+             with. -->
+        <div class="pairfig">
+          <svg viewBox="0 0 520 196" role="img" aria-label="One clock, shown on the laptop and the phone, funded by either">
+            <defs>
+              <g id="oneclock">
+                <text class="pclock" x="0" y="0" text-anchor="middle">17:48</text>
+                <text class="pphase" x="0" y="17" text-anchor="middle">focus 1 of 7</text>
+              </g>
+            </defs>
+
+            <g id="dev-desk">
+              <rect class="devscreen" x="14" y="24" width="186" height="112" rx="7"/>
+              <path class="base" d="M2 146h210"/>
+              <use href="#oneclock" x="107" y="78"/>
+              <circle class="live" cx="107" cy="104" r="4"/>
+              <text class="plabel" x="107" y="172" text-anchor="middle">at the desk</text>
+            </g>
+
+            <g>
+              <path class="wireflow" d="M222 86h76"/>
+              <path class="wireflow back" d="M222 104h76"/>
+              <text class="pedge" x="260" y="74" text-anchor="middle">one session</text>
+            </g>
+
+            <g id="dev-phone">
+              <rect class="devscreen" x="356" y="14" width="86" height="132" rx="11"/>
+              <use href="#oneclock" x="399" y="74"/>
+              <circle class="live" cx="399" cy="100" r="4"/>
+              <text class="plabel" x="399" y="172" text-anchor="middle">on the phone</text>
+            </g>
+
+            <!-- Whoever is working has the ring. It moves; the clock does not
+                 change hands, because there is only one of it. -->
+            <rect class="here" x="8" y="18" width="198" height="124" rx="10"/>
+          </svg>
+        </div>
+
+        <div class="notes" style="margin-top:20px">
+          <div class="note"><b><svg class="ic"><use href="#i-cursor"/></svg> Either device counts</b>Desk time and phone time fund the same block, never both.</div>
+          <div class="note"><b><svg class="ic"><use href="#i-cable"/></svg> Losing the link unblocks nothing</b>Both sides derive the phase from the same stored number, so a dropped connection freezes it where it was.</div>
+          <div class="note"><b><svg class="ic"><use href="#i-lock"/></svg> No guaranteed end</b>Walk away for an hour and the block stays for that hour. <code>sudo focusctl stop</code> is the way out.</div>
         </div>
       </div>
     </div>
   </section>
 </main>
+
+  <div class="wrap" style="padding-bottom:62px">
+    <div class="term">
+      <div class="top"><i></i><i></i><i></i><span>focusctl status · a real session, four minutes in</span></div>
+<pre><span class="p">$</span> <span class="kw">focusctl</span> status
+  session       Study
+  phase         focus 1 of 7
+  work left     <span class="k">17:48</span>
+  effort done   7:12
+  clock         <span class="k">Waiting on you</span> · nothing counted for 34s
+  blocking      discord, telegram-desktop, slack, vlc
+
+<span class="c"># twenty seconds of typing later</span>
+  work left     <span class="k">17:28</span>
+  effort done   7:32
+  clock         <span class="p">Counting while you work</span></pre>
+    </div>
+  </div>
 
 <footer class="wrap">
   <div class="fbar">
@@ -1254,6 +1992,324 @@ sudo systemctl enable --now focus-daemon</pre></div>
     <span>hands by <a href="https://github.com/jdecked/twemoji">twemoji</a>, cc-by 4.0</span>
   </div>
 </footer>
+
+<!-- What the account panel needs to know.
+     The key is the publishable one and is meant to be in here: it names
+     the project and opens nothing on its own, which is what row level
+     security is for. The words are here rather than in the script so the
+     statuses can be checked against the ones the database actually
+     recognises, which is the thing that would otherwise drift in silence:
+     a status nobody wrote a line for would show up as a blank. -->
+<script type="application/json" id="account-config">
+{
+  "url": "https://cldgjoksfrezetafghct.supabase.co",
+  "key": "sb_publishable_whnkB3RQzaA7NuqcpY0Fng_clIGR0VW",
+  "says": {
+    "none": ["Off", "No subscription yet. Everything on your own network still works."],
+    "trialing": ["On, on trial", "Your trial is running."],
+    "active": ["On", "Your phone can reach your PC from anywhere."],
+    "past_due": ["On, payment failed", "The last payment did not go through. Still carrying you for now."],
+    "cancelled": ["Off", "Cancelled. Everything on your own network still works."]
+  },
+  "unknown": ["Off", "This account is in a state this page does not recognise, which is a bug here rather than a problem with your account."]
+}
+</script>
+<script>
+  // Signing in, which the relay needs and nothing else does.
+  //
+  // No library. Supabase's auth is a few HTTP calls and this page has no
+  // build step, so pulling in a bundle to make four fetches would cost
+  // more than it saved. Everything below is the redirect flow: the browser
+  // goes to Supabase, Supabase goes to Google, and the tokens come back in
+  // the fragment, which is the part of a URL that never reaches a server.
+  (function () {
+    var panel = document.getElementById('account-panel');
+    var config = document.getElementById('account-config');
+    if (!panel || !config) return;
+    var api = JSON.parse(config.textContent);
+    var STORE = 'focus.session';
+
+    // localStorage throws rather than returning null in a few browsers and
+    // settings. Signed out is the right answer in all of them.
+    function saved() {
+      try {
+        return JSON.parse(window.localStorage.getItem(STORE) || 'null');
+      } catch (error) {
+        return null;
+      }
+    }
+    function keep(session) {
+      try {
+        window.localStorage.setItem(STORE, JSON.stringify(session));
+      } catch (error) {
+        // A session that cannot be stored still works for this page view.
+      }
+    }
+    function forget() {
+      try {
+        window.localStorage.removeItem(STORE);
+      } catch (error) {
+        // Nothing to undo.
+      }
+    }
+
+    /** What went wrong on the way back, if anything, to be said after. */
+    var trouble = '';
+
+    /** The session Supabase just handed back, or null. */
+    function fromHash() {
+      if (!location.hash || location.hash.length < 2) return null;
+      var found = new URLSearchParams(location.hash.slice(1));
+      // Taken out of the address bar either way. A refused sign in leaves
+      // an error in the fragment, and leaving either lying there means a
+      // reload re-reads it and a copied link carries it.
+      var token = found.get('access_token');
+      var refused = found.get('error_description') || found.get('error');
+      if (token || refused) {
+        history.replaceState(null, '', location.pathname + location.search);
+      }
+      if (refused) {
+        // Carried rather than said: signing out resets this line, and
+        // this function runs before that happens.
+        trouble = 'Google did not complete that sign in: ' + refused;
+        return null;
+      }
+      if (!token) return null;
+      return {
+        access: token,
+        refresh: found.get('refresh_token') || '',
+        until: Date.now() + (parseInt(found.get('expires_in'), 10) || 3600) * 1000,
+      };
+    }
+
+    function headers(session) {
+      return { apikey: api.key, Authorization: 'Bearer ' + session.access };
+    }
+
+    /** A session that will still be valid in a minute, or null. */
+    async function fresh(session) {
+      if (!session || !session.access) return null;
+      // A minute of headroom, so a token that expires between this check
+      // and the request it is for does not read as being signed out.
+      if (session.until - Date.now() > 60_000) return session;
+      if (!session.refresh) return null;
+      try {
+        var answer = await fetch(api.url + '/auth/v1/token?grant_type=refresh_token', {
+          method: 'POST',
+          headers: { apikey: api.key, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh_token: session.refresh }),
+        });
+        if (!answer.ok) return null;
+        var said = await answer.json();
+        if (!said.access_token) return null;
+        var renewed = {
+          access: said.access_token,
+          refresh: said.refresh_token || session.refresh,
+          until: Date.now() + (said.expires_in || 3600) * 1000,
+        };
+        keep(renewed);
+        return renewed;
+      } catch (error) {
+        return null;
+      }
+    }
+
+    function say(status, line) {
+      document.getElementById('acct-status').textContent = status;
+      document.getElementById('acct-says').textContent = line;
+    }
+
+    function signedOut() {
+      document.documentElement.dataset.account = 'out';
+      document.getElementById('acct').dataset.open = 'no';
+      panel.removeAttribute('data-paid');
+      document.getElementById('acct-email').textContent = '';
+      say('Off', 'Sign in to see what your account has.');
+    }
+
+    async function signedIn(session) {
+      document.documentElement.dataset.account = 'in';
+      var person, row;
+      try {
+        var mine = await fetch(api.url + '/auth/v1/user', { headers: headers(session) });
+        if (mine.status === 401) {
+          // The token is no good and refreshing did not help, which is
+          // what a revoked session looks like.
+          forget();
+          signedOut();
+          return;
+        }
+        person = mine.ok ? await mine.json() : null;
+        var rows = await fetch(
+          api.url + '/rest/v1/subscriptions?select=status,until',
+          { headers: headers(session) },
+        );
+        row = rows.ok ? (await rows.json())[0] : null;
+      } catch (error) {
+        document.getElementById('acct-email').textContent = '';
+        say('Unknown', 'Could not reach the account service just now.');
+        return;
+      }
+      // A bar has room for one letter. The address is on the hover and
+      // in the menu, which is where somebody checking which account they
+      // are on would look for it.
+      var email = (person && person.email) || '';
+      document.getElementById('acct-email').textContent = email || 'your Google account';
+      var badge = document.getElementById('avatar');
+      badge.textContent = (email || '?').charAt(0);
+      badge.title = email;
+      // No row is not an error. It is what an account that has never
+      // subscribed looks like, and it means exactly what "none" means.
+      var status = (row && row.status) || 'none';
+      var words = api.says[status] || api.unknown;
+      var lapsed = row && row.until && new Date(row.until).getTime() <= Date.now();
+      var paid = !lapsed && ['trialing', 'active', 'past_due'].indexOf(status) >= 0;
+      panel.dataset.paid = paid ? 'yes' : 'no';
+      say(lapsed ? 'Off' : words[0], lapsed
+        ? 'That subscription has run out. Everything on your own network still works.'
+        : words[1]);
+    }
+
+    async function show() {
+      var session = fromHash();
+      if (session) keep(session);
+      else session = await fresh(saved());
+      if (session) await signedIn(session);
+      else {
+        signedOut();
+        if (trouble) say('Off', trouble);
+      }
+    }
+
+    // The menu. Opened by the avatar, closed by anything else, because a
+    // panel that only closes by its own button is one somebody leaves
+    // open over the rest of the page.
+    var acct = document.getElementById('acct');
+    var badge = document.getElementById('avatar');
+    badge.addEventListener('click', function (event) {
+      event.stopPropagation();
+      var open = acct.dataset.open !== 'yes';
+      acct.dataset.open = open ? 'yes' : 'no';
+      badge.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    document.addEventListener('click', function () {
+      acct.dataset.open = 'no';
+      badge.setAttribute('aria-expanded', 'false');
+    });
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape') {
+        acct.dataset.open = 'no';
+        badge.setAttribute('aria-expanded', 'false');
+      }
+    });
+    acct.querySelector('.menu').addEventListener('click', function (event) {
+      // Clicks inside it are its own; only Sign out and the link close it.
+      if (event.target.closest('a, button')) return;
+      event.stopPropagation();
+    });
+
+    document.getElementById('signin').addEventListener('click', function () {
+      // Back to this page, without the fragment: Supabase appends its own.
+      var back = location.origin + location.pathname + '#account';
+      location.href = api.url + '/auth/v1/authorize?provider=google&redirect_to='
+        + encodeURIComponent(back);
+    });
+
+    document.getElementById('signout').addEventListener('click', async function () {
+      var session = saved();
+      forget();
+      signedOut();
+      if (!session) return;
+      try {
+        await fetch(api.url + '/auth/v1/logout', { method: 'POST', headers: headers(session) });
+      } catch (error) {
+        // The session is gone from this browser either way, which is what
+        // the button is for.
+      }
+    });
+
+    document.getElementById('subscribe').addEventListener('click', function () {
+      // Said rather than hidden. A button that looks like it takes money
+      // and does nothing is worse than one that admits it.
+      document.getElementById('acct-soon').textContent =
+        'Not yet. There is no payment processor wired up, so there is nothing to buy.';
+    });
+
+    show();
+  })();
+</script>
+
+<script>
+  // The theme button: one control, three states, cycling in that order.
+  (function () {
+    var root = document.documentElement;
+    var button = document.getElementById('theme');
+    if (!button) return;
+    var order = ['auto', 'light', 'dark'];
+    var said = {
+      auto: 'Theme: follows your system',
+      light: 'Theme: light',
+      dark: 'Theme: dark',
+    };
+
+    // Dark is what the page is without being told otherwise, so only
+    // light is ever written. One attribute, one meaning.
+    function paint() {
+      var pick = root.dataset.pick;
+      var light = pick === 'light' || (pick === 'auto' && system.matches);
+      if (light) root.dataset.theme = 'light'; else delete root.dataset.theme;
+      button.title = said[pick];
+      button.setAttribute('aria-label', said[pick]);
+    }
+
+    var system = window.matchMedia('(prefers-color-scheme: light)');
+    // Only while following it. A listener that repaints on a system
+    // change after somebody has chosen would override their choice.
+    system.addEventListener('change', function () {
+      if (root.dataset.pick === 'auto') paint();
+    });
+
+    button.addEventListener('click', function () {
+      var next = order[(order.indexOf(root.dataset.pick) + 1) % order.length];
+      root.dataset.pick = next;
+      try { localStorage.setItem('focus.theme', next); } catch (error) { /* private mode */ }
+      paint();
+    });
+    paint();
+  })();
+
+  // Which section the bar should be pointing at.
+  //
+  // An observer rather than a scroll handler: the browser works out what
+  // is on screen, and a scroll handler that recalculates four rectangles
+  // on every frame is the usual way a page like this starts to feel
+  // heavy on a phone.
+  (function () {
+    var links = {};
+    document.querySelectorAll('.bar nav a.seclink').forEach(function (link) {
+      links[link.getAttribute('href').slice(1)] = link;
+    });
+    var sections = Object.keys(links)
+      .map(function (id) { return document.getElementById(id); })
+      .filter(Boolean);
+    if (!sections.length || !window.IntersectionObserver) return;
+
+    var seen = {};
+    var watch = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) { seen[entry.target.id] = entry.intersectionRatio; });
+      // The one showing most of itself, so a long section does not lose
+      // to the inch of the next one creeping in at the bottom.
+      var best = '', most = 0;
+      Object.keys(seen).forEach(function (id) {
+        if (seen[id] > most) { most = seen[id]; best = id; }
+      });
+      Object.keys(links).forEach(function (id) {
+        links[id].dataset.here = (id === best && most > 0.08) ? 'yes' : 'no';
+      });
+    }, { threshold: [0, .08, .25, .5, .75, 1], rootMargin: '-60px 0px 0px 0px' });
+    sections.forEach(function (section) { watch.observe(section); });
+  })();
+</script>
 
 <!-- The reel, as one storyboard rather than a pile of timeouts.
      Every beat says only what changes at it; everything else carries
@@ -1628,10 +2684,21 @@ sudo systemctl enable --now focus-daemon</pre></div>
       var text = clone.textContent.split('\n').map(function (l) { return l.trim(); })
                       .filter(function (l) { return l.length; }).join('\n');
       navigator.clipboard.writeText(text).then(function () {
-        var was = button.textContent;
-        button.textContent = 'copied';
-        setTimeout(function () { button.textContent = was; }, 1400);
-      }, function () { button.textContent = 'ctrl+c'; });
+        // The word only, so the icon beside it survives the swap.
+        var word = button.querySelector('span') || button;
+        var was = word.textContent;
+        word.textContent = 'copied';
+        setTimeout(function () { word.textContent = was; }, 1200);
+      }).catch(function () {
+        // A browser can refuse the clipboard: no permission, or the
+        // document is not focused. Said rather than thrown, because an
+        // uncaught rejection here tells the user nothing and the console
+        // everything.
+        var word = button.querySelector('span') || button;
+        var was = word.textContent;
+        word.textContent = 'select it';
+        setTimeout(function () { word.textContent = was; }, 1600);
+      });
     });
   });
 </script>

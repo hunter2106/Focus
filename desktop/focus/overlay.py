@@ -26,6 +26,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import secrets
 import threading
 import urllib.error
 
@@ -85,7 +86,17 @@ from .core.target import (  # noqa: E402
 )
 from .bridge import CableBridge  # noqa: E402
 from .core.mirror import read_mirror_map
-from .reporting import LOCK_URL, HistoryReporter, ProgressReporter, post
+from .core.pairing import DIGITS  # noqa: E402
+from .core.phones import code_line, describe_seen, summary  # noqa: E402
+from .reporting import (  # noqa: E402
+    DEVICES_URL,
+    LOCK_URL,
+    PAIR_OPEN_URL,
+    HistoryReporter,
+    ProgressReporter,
+    ask,
+    post,
+)
 from .watching import FocusUnavailable, FocusWatcher  # noqa: E402
 from .single import (  # noqa: E402
     OVERLAY_INSTANCE,
@@ -269,6 +280,12 @@ button.focus-step:hover { color: #fafafa; }
 .focus-unlocked { font-size: 10px; color: #fbbf24; }
 .focus-note { font-size: 10px; color: rgba(250, 250, 250, 0.55); }
 .focus-settings-label { font-size: 11px; color: rgba(250, 250, 250, 0.8); }
+/* The code is typed into a phone held in the other hand, so it is the one
+   label here that is sized to be read rather than to fit. */
+.focus-code { font-family: monospace; font-size: 20px; font-weight: bold;
+              letter-spacing: 0.12em; color: #fafafa; }
+.focus-phone-name { font-size: 11px; color: rgba(250, 250, 250, 0.85); }
+.focus-phone-seen { font-size: 10px; color: rgba(250, 250, 250, 0.45); }
 /* After the label rule, and more specific than it, or the label's own
    colour wins and the warning is drawn in the ordinary grey. */
 label.focus-division-starved { color: #f87171; }
@@ -1303,12 +1320,183 @@ class Overlay(Gtk.Window):
         self.task_hint.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
         self.settings.pack_start(self.task_hint, False, False, 0)
 
+        # ---- the phones, which is the only way they get paired now -------
+        #
+        # Here rather than in a terminal because that is what the thing was
+        # missing: `focusctl pair` is a fine way to do it and a poor way to
+        # find it. The button opens a window on the daemon, the code shows
+        # under it, and the list below is what came through.
+        phones_sep = Gtk.Box()
+        phones_sep.get_style_context().add_class("focus-sep-faint")
+        phones_sep.set_margin_top(4)
+        self.settings.pack_start(phones_sep, False, False, 0)
+
+        phones_head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.phones_title = Gtk.Label(label=summary(0), xalign=0)
+        self.phones_title.get_style_context().add_class("focus-settings-label")
+        phones_head.pack_start(self.phones_title, True, True, 0)
+        self.phones_connect = Gtk.Button(label="Connect a phone")
+        self.phones_connect.set_relief(Gtk.ReliefStyle.NONE)
+        self.phones_connect.connect("clicked", self._on_connect_phone)
+        phones_head.pack_start(self.phones_connect, False, False, 0)
+        self.settings.pack_start(phones_head, False, False, 0)
+
+        self.phones_code = Gtk.Label(label="", xalign=0)
+        self.phones_code.get_style_context().add_class("focus-code")
+        self.settings.pack_start(self.phones_code, False, False, 0)
+
+        self.phones_hint = Gtk.Label(label="", xalign=0, wrap=True)
+        self.phones_hint.get_style_context().add_class("focus-settings-label")
+        self.phones_hint.set_max_width_chars(NOTE_WIDTH_CHARS)
+        self.phones_hint.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.settings.pack_start(self.phones_hint, False, False, 0)
+
+        self.phones_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.settings.pack_start(self.phones_list, False, False, 0)
+
+        #: The code on show and when it runs out, or None. Kept here rather
+        #: than asked of the daemon every tick: the daemon holds the window
+        #: and this holds the only copy of the digits, which it was handed
+        #: once and which nothing else can read back.
+        self._code: tuple[str, int] | None = None
+        #: The names on show, so the list is rebuilt when it changes rather
+        #: than every second, which would take the pointer off a button
+        #: halfway to clicking Forget.
+        self._phones_shown: tuple = ()
+
         self.message = Gtk.Label(label="", xalign=0, wrap=True)
         self.message.get_style_context().add_class("focus-note")
         self.settings.pack_start(self.message, False, False, 0)
 
         self.target_buttons[120].set_active(True)
         return self.settings
+
+    # ---- phones ----------------------------------------------------------
+
+    def _on_connect_phone(self, _button) -> None:
+        """
+        Open a window on the daemon and show the code it comes back with.
+
+        In a thread, like everything else that talks to the daemon from
+        here: a wedged one would otherwise freeze the countdown for the
+        length of the timeout, and the countdown is the thing somebody is
+        watching.
+        """
+        threading.Thread(
+            target=self._open_pairing, daemon=True, name="focus-pair"
+        ).start()
+
+    def _open_pairing(self) -> None:
+        code = f"{secrets.randbelow(10 ** DIGITS):0{DIGITS}d}"
+        try:
+            said = ask(PAIR_OPEN_URL, "POST", {"code": code})
+        except (urllib.error.URLError, OSError, ValueError) as error:
+            # Said in the window rather than swallowed, for the reason the
+            # Lock button says its failures: a button that quietly does
+            # nothing leaves you waiting for a code that is not coming.
+            #
+            # Straight from this thread, like the Lock button's, because
+            # troubles.say writes a line rather than touching a widget.
+            self.troubles.say(f"could not start pairing: {error}")
+            return
+        shown = str(said.get("code") or code)
+        left = int(said.get("left_ms") or 0)
+        GLib.idle_add(self._show_code, shown, now_wall_ms() + left)
+
+    def _show_code(self, code: str, until_wall_ms: int) -> bool:
+        self._code = (code, until_wall_ms)
+        self.phones_hint.set_text(
+            "Type it into the phone's PC tab. It works once, on this network."
+        )
+        return False
+
+    def _on_forget_phone(self, _button, device_id: str, name: str) -> None:
+        threading.Thread(
+            target=self._forget_phone, args=(device_id, name), daemon=True,
+            name="focus-forget",
+        ).start()
+
+    def _forget_phone(self, device_id: str, name: str) -> None:
+        try:
+            ask(DEVICES_URL, "DELETE", {"id": device_id})
+        except (urllib.error.URLError, OSError, ValueError) as error:
+            self.troubles.say(f"could not forget {name}: {error}")
+            return
+        # Cleared so the next tick rebuilds rather than matching the list it
+        # already drew and leaving the row on screen. An assignment, so it
+        # needs no trip through the main loop; the rebuild itself happens
+        # on the next tick, which is already there.
+        self._phones_shown = ()
+
+    def refresh_phones(self, now_wall_ms_: int) -> None:
+        """
+        The code, if one is live, and the phones that came through it.
+
+        Read from the daemon rather than the file, because the file is root
+        only: this window runs as you, and the one thing it must not be
+        able to do is read every paired phone's key.
+        """
+        if self._code is not None:
+            code, until = self._code
+            line = code_line(code, until - now_wall_ms_)
+            self.phones_code.set_text(line)
+            if line:
+                self.phones_code.show()
+            else:
+                self._code = None
+                self.phones_code.hide()
+                self.phones_hint.set_text("")
+        else:
+            self.phones_code.hide()
+
+        try:
+            said = ask(DEVICES_URL)
+        except (urllib.error.URLError, OSError, ValueError):
+            # Quiet. The daemon not answering is already said elsewhere, and
+            # a list that cannot be read is not a thing to shout about once
+            # a second.
+            return
+        rows = said.get("devices") or []
+        self.phones_title.set_text(summary(len(rows)))
+        shape = tuple((str(row.get("id")), str(row.get("name"))) for row in rows)
+        if shape != self._phones_shown:
+            self._phones_shown = shape
+            for child in self.phones_list.get_children():
+                self.phones_list.remove(child)
+            for row in rows:
+                self.phones_list.pack_start(self._phone_row(row), False, False, 0)
+            self.phones_list.show_all()
+        for row, widget in zip(rows, self.phones_list.get_children()):
+            seen = getattr(widget, "seen_label", None)
+            if seen is not None:
+                seen.set_text(describe_seen(
+                    int(row.get("last_seen_wall_ms") or 0),
+                    now_wall_ms_,
+                    str(row.get("last_reach") or ""),
+                ))
+
+    def _phone_row(self, row: dict) -> Gtk.Box:
+        """One phone: what it is called, when it was here, and a way out."""
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        names = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        name = Gtk.Label(label=str(row.get("name") or "A device"), xalign=0)
+        name.get_style_context().add_class("focus-phone-name")
+        name.set_ellipsize(Pango.EllipsizeMode.END)
+        name.set_max_width_chars(NOTE_WIDTH_CHARS)
+        seen = Gtk.Label(label="", xalign=0)
+        seen.get_style_context().add_class("focus-phone-seen")
+        names.pack_start(name, False, False, 0)
+        names.pack_start(seen, False, False, 0)
+        box.pack_start(names, True, True, 0)
+        forget_it = Gtk.Button(label="Forget")
+        forget_it.set_relief(Gtk.ReliefStyle.NONE)
+        forget_it.connect(
+            "clicked", self._on_forget_phone,
+            str(row.get("id") or ""), str(row.get("name") or "that device"),
+        )
+        box.pack_start(forget_it, False, False, 0)
+        box.seen_label = seen
+        return box
 
     def refresh_tasks(self) -> None:
         """
@@ -2145,6 +2333,11 @@ class Overlay(Gtk.Window):
         # through the session they are within one tick.
         clock = clock_now(session, self.clocks)
         effort = effort_from(clock, session, wall_ms, boot_ms)
+        # The phones, on the same tick as everything else. Only while the
+        # panel is open: it is a request to the daemon, and a window folded
+        # away is not a window anybody is reading a list in.
+        if self.settings.get_visible():
+            self.refresh_phones(wall_ms)
         # A session that arrived from the phone brings the task the phone
         # insisted on before it would start. Taking it as the choice here is
         # what makes the two devices credit the same hours to the same thing;

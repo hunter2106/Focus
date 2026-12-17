@@ -27,21 +27,6 @@ class NoEmDashTest {
         "__pycache__", ".pytest_cache", ".venv", "node_modules",
     )
 
-    /**
-     * Found by walking up to the directory that holds .git, rather than by
-     * counting ".." from the working directory. Gradle runs tests from the
-     * module directory, so when the Android app moved into android/ a relative
-     * path silently stopped covering the repository root and started covering
-     * only the Android half. A marker cannot drift that way.
-     */
-    private fun repoRoot(): File {
-        var dir: File? = File(".").canonicalFile
-        while (dir != null) {
-            if (File(dir, ".git").exists()) return dir
-            dir = dir.parentFile
-        }
-        error("No .git found above " + File(".").canonicalPath)
-    }
 
     @Test
     fun `no em dash anywhere in the project sources`() {

@@ -1384,4 +1384,66 @@ class ClaimingTest {
         assertTrue(CLAIM_EVERY_MS >= 10_000L)
         assertTrue(CLAIM_EVERY_MS < CLAIM_STALE_MS)
     }
+
+    @Test
+    fun `the relay is read off the reply whether or not a session is running`() {
+        // Beside the session rather than inside it, for the reason the tabs
+        // are: it is a fact about that machine and arrives either way.
+        val idle = """{"protocol":2,"session":null,"relay":"https://r.example.com/relay/pc"}"""
+        assertEquals("https://r.example.com/relay/pc", parseRelay(idle))
+        val ok = readSessionResponse(200, idle) as ApiResult.Ok
+        assertEquals("https://r.example.com/relay/pc", ok.relay)
+        assertEquals(null, ok.session)
+    }
+
+    @Test
+    fun `a reply that never mentions a relay is not one saying there is none`() {
+        // The difference a build older than the relay turns on: null leaves
+        // what the phone has alone, empty clears it.
+        assertEquals(null, parseRelay("""{"protocol":2,"session":null}"""))
+        assertEquals("", parseRelay("""{"protocol":2,"session":null,"relay":""}"""))
+        assertEquals(null, parseRelay("not json at all"))
+    }
+
+    @Test
+    fun `a code that is accepted comes back as the token`() {
+        val said = readPairResponse(200, """{"token":"a-long-secret"}""")
+        assertEquals(PairResult.Ok("a-long-secret"), said)
+    }
+
+    @Test
+    fun `a refusal keeps the pc's own words`() {
+        // Which refusal it was is the whole of the help: nobody opened a
+        // window, the code expired, that is not the code. The status is the
+        // same for all three on purpose, so the words are all there is.
+        val said = readPairResponse(403, """{"error":"that code has expired"}""")
+        assertEquals(PairResult.Refused("that code has expired"), said)
+    }
+
+    @Test
+    fun `a refusal with no words still says something`() {
+        assertEquals(PairResult.Refused("that code was not accepted"), readPairResponse(403, "{}"))
+    }
+
+    @Test
+    fun `a pc that has never heard of pairing says so as a failure`() {
+        // Not a refusal: nothing was judged. It sends somebody to update
+        // the PC rather than to retype the code.
+        assertEquals(
+            PairResult.Failed("that PC is too old to pair with a code"),
+            readPairResponse(404, ""),
+        )
+    }
+
+    @Test
+    fun `an answer with no token in it is not a success`() {
+        assertEquals(
+            PairResult.Failed("the PC's answer could not be read"),
+            readPairResponse(200, """{"ok":true}"""),
+        )
+        assertEquals(
+            PairResult.Failed("the PC's answer could not be read"),
+            readPairResponse(200, "not json"),
+        )
+    }
 }

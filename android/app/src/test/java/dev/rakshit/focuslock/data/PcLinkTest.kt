@@ -29,6 +29,36 @@ class PcLinkTest {
     }
 
     @Test
+    fun `the relay is the last thing tried and only when there is one`() {
+        val near = Pairing(token = "t", host = "192.168.1.28", port = 46337)
+        assertTrue(near.endpoints().none { it.how == Reach.CLOUD })
+
+        val far = near.copy(relay = "https://relay.example.com/relay/pc")
+        val found = far.endpoints()
+        assertEquals(Reach.CLOUD, found.last().how)
+        assertEquals("https://relay.example.com:443/relay/pc", found.last().baseUrl)
+        // And it did not take the place of anything that was already there.
+        assertEquals(found.size, near.endpoints().size + 1)
+    }
+
+    @Test
+    fun `a relay that is not https is no relay at all`() {
+        // The pairing token travels on this one. A phone that quietly raced
+        // it in the clear would look exactly like one with no relay set, so
+        // it has none, and the field refuses to save it in the first place.
+        val far = Pairing(token = "t", relay = "http://relay.example.com/relay/pc")
+        assertTrue(far.endpoints().none { it.how == Reach.CLOUD })
+    }
+
+    @Test
+    fun `a pairing with nothing but a relay still has one way through`() {
+        // No address was ever saved and nothing is on this network. This is
+        // the case the rung exists for.
+        val found = Pairing(token = "t", relay = "https://relay.example.com/relay/pc").endpoints()
+        assertEquals(listOf(Reach.USB, Reach.CLOUD), found.map { it.how })
+    }
+
+    @Test
     fun `a pairing with no address still has the cable to try`() {
         // The reason this is not "no address, nothing to do". A port
         // forwarded over USB answers on this phone's own loopback, so a PC

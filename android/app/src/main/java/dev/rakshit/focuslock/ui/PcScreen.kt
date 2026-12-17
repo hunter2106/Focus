@@ -16,11 +16,16 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.input.KeyboardType
+import dev.rakshit.focuslock.core.CODE_DIGITS
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -72,7 +77,29 @@ fun PcScreen() {
     val state by model.state.collectAsStateWithLifecycle()
 
     var token by rememberSaveable { mutableStateOf("") }
+    val context = LocalContext.current
     var address by rememberSaveable { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf("") }
+    var byToken by rememberSaveable { mutableStateOf(false) }
+    // Shown from the store, and kept in step with it, because the PC is
+    // allowed to change this underneath: it says where its own rendezvous
+    // is on every poll and the phone takes its word for it. A box that
+    // seeded once would then sit there showing an address that is no
+    // longer the one being used.
+    //
+    // Only while it is untouched, though. `shown` is what the store last
+    // put in the box, so anything else in it was typed by a person, and
+    // the one thing worse than a stale box is one that rewrites itself
+    // under somebody's cursor.
+    var relay by rememberSaveable { mutableStateOf("") }
+    var shown by rememberSaveable { mutableStateOf("") }
+    val savedRelay = state.pairing?.relay
+    LaunchedEffect(savedRelay) {
+        if (savedRelay != null && relay == shown) {
+            relay = savedRelay
+            shown = savedRelay
+        }
+    }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.refreshPermission() }
 
@@ -148,34 +175,155 @@ fun PcScreen() {
                     )
                 }
 
+                // Six digits, which is the way in now. The token is still
+                // here underneath, because a PC too old to show a code or
+                // one that is not answering leaves somebody with nothing
+                // otherwise, but it is folded away: it is the exception.
                 OutlinedTextField(
-                    value = token,
-                    onValueChange = { token = it },
-                    label = { Text(stringResource(R.string.pc_token_label)) },
+                    value = code,
+                    onValueChange = { code = it.filter(Char::isDigit).take(CODE_DIGITS) },
+                    label = { Text(stringResource(R.string.pc_code_label)) },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
-                    value = address,
-                    onValueChange = { address = it },
-                    label = { Text(stringResource(R.string.pc_address_label)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = { model.save(token, address) },
+                        onClick = { model.pairWithCode(code) },
                         enabled = !state.busy,
-                    ) { Text(stringResource(R.string.pc_save)) }
+                    ) { Text(stringResource(R.string.pc_code_action)) }
                     OutlinedButton(
                         onClick = { model.discover() },
                         enabled = !state.busy && state.hasPermission,
                     ) { Text(stringResource(R.string.pc_find)) }
                 }
+
+                TextButton(onClick = { byToken = !byToken }) {
+                    Text(stringResource(R.string.pc_token_advanced))
+                }
+                if (byToken) {
+                    Text(
+                        text = stringResource(R.string.pc_token_advanced_body),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedTextField(
+                        value = token,
+                        onValueChange = { token = it },
+                        label = { Text(stringResource(R.string.pc_token_label)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = address,
+                        onValueChange = { address = it },
+                        label = { Text(stringResource(R.string.pc_address_label)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Button(
+                        onClick = { model.save(token, address) },
+                        enabled = !state.busy,
+                    ) { Text(stringResource(R.string.pc_save)) }
+                }
                 if (state.pairing?.isPaired == true) {
                     OutlinedButton(onClick = { model.forget() }, enabled = !state.busy) {
                         Text(stringResource(R.string.pc_forget))
+                    }
+                }
+            }
+        }
+
+        // Only once there is a PC to reach. A relay with no pairing is an
+        // address for nobody, and offering it before pairing would put the
+        // least used way in front of the two that work out of the box.
+        if (state.pairing?.isPaired == true) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.relay_title),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = stringResource(R.string.relay_body),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        text = stringResource(
+                            if (state.pairing?.relay.isNullOrBlank()) R.string.relay_off
+                            else R.string.relay_on,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    OutlinedTextField(
+                        value = relay,
+                        onValueChange = { relay = it },
+                        label = { Text(stringResource(R.string.relay_label)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = stringResource(R.string.relay_clear_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Button(
+                        onClick = {
+                            // Saving makes the box the saved state, so what
+                            // is in it stops counting as somebody's unsaved
+                            // typing. Without this, emptying the box and
+                            // saving would leave it looking edited for ever
+                            // and the PC's own address would never appear
+                            // in it again.
+                            shown = relay
+                            model.saveRelay(relay)
+                        },
+                        enabled = !state.busy,
+                    ) { Text(stringResource(R.string.pc_save)) }
+
+                    // The account sits inside the relay card rather than
+                    // beside it, because it is only ever for the relay.
+                    // A sign in button anywhere else on this screen would
+                    // read as the price of using the app.
+                    HorizontalDivider()
+                    Text(
+                        text = stringResource(R.string.account_title),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    val account = state.account
+                    if (account == null) {
+                        Text(
+                            text = stringResource(R.string.account_body),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                context.startActivity(
+                                    Intent(
+                                        Intent.ACTION_VIEW,
+                                        android.net.Uri.parse(model.accountSignInUrl()),
+                                    ),
+                                )
+                            },
+                        ) { Text(stringResource(R.string.account_signin)) }
+                    } else {
+                        Text(
+                            text = stringResource(
+                                R.string.account_as,
+                                account.email.ifBlank {
+                                    stringResource(R.string.account_unnamed)
+                                },
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            text = stringResource(R.string.account_free),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        TextButton(onClick = { model.signOut() }) {
+                            Text(stringResource(R.string.account_signout))
+                        }
                     }
                 }
             }

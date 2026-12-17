@@ -17,7 +17,13 @@ accessibility-based blockers.
 - `desktop/` is the PC half: a root owned daemon, a `focusctl` command, one
   window and an activity tracker. Python 3.10, no dependencies at all.
 - `extension/` is the browser half, a Chrome extension that enforces the site
-  allowlist. Manifest V3, no dependencies, no build step.
+  allowlist. Manifest V3, no dependencies, no build step. It ships inside the
+  Linux archive rather than as a release asset of its own.
+- `cloud/` is the relay and the subscriptions behind it: one Supabase edge
+  function and the migrations for two tables. The only part that runs on
+  somebody else's computer.
+- `docs/` is the website, one HTML file with no build step, plus the
+  generated figures.
 
 The two share no code and do not need to. A session is a plan, a start time and
 the effort banked against it, and the phase is derived from those rather than
@@ -1492,6 +1498,35 @@ still forbid is what would make those warnings true: `scripting`, `webRequest`,
 of this extension ever runs inside a page. It sees that a tab exists, its title
 and its url, and nothing inside it.
 
+## The relay, and the one account
+
+Three of the four ways the phone reaches the PC cost nothing and need no
+account: the cable, the address the phone remembers, and a look round the
+network. They are tried in that order and the first to answer wins.
+
+The fourth is the relay, which holds a request until the PC collects it and
+holds the reply until the phone collects that. It carries calls, not
+sessions, so the phone speaks the PC's own API over it and `core/api.py`
+still answers. The relay cannot read the pairing token: it stores the
+SHA-256 of it as the name of the pairing, and every route hashes what it
+was handed and compares.
+
+Two tokens arrive and they answer different questions. The pairing token
+says **which PC**. A Google backed token says **who is paying**. They are
+separate on purpose, because folding them together would mean a laptop you
+could not reach because you had not signed in to anything.
+
+The gate is written and open. `/relay/pc/*` resolves the second token to an
+account, asks `entitled(owner)`, and reports the answer on every reply as
+`x-focus-relay`. `REFUSE_UNPAID` is `false` and the 402 it guards is
+already there, because a gate added on the day there is something to sell
+is a new feature with its own bugs, and a gate that has been running open
+for months is a flag.
+
+What it still does not do is encrypt the call bodies. The relay cannot
+identify you and cannot read your token, but it can read what passes
+through it. That is the honest remaining weakness.
+
 ## How it works
 
 Android gives no app the power to block another one outright. There are two
@@ -1654,11 +1689,43 @@ rather than small.
 
 The extension's two pages, the blocked screen and the popup, are rebuilt in
 the page's own markup instead of photographed. They are HTML to begin with,
-so a copy stays sharp at any size and takes the page's theme. The cost is
-that a copy can go stale, which `desktop/tests/test_page.py` is there to
-stop: the headline, the reason string and every popup button are checked
-against the extension's own files, along with the threshold the page quotes
-in words and every `focusctl` command it shows.
+so a copy stays sharp at any size. The cost is that a copy can go stale,
+which `desktop/tests/test_page.py` is there to stop: the headline, the
+reason string and every popup button are checked against the extension's
+own files, along with the threshold the page quotes in words and every
+`focusctl` command it shows.
+
+### Two themes, and the one rule that keeps them apart
+
+The page has a light theme that is designed rather than inverted: warm
+paper instead of `#ffffff`, warm ink instead of `#000`, and amber and green
+darkened until they hold against paper, because the values that glow on
+black wash out on white. A blocking script in the head picks the theme
+before the stylesheet loads, or the first paint is one theme flashing the
+other.
+
+The pictures do not follow it. The reel, the browser and the popup are
+pictures of devices and of Chrome, and a laptop in a photograph does not
+turn white because the page around it did. They carry `.mock`, which
+redeclares the theme's variables inside itself, so every rule in them
+resolves against the mockup's palette, including rules written later.
+
+That last part was learned the hard way, three times. A fixed surface
+carrying text that follows the theme is invisible in one of the two themes,
+and it is invisible in a way no rule looks wrong, because the colour never
+appears in the rule that breaks. The blocked clock went that way, then the
+reel's captions, then the comments inside the code blocks. SVG makes it
+worse: its default fill is black, so a figure that sets a font and forgets
+a fill renders black on near black and nothing warns you.
+
+So three rules, each with a test behind it:
+
+- Only a mockup may paint a literal colour. Everything else is a variable.
+- Every figure states a fill for its words.
+- Nothing is defined by what it is not. The bar's section links were
+  written `a:not(.gh)`, so the Download button added later became one by
+  default and took their padding, their underline and their scrollspy
+  state.
 
 The example day in the screenshots is Study, Project and Work. It used to be
 the author's real task list, which is not a thing to put on a public page,
@@ -2055,6 +2122,16 @@ preference:
 | 2 | saved | known address, costs one connect attempt |
 | 3 | discovered | costs seconds of mDNS first |
 | 4 | cloud | the only one that leaves the building |
+
+The fourth rung was a hole for a long time: ranked, tested, named in the
+status line, and never handed an address. It is built now, and it is in
+`cloud/` rather than here, because it is the only part of this that runs on
+somebody else's computer. The short version is that it carries calls rather
+than sessions: the phone asks for the PC's own paths and `core/api.py`
+answers them, so the remote case is not a second implementation of the API
+waiting to drift from the first. The phone takes it as a whole URL, and an
+http one is treated as no relay at all, because the pairing token travels on
+it.
 
 USB is first because it is the only one that works with no signal of any kind,
 and when wifi is present it is still the fastest, because no router is in the

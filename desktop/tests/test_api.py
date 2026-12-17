@@ -12,6 +12,7 @@ import json
 import unittest
 
 from focus.core.allowlist import Allowlist
+from focus.core.pairing import open_window
 from focus.core.api import (
     OPEN_PATHS,
     PROTOCOL,
@@ -70,8 +71,10 @@ def running(elapsed_ms=60_000, settings=None, task="DSA", freeze=("discord",)):
     )
 
 
-def ask(method, path, token=TOKEN, body=b"", state=None, clock=EFFORT):
-    return handle(Request(method, path, token, body), state, NOW, BOOT, clock, TOKEN)
+def ask(method, path, token=TOKEN, body=b"", state=None, clock=EFFORT, relay=""):
+    return handle(
+        Request(method, path, token, body), state, NOW, BOOT, clock, TOKEN, relay=relay,
+    )
 
 
 class ComparingTokens(unittest.TestCase):
@@ -103,8 +106,109 @@ class Authentication(unittest.TestCase):
         self.assertEqual(outcome.status, 200)
         self.assertEqual(outcome.payload, {"service": "focus", "protocol": PROTOCOL})
 
-    def test_health_is_the_only_open_path(self):
-        self.assertEqual(OPEN_PATHS, ("/health",))
+    def test_nothing_is_open_that_does_not_have_to_be(self):
+        """
+        The unauthenticated surface, named in full, so widening it is a
+        decision somebody made rather than a line somebody added.
+
+        Three, and each is here for a reason that does not generalise.
+        /health says nothing. The two pairing paths are how the token gets
+        to a phone in the first place, which is the one request that cannot
+        be asked to present it, and neither is open in any other sense:
+        opening a window needs to come from the machine itself, and using
+        one needs a code somebody at that machine is looking at, within two
+        minutes, from this network.
+        """
+        self.assertEqual(OPEN_PATHS, ("/health", "/pair", "/pair/open"))
+
+    def test_a_phone_on_your_own_wifi_is_on_your_network_over_ipv6_too(self):
+        """
+        The failure this is here for, found by pairing a real phone.
+
+        On IPv4 "same network" and "private address" are the same question,
+        because every home is behind NAT. On IPv6 they are not: the router
+        gives every device a globally routable address, so the phone on the
+        sofa arrived from 2401:4900:... and a rule that only trusted
+        private ranges turned it away. The question is not whether the
+        address is private, it is whether it is on this machine's network,
+        and only this machine can answer that.
+        """
+        mine = ("192.168.1.28", "2401:4900:88cd:e5f2:fe29:1fa7:5ce6:6c84")
+        window = open_window("481902", NOW)
+        outcome = handle(
+            Request("POST", "/pair", None, b'{"code": "481902"}',
+                    "2401:4900:88cd:e5f2:aaa0:cc9:d12:ed94"),
+            None, NOW, BOOT, EFFORT, TOKEN, window=window, mine=mine,
+            fresh_token="a-key-of-its-own",
+        )
+        self.assertEqual(outcome.status, 200)
+        self.assertEqual(outcome.payload["token"], "a-key-of-its-own")
+
+    def test_a_stranger_on_another_prefix_is_still_a_stranger(self):
+        # The same ISP, a different home. Sharing the first half of an
+        # address is not sharing a network, and a /64 is the smallest thing
+        # anybody is given, so it is the honest line to draw.
+        mine = ("2401:4900:88cd:e5f2:fe29:1fa7:5ce6:6c84",)
+        window = open_window("481902", NOW)
+        outcome = handle(
+            Request("POST", "/pair", None, b'{"code": "481902"}',
+                    "2401:4900:9999:0000:aaa0:cc9:d12:ed94"),
+            None, NOW, BOOT, EFFORT, TOKEN, window=window, mine=mine,
+        )
+        self.assertEqual(outcome.status, 403)
+        self.assertNotIn("token", outcome.payload)
+
+    def test_pairing_is_never_reachable_from_outside_this_network(self):
+        # The one thing that must not be: it is the path that hands the
+        # token out. A call that came through the relay carries "relay"
+        # rather than an address, which is not a private one.
+        window = open_window("481902", NOW)
+        for client in ("relay", "8.8.8.8", ""):
+            with self.subTest(client=client):
+                outcome = handle(
+                    Request("POST", "/pair", None, b'{"code": "481902"}', client),
+                    None, NOW, BOOT, EFFORT, TOKEN, window=window,
+                )
+                self.assertEqual(outcome.status, 403)
+                self.assertNotIn("token", outcome.payload)
+
+    def test_a_window_is_only_opened_from_the_machine_itself(self):
+        # Being on the wifi is not enough. Otherwise a stranger on it could
+        # open windows all day and guess at them.
+        outcome = handle(
+            Request("POST", "/pair/open", None, b'{"code": "481902"}', "192.168.1.26"),
+            None, NOW, BOOT, EFFORT, TOKEN,
+        )
+        self.assertEqual(outcome.status, 403)
+        self.assertFalse(outcome.sets_window, "a refused open still changed the window")
+
+    def test_the_right_code_from_this_network_hands_the_token_over(self):
+        window = open_window("481902", NOW)
+        outcome = handle(
+            Request("POST", "/pair", None, b'{"code": "481902"}', "192.168.1.26"),
+            None, NOW, BOOT, EFFORT, TOKEN, window=window,
+            fresh_token="a-key-of-its-own",
+        )
+        self.assertEqual(outcome.status, 200)
+        # Never the shared token. A device that came in on a code gets a
+        # key of its own, which is what makes forgetting it mean anything.
+        self.assertEqual(outcome.payload["token"], "a-key-of-its-own")
+        self.assertNotEqual(outcome.payload["token"], TOKEN)
+        self.assertEqual(outcome.admits, ("", "a-key-of-its-own"))
+        self.assertTrue(outcome.sets_window)
+        self.assertIsNone(outcome.window, "the window stayed open behind it")
+
+    def test_a_pc_that_cannot_make_a_key_says_so_rather_than_sharing_its_own(self):
+        # The failure that would be quiet and awful: falling back to the
+        # shared token would pair the phone with a key that cannot be
+        # revoked without unpairing everything.
+        window = open_window("481902", NOW)
+        outcome = handle(
+            Request("POST", "/pair", None, b'{"code": "481902"}', "192.168.1.26"),
+            None, NOW, BOOT, EFFORT, TOKEN, window=window,
+        )
+        self.assertEqual(outcome.status, 500)
+        self.assertNotIn("token", outcome.payload)
 
     def test_health_says_nothing_about_you_or_your_work(self):
         outcome = handle(Request("GET", "/health"), running(), NOW, BOOT, EFFORT, TOKEN)
@@ -287,6 +391,41 @@ class ReadingTheSession(unittest.TestCase):
 
     def test_the_payload_declares_its_protocol(self):
         self.assertEqual(session_payload(None, NOW)["protocol"], PROTOCOL)
+
+    def test_the_payload_says_where_this_machine_can_be_reached(self):
+        """
+        So that nobody types the address twice.
+
+        This machine is the one that knows where its own rendezvous is, and
+        a paired phone is already asking it what the session is every time
+        they are on the same network. Telling it then is the difference
+        between a phone that gains the fourth rung by having been plugged in
+        once and one that gains it by somebody typing a URL on a phone.
+        """
+        relay = "https://relay.example.com/relay/pc"
+        for state in (None, running()):
+            with self.subTest(running=state is not None):
+                self.assertEqual(
+                    session_payload(state, NOW, EFFORT, relay=relay)["relay"], relay,
+                )
+
+    def test_it_says_so_even_when_there_is_no_rendezvous(self):
+        # Empty and absent are different answers on the other side: one
+        # clears what the phone has stored and the other leaves it alone,
+        # because a daemon too old to know about any of this sends nothing
+        # and must not be read as saying it has none.
+        for state in (None, running()):
+            with self.subTest(running=state is not None):
+                self.assertEqual(session_payload(state, NOW, EFFORT)["relay"], "")
+
+    def test_every_answer_about_the_session_carries_it(self):
+        # Including the one that ends a session, because that reply is the
+        # same shape and is read with the same parser.
+        relay = "https://relay.example.com/relay/pc"
+        for method, state in (("GET", None), ("GET", running()), ("DELETE", running())):
+            with self.subTest(method=method, running=state is not None):
+                answer = ask(method, "/session", state=state, relay=relay)
+                self.assertEqual(answer.payload["relay"], relay)
 
 
 class StartingASession(unittest.TestCase):

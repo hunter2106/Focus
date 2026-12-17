@@ -42,6 +42,7 @@ from .core.tasks import (
 )
 from .daemon import now_boot_ms, now_wall_ms
 from .effortread import clock_now, effective_now, effort_now
+from .addresses import lan_addresses
 from .store import EffectiveStore, SessionStore, TokenStore, UnlockStore
 from .tracking import ChoiceStore, day_start_wall_ms, save_day
 
@@ -798,35 +799,11 @@ def cmd_release(args) -> int:
     return 0
 
 
-def lan_addresses() -> tuple[str, ...]:
-    """
-    This machine's addresses as another device on the network would reach it.
-
-    Found by opening a UDP socket towards an address and asking the kernel
-    which local address it would use. Nothing is sent and nothing connects;
-    it is just the routing table answering a question. Simpler and more
-    honest than parsing `ip addr`, which lists addresses that cannot
-    necessarily be reached from anywhere useful.
-    """
-    import socket
-
-    found = []
-    for family, probe in ((socket.AF_INET, ("192.168.1.1", 1)), (socket.AF_INET6, ("2001:4860:4860::8888", 1))):
-        sock = socket.socket(family, socket.SOCK_DGRAM)
-        try:
-            sock.connect(probe)
-            address = sock.getsockname()[0]
-            if address and address not in found:
-                found.append(address)
-        except OSError:
-            pass
-        finally:
-            sock.close()
-    return tuple(found)
 
 
 def cmd_pair(args) -> int:
     """Everything the phone needs, in one place."""
+    from .core.pairing import WINDOW_MS
     from .mdns import SERVICE_TYPE, service_name
     from .server import DEFAULT_PORT, TOKEN_HEADER
 
@@ -842,11 +819,34 @@ def cmd_pair(args) -> int:
         return 1
 
     addresses = lan_addresses()
+
+    # The code, if the daemon is up to take one. Six digits the phone can be
+    # given instead of sixty four characters it has to be told, and the
+    # whole of what makes that safe is on the other end: see
+    # core/pairing.py. If the daemon is not running there is no window to
+    # open, so this falls back to the token, which is what it always was.
+    code = open_pairing_window(args)
+    if code is not None:
+        minutes = WINDOW_MS // 60_000
+        print(f"code       {code}")
+        print()
+        print(f"Type that into the phone's PC tab, under Pair with your PC. It is good")
+        print(f"for {minutes} minutes, for one phone, and only on this network.")
+        print()
+        print("If the phone cannot find this PC by itself, give it the address too:")
+        for address in addresses:
+            print(f"  address  {address}  port {DEFAULT_PORT}")
+        return 0
+
     print(f"service    {service_name()}  ({SERVICE_TYPE})")
     print(f"port       {DEFAULT_PORT}")
     for address in addresses:
         print(f"address    {address}")
     print(f"token      {token}")
+    print()
+    print("The daemon is not answering, so there is no code to give you and this")
+    print("is the long way round. Start it and run this again for six digits:")
+    print("  sudo systemctl enable --now focus-daemon")
     print()
     print("The phone finds the service by name over mDNS, so the address is only")
     print("needed if discovery does not work. To check it from here:")
@@ -854,6 +854,37 @@ def cmd_pair(args) -> int:
     bracket = f"[{host}]" if ":" in host else host
     print(f"  curl -s -H '{TOKEN_HEADER}: {token}' http://{bracket}:{DEFAULT_PORT}/session")
     return 0
+
+
+def open_pairing_window(args) -> str | None:
+    """
+    Ask the daemon to show a code, and return it, or None if it will not.
+
+    The code is made here rather than there so that the thing deciding
+    about codes stays a pure function with no randomness in it. Nothing is
+    lost by that: this runs on the same machine, and anything on this
+    machine can read the token file anyway.
+    """
+    import json
+    import secrets
+    import urllib.error
+    import urllib.request
+
+    from .core.pairing import DIGITS
+    from .server import DEFAULT_PORT
+
+    code = f"{secrets.randbelow(10 ** DIGITS):0{DIGITS}d}"
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{DEFAULT_PORT}/pair/open",
+        data=json.dumps({"code": code}).encode(),
+        method="POST",
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=2) as answer:
+            return json.loads(answer.read()).get("code")
+    except (urllib.error.URLError, OSError, json.JSONDecodeError, ValueError):
+        return None
 
 
 def cmd_selftest(args) -> int:

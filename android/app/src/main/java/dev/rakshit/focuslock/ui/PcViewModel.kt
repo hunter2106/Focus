@@ -6,9 +6,23 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.rakshit.focuslock.core.ApiResult
 import dev.rakshit.focuslock.core.LocalSession
+import dev.rakshit.focuslock.core.Endpoint
+import dev.rakshit.focuslock.core.cloudEndpoint
+import dev.rakshit.focuslock.core.signInUrl
+import dev.rakshit.focuslock.core.usable
+import dev.rakshit.focuslock.core.renewable
+import dev.rakshit.focuslock.core.ACCOUNT_PROJECT
+import dev.rakshit.focuslock.data.Account
+import dev.rakshit.focuslock.data.AccountApi
 import dev.rakshit.focuslock.core.Reach
 import dev.rakshit.focuslock.core.RemoteSession
 import dev.rakshit.focuslock.core.isAutomatic
+import dev.rakshit.focuslock.data.adoptRelay
+import dev.rakshit.focuslock.core.CODE_DIGITS
+import dev.rakshit.focuslock.core.PairResult
+import dev.rakshit.focuslock.core.candidates
+import dev.rakshit.focuslock.core.DEFAULT_PC_PORT
+import dev.rakshit.focuslock.core.raceToAnswer
 import dev.rakshit.focuslock.core.raceToReach
 import dev.rakshit.focuslock.core.whyNothingToTry
 import dev.rakshit.focuslock.core.RemoteState
@@ -62,6 +76,15 @@ data class PcUiState(
      * with the cable in, this is the only thing that explains it.
      */
     val reachedBy: Reach? = null,
+    /**
+     * Who is signed in, or null.
+     *
+     * Only the relay cares. Every other way to the PC works signed out,
+     * and the screen has to keep saying so, because an app that asks for
+     * a Google account before it will do anything looks like an app that
+     * sends your day to somebody.
+     */
+    val account: Account? = null,
     val action: SyncAction = SyncAction.NOTHING,
     val message: String = "",
     val asked: Boolean = false,
@@ -95,7 +118,68 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
                 _state.value = _state.value.copy(pairing = pairing)
             }
         }
+        viewModelScope.launch {
+            store.account.collectLatest { account ->
+                _state.value = _state.value.copy(account = account)
+            }
+        }
         refreshPermission()
+        freshenAccount()
+    }
+
+    /**
+     * Where to send the browser. The screen opens it; this builds it.
+     *
+     * Named apart from the core function it calls rather than overloading
+     * it: two things called signInUrl in one file, one of which calls the
+     * other, is a stack overflow waiting for somebody to change an
+     * argument list.
+     */
+    fun accountSignInUrl(): String = signInUrl(ACCOUNT_PROJECT)
+
+    /**
+     * Keeps the stored session alive, and learns the email once.
+     *
+     * Run on opening rather than when the relay is next used, so that a
+     * session that quietly expired shows as signed out on the screen that
+     * says whether it is signed in, instead of the first time somebody is
+     * away from home and needs it.
+     */
+    fun freshenAccount() {
+        viewModelScope.launch {
+            val held = store.accountNow() ?: return@launch
+            val now = System.currentTimeMillis()
+            var session = held.session
+            if (!usable(session, now)) {
+                if (!renewable(session)) {
+                    store.clearAccount()
+                    return@launch
+                }
+                session = AccountApi.renew(session.refresh, now) ?: run {
+                    store.clearAccount()
+                    return@launch
+                }
+                store.setAccount(session)
+            }
+            if (held.email.isBlank()) {
+                AccountApi.emailOf(session.access)?.let { store.setAccountEmail(it) }
+            }
+        }
+    }
+
+    /**
+     * Signs out here first, then tells the project.
+     *
+     * That order on purpose: the button promised this phone would forget,
+     * and it should not depend on the internet to keep that promise.
+     */
+    fun signOut() {
+        viewModelScope.launch {
+            val held = store.accountNow()
+            store.clearAccount()
+            say("Signed out. Your PC is still paired.")
+            held?.let { AccountApi.signOut(it.session.access) }
+        }
     }
 
     fun refreshPermission() {
@@ -104,8 +188,27 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    /**
+     * What to call this phone in the PC's list.
+     *
+     * The name you gave the device if there is one, because that is what
+     * you will recognise, and the model if there is not. Never a serial or
+     * an id: the list is read by a person deciding which row to forget.
+     */
+    private fun thisDevice(): String {
+        val named = try {
+            android.provider.Settings.Global.getString(
+                getApplication<android.app.Application>().contentResolver, "device_name",
+            )
+        } catch (error: Exception) {
+            null
+        }
+        return named?.takeIf { it.isNotBlank() }
+            ?: "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim()
+    }
+
     private fun api(pairing: Pairing) =
-        FocusApi(host = pairing.host, port = pairing.port, token = pairing.token)
+        FocusApi(Endpoint(pairing.host, pairing.port, Reach.SAVED).baseUrl, pairing.token)
 
     private fun say(message: String) {
         _state.value = _state.value.copy(message = message, busy = false, asked = true)
@@ -127,6 +230,84 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
             store.setPairing(Pairing(token = token, host = address.host, port = address.port))
             say("Saved. Checking the PC.")
             check()
+        }
+    }
+
+    /**
+     * Saves the rendezvous, or forgets it when the field is emptied.
+     *
+     * Emptying is how it is turned off, so there is no switch beside the
+     * field saying the same thing twice. An address that cannot be used is
+     * refused rather than stored and quietly skipped later, because a
+     * setting that looks saved and does nothing is worse than one that
+     * would not save.
+     */
+    fun saveRelay(text: String) {
+        val typed = text.trim()
+        if (typed.isNotEmpty() && cloudEndpoint(typed) == null) {
+            say("That address cannot be used. It has to start with https://.")
+            return
+        }
+        viewModelScope.launch {
+            store.setRelay(typed)
+            say(
+                if (typed.isEmpty()) "Forgotten. Your PC is reachable on this network only."
+                else "Saved. Your PC can be reached from outside this network now.",
+            )
+        }
+    }
+
+    /**
+     * Trades six digits for the token, which is what pairing now is.
+     *
+     * The phone looks for the PC the same way it always does, so this works
+     * over the cable, over a saved address and over something mDNS just
+     * found. The relay is not in that list and cannot be: pairing is the
+     * one thing the PC refuses from outside its own network, because it is
+     * the thing that hands the token out.
+     */
+    fun pairWithCode(typed: String) {
+        val code = typed.filter { it.isDigit() }
+        if (code.length != CODE_DIGITS) {
+            say("The code is $CODE_DIGITS digits, the ones your PC is showing.")
+            return
+        }
+        _state.value = _state.value.copy(busy = true, message = "Asking your PC.")
+        viewModelScope.launch {
+            // No pairing yet, so there is nothing saved to race except what
+            // the cable and a look round this network turn up.
+            val saved = store.pairingNow()
+            val found = if (saved.hasAddress) null else PcDiscovery.find(getApplication())
+            val endpoints = candidates(
+                usbPort = DEFAULT_PC_PORT,
+                savedHost = found?.host ?: saved.host,
+                savedPort = found?.port ?: saved.port,
+            )
+            if (endpoints.isEmpty()) {
+                say("No way to reach your PC: no cable, and nothing found on this network.")
+                return@launch
+            }
+            // The first PC to answer at all, refusal included, because a
+            // refusal is an answer: it means that PC heard the code and
+            // said no, and racing on would report the wrong problem.
+            val reached = raceToAnswer(endpoints, { it !is PairResult.Failed }) { endpoint ->
+                FocusApi(endpoint.baseUrl, "").pair(code, thisDevice())
+            }
+            when (val answer = reached?.value) {
+                is PairResult.Ok -> {
+                    store.setPairing(
+                        Pairing(
+                            token = answer.token,
+                            host = reached.endpoint.host,
+                            port = reached.endpoint.port,
+                        ),
+                    )
+                    say("Paired. Your PC and this phone are one session now.")
+                    check()
+                }
+                is PairResult.Refused -> say(answer.why.replaceFirstChar { it.uppercase() } + ".")
+                else -> say("No PC answered. Is the daemon running, and are you on the same wifi?")
+            }
         }
     }
 
@@ -252,9 +433,13 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             val reached = raceToReach(endpoints) { endpoint ->
-                FocusApi(endpoint.host, endpoint.port, pairing.token).session()
+                FocusApi(endpoint.baseUrl, pairing.token).session()
             }
             _state.value = _state.value.copy(reachedBy = reached?.endpoint?.how)
+            // Whatever rung this came in on, the PC has just said where its
+            // rendezvous is, so the next time none of the local ones work
+            // there is a fourth to try without anybody having typed it.
+            adoptRelay(store, pairing, reached?.result)
             // Kept so the Timer tab can draw the bars with the PC asleep,
             // and only from an answer: a failure tells us nothing new about
             // the day, and overwriting what we knew with nothing would make

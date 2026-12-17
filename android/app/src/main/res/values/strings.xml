@@ -91,7 +91,11 @@
     <string name="pc_permission_action">Allow local network</string>
 
     <string name="pc_pairing_title">Pair with your PC</string>
-    <string name="pc_pairing_body">Run focusctl pair on the PC and paste what it shows. The token is the only part that matters; the address can be found for you, and is only needed if that fails.</string>
+    <string name="pc_pairing_body">Run focusctl pair on the PC. It shows six digits. Type them here within two minutes and this phone takes it from there.</string>
+    <string name="pc_code_label">Code from your PC</string>
+    <string name="pc_code_action">Pair</string>
+    <string name="pc_token_advanced">Or paste a token instead</string>
+    <string name="pc_token_advanced_body">The long way round, for a PC too old to show a code or one that is not answering. The address can be found for you and is only needed if that fails.</string>
     <string name="pc_paired_with">Paired with %1$s on port %2$d</string>
     <string name="pc_paired_no_address">Paired, but the address is not known yet</string>
     <string name="pc_token_label">Token from focusctl pair</string>
@@ -112,6 +116,13 @@
     <string name="mirror_needs_overlay">This needs "Display over other apps". It is the only way Android lets an app open a page while it is not in front of you, and Focus never draws anything over anything.</string>
     <string name="mirror_grant">Allow it</string>
 
+    <string name="relay_title">Reaching it from anywhere</string>
+    <string name="relay_body">The cable and this network are tried first and are faster. This is for the rest of the time: out of the house, no cable, and your PC on a router nobody has configured. It is only tried when the others find nothing, and your PC has to be set up to listen for it.</string>
+    <string name="relay_label">Relay address, optional</string>
+    <string name="relay_on">Set. Your PC is reachable from outside this network.</string>
+    <string name="relay_off">Not set. Your PC is reachable over the cable and on this network.</string>
+    <string name="relay_clear_hint">Empty the box and save to turn it off.</string>
+
     <string name="tabs_title">Open on your laptop</string>
     <string name="tabs_body">Tap one to open it here. This phone never opens a page on its own: Android only allows that from something you tapped, and a laptop that opened tabs on your phone by itself would be the opposite of focus.</string>
 
@@ -128,4 +139,17 @@
     <string name="history_from_phone">Counted on this phone. The laptop has not said.</string>
     <string name="history_asking">Asking the laptop</string>
     <string name="history_close">Close</string>
+
+    <!--
+      The account, which exists for the relay and for nothing else. The
+      wording carries that: a person reading this screen should never
+      come away thinking the timer needs Google.
+    -->
+    <string name="account_title">Your account</string>
+    <string name="account_body">The relay runs on somebody else\'s computer, so it is the one part with an account behind it. Signing in asks Google for your email address and nothing else.</string>
+    <string name="account_signin">Sign in with Google</string>
+    <string name="account_signout">Sign out</string>
+    <string name="account_as">Signed in as %1$s</string>
+    <string name="account_unnamed">your Google account</string>
+    <string name="account_free">The relay is free while it is being built. This will say so plainly when that changes.</string>
 </resources>

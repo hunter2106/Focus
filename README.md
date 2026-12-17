@@ -75,7 +75,29 @@ cannot read what is on a page.
 focusctl pair
 ```
 
-Shows the address and token to type into the phone's Setup tab.
+Shows six digits. Type them into the phone's PC tab within two minutes and
+it takes the rest from there. The code works once, only on your own network,
+and only while that window is open.
+
+### 5. Optional: reach it from anywhere
+
+The cable and your own network cover most of it. For the rest, the phone can
+reach the PC through a relay. Point the daemon at one:
+
+```bash
+sudo tee /etc/focus/relay.json <<< '{"url": "https://YOUR-PROJECT.functions.supabase.co/relay"}'
+```
+
+The phone picks the address up from the PC on its next poll, so there is
+nothing to paste. The PC tab has a field for it anyway, for the case where
+the phone has never reached the PC any other way.
+
+The relay is the only part that costs anything to run, so it is the only
+part with an account behind it. You sign in with Google, on the website or
+in the phone's PC tab, and nothing else in Focus asks for one: the cable and
+your own network work with no internet and no Google. Nothing is refused
+yet, because there is nothing to buy yet. `cloud/README.md` says what the
+relay is, what it costs, what it knows about you, and where the gate is.
 
 ## Using it
 
@@ -145,17 +167,19 @@ Ways out, in order:
 | `android/` | The phone app | Kotlin, Compose |
 | `desktop/` | Daemon, `focusctl`, the timer, the tracker | Python 3.10, no dependencies |
 | `extension/` | Site allowlist enforcement | Chrome MV3, no build step |
+| `cloud/` | The relay, and who is entitled to it | Supabase, Deno, SQL |
+| `docs/` | The website | One HTML file, no build step |
 
 The two halves share no code. `desktop/focus/core/plan.py` mirrors
 `android/.../core/FocusPlan.kt`, and shared JSON fixtures pin the numbers so
 they cannot drift apart unnoticed.
 
 ```bash
-python3 desktop/tests/run.py                # 1810 tests, no dependencies
+python3 desktop/tests/run.py                # 1931 tests, no dependencies
 ```
 
 ```bash
-cd android && ./gw :app:testDebugUnitTest   # 584 unit tests
+cd android && ./gw :app:testDebugUnitTest   # 615 unit tests
 ```
 
 ```bash

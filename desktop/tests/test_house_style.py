@@ -96,21 +96,35 @@ class AServerTestNeverReadsTheRealEtc(unittest.TestCase):
     first time somebody writes a second server test.
     """
 
-    def test_every_server_a_test_builds_is_given_its_own_unlock_store(self):
-        offenders = []
-        for path in sorted((repo_root() / "desktop" / "tests").glob("test_*.py")):
-            lines = path.read_text().splitlines()
-            for number, line in enumerate(lines):
-                if "SessionServer(" not in line:
+    def test_every_server_a_test_builds_is_given_its_own_stores(self):
+        """
+        Both of the root owned files a server reads by default.
+
+        The unlock store came first and the device list joined it for the
+        same reason, which is the reason this is one test rather than two:
+        the rule is not about either file, it is that a test which reads
+        /etc is reading the developer's laptop.
+        """
+        for keyword, file in (("unlocks=", "unlock.json"), ("devices=", "devices.json")):
+            offenders = []
+            for path in sorted((repo_root() / "desktop" / "tests").glob("test_*.py")):
+                # Not this file. It names the thing it is looking for, so
+                # it would otherwise find itself.
+                if path.name == "test_house_style.py":
                     continue
-                block = "\n".join(lines[number:number + 12])
-                if "unlocks=" not in block:
-                    offenders.append(f"{path.name}:{number + 1}")
-        self.assertEqual(
-            offenders, [],
-            "These build a server without their own unlock store, so they "
-            "read /etc/focus/unlock.json:\n" + "\n".join(offenders),
-        )
+                lines = path.read_text().splitlines()
+                for number, line in enumerate(lines):
+                    if "SessionServer(" not in line:
+                        continue
+                    block = "\n".join(lines[number:number + 14])
+                    if keyword not in block:
+                        offenders.append(f"{path.name}:{number + 1}")
+            with self.subTest(store=file):
+                self.assertEqual(
+                    offenders, [],
+                    f"These build a server without their own {file}, so they "
+                    f"read /etc/focus/{file}:\n" + "\n".join(offenders),
+                )
 
 
 class AWindowTestNeverReadsTheRealHome(unittest.TestCase):

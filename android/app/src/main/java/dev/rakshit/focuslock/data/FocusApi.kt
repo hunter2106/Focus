@@ -1,6 +1,11 @@
 package dev.rakshit.focuslock.data
 
 import dev.rakshit.focuslock.core.ApiResult
+import dev.rakshit.focuslock.core.PairResult
+import dev.rakshit.focuslock.core.readPairResponse
+import org.json.JSONObject
+import dev.rakshit.focuslock.core.Endpoint
+import dev.rakshit.focuslock.core.Reach
 import dev.rakshit.focuslock.core.Day
 import dev.rakshit.focuslock.core.FocusSettings
 import dev.rakshit.focuslock.core.HistoryReport
@@ -27,19 +32,21 @@ import kotlinx.coroutines.withContext
  * the app is broken.
  */
 class FocusApi(
-    private val host: String,
-    private val port: Int,
+    /**
+     * Everything before the PC's own paths: scheme, authority, and whatever
+     * prefix the way in needs. [Endpoint.baseUrl] builds it, which is where
+     * the bracketing of an IPv6 literal lives and where the one rung that
+     * leaves the building becomes https. This used to take a host and a port
+     * and build the URL again, which meant two places knew how, and only one
+     * of them could be taught about the relay.
+     */
+    private val base: String,
     private val token: String,
     private val connectTimeoutMs: Int = 2_000,
     private val readTimeoutMs: Int = 3_000,
 ) {
 
-    private fun url(path: String): URL {
-        // An IPv6 literal has to be bracketed in a URL, and the address a
-        // phone gets from mDNS on this network is as likely to be IPv6 as not.
-        val authority = if (host.contains(':') && !host.startsWith("[")) "[$host]" else host
-        return URL("http://$authority:$port$path")
-    }
+    private fun url(path: String): URL = URL("$base$path")
 
     private fun open(path: String, method: String): HttpURLConnection =
         (url(path).openConnection() as HttpURLConnection).apply {
@@ -60,6 +67,36 @@ class FocusApi(
         }
 
     /** The PC's session, or what went wrong trying to ask. */
+    /**
+     * Offers a code and takes the token if the PC accepts it.
+     *
+     * No token on this one, which is the whole point: it is the request a
+     * phone makes before it has one. What stands in for it is at the other
+     * end, in core/pairing.py.
+     */
+    suspend fun pair(code: String, name: String = ""): PairResult = withContext(Dispatchers.IO) {
+        val connection = try {
+            open("/pair", "POST")
+        } catch (error: Exception) {
+            return@withContext PairResult.Failed(describe(error))
+        }
+        try {
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.outputStream.use {
+                it.write(
+                    JSONObject().put("code", code).put("name", name)
+                        .toString().toByteArray(),
+                )
+            }
+            readPairResponse(connection.responseCode, connection.readBody())
+        } catch (error: Exception) {
+            PairResult.Failed(describe(error))
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     suspend fun session(): ApiResult = withContext(Dispatchers.IO) {
         val connection = try {
             open("/session", "GET")
@@ -245,6 +282,9 @@ class FocusApi(
         }
 
         fun of(address: InetAddress, port: Int, token: String): FocusApi =
-            FocusApi(address.hostAddress ?: address.hostName, port, token)
+            FocusApi(
+                Endpoint(address.hostAddress ?: address.hostName, port, Reach.SAVED).baseUrl,
+                token,
+            )
     }
 }

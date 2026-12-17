@@ -35,6 +35,7 @@ from .core.effort import (
     started,
 )
 from .core.supervisor import POLL_MS, Tick, tick
+from .relay import agent_for, configured_url, phone_url
 from .store import EffectiveStore, SessionStore, TokenStore, UnlockStore
 
 
@@ -590,6 +591,7 @@ def main(argv: list[str] | None = None) -> int:
     # on this machine with no network at all.
     server: SessionServer | None = None
     advertiser: Advertiser | None = None
+    relay = None
     if not args.no_api:
         token_store = TokenStore(args.token)
         try:
@@ -612,10 +614,21 @@ def main(argv: list[str] | None = None) -> int:
                 # person authenticated, and this process being root is
                 # exactly why it must not be the one that decides.
                 unlocks=UnlockStore(args.unlock),
+                # Told to the phone on every poll, so the fourth rung of its
+                # ladder is configured by having been plugged in once rather
+                # than by somebody typing a URL on a phone.
+                relay=phone_url(configured_url()),
             )
             port = server.start()
             advertiser = Advertiser(port=port, log=loop.log)
             advertiser.start()
+            # The fourth way in, for a phone that cannot see this machine at
+            # all. Off unless a relay has been configured, and never fatal:
+            # it listens on a thread of its own and everything it can fail
+            # at is a wait and another go.
+            relay = agent_for(server, token_store, log=loop.log)
+            if relay is not None:
+                relay.start()
         except OSError as error:
             loop.log(f"api: not serving ({error}). Enforcement carries on regardless.")
             server = None
@@ -631,6 +644,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return loop.run()
     finally:
+        if relay is not None:
+            relay.stop()
         if advertiser is not None:
             advertiser.stop()
         if server is not None:

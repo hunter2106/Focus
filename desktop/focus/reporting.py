@@ -62,6 +62,13 @@ HISTORY_URL = "http://127.0.0.1:46337/history"
 #: up to five seconds to act on a click would read as a broken button.
 LOCK_URL = "http://127.0.0.1:46337/lock"
 
+#: Where the window opens a pairing window and reads the list of phones.
+#: Loopback, like everything else here: these are the daemon's own routes
+#: for the machine it is running on, and the daemon refuses them from
+#: anywhere else.
+PAIR_OPEN_URL = "http://127.0.0.1:46337/pair/open"
+DEVICES_URL = "http://127.0.0.1:46337/devices"
+
 #: How often to send. The daemon treats a report as stale after two minutes,
 #: so this is twenty four sends of headroom: enough that a slow tick or a
 #: busy moment never makes the phone's bars flicker out.
@@ -98,6 +105,30 @@ TIMEOUT_SECONDS = 2.0
 #: could still be on its way; what it covers is the send that cannot be
 #: accounted for at all, including a thread that never started.
 STUCK_AFTER_MS = 30_000
+
+
+def ask(url: str, method: str = "GET", payload: dict | None = None,
+        timeout: float = TIMEOUT_SECONDS) -> dict:
+    """
+    One request that is not a POST, raising on anything but success.
+
+    Separate from post() rather than a parameter on it, because post() is
+    on the hot path: the floating timer sends one every five seconds and
+    the reader of that line should not have to check which verb it is.
+    """
+    request = urllib.request.Request(
+        url,
+        data=None if payload is None else json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"} if payload is not None else {},
+        method=method,
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as answer:
+        body = answer.read()
+    try:
+        found = json.loads(body or b"{}")
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return {}
+    return found if isinstance(found, dict) else {}
 
 
 def post(url: str, payload: dict, timeout: float = TIMEOUT_SECONDS) -> dict:
