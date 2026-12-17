@@ -68,7 +68,10 @@
     --red-soft: #fca5a5;
     --code-bg: #04050a;
     --code-ink: #cbd4e2;
-    --violet: #b89cf7;
+    --violet: #c77dff;
+    --violet-glow: rgba(199,125,255,.45);
+    --violet-lift: #e2b3ff;
+    --violet-edge: rgba(199,125,255,.42);
     /* Amber is a background as well as a colour, so what goes on top of
        it is a decision the theme has to make too: near black on bright
        amber, white on the darker amber that light needs. */
@@ -108,7 +111,10 @@
     --red-soft: #a33226;
     --code-bg: #f6f2e9;
     --code-ink: #2c2822;
-    --violet: #6b3fc4;
+    --violet: #7b1fd4;
+    --violet-glow: rgba(123,31,212,0);
+    --violet-lift: #5d14a8;
+    --violet-edge: rgba(123,31,212,.38);
     --on-amber: #ffffff;
     --amber-lift: #c96305;
     color-scheme: light;
@@ -1059,11 +1065,20 @@
   }
 
   details.cmds { margin-top: 18px; border: 1px solid var(--hair); border-radius: 9px; background: var(--panel); }
-  details.cmds > summary { cursor: pointer; list-style: none; padding: 11px 15px; font-size: 12px; color: var(--dim); display: flex; align-items: center; gap: 9px; }
+  /* This is a thing you can open, and nothing about a row of grey text
+     says so. The whole line takes the editor purple, in the monospace
+     the terminal behind it uses, so it reads as the terminal's own
+     label rather than as a caption that happens to sit above one. */
+  details.cmds > summary { cursor: pointer; list-style: none; padding: 11px 15px;
+                           font-family: var(--mono); font-size: 12px; font-weight: 700;
+                           letter-spacing: -.01em; color: var(--violet);
+                           text-shadow: 0 0 14px var(--violet-glow);
+                           display: flex; align-items: center; gap: 9px; transition: .14s; }
   details.cmds > summary::-webkit-details-marker { display: none; }
-  details.cmds > summary::before { content: "+"; color: var(--violet); font-weight: 700; width: 10px; }
+  details.cmds > summary::before { content: "+"; font-weight: 700; width: 10px; }
   details.cmds[open] > summary::before { content: "\2212"; }
-  details.cmds > summary:hover { color: var(--ink); }
+  details.cmds > summary:hover { color: var(--violet-lift); }
+  details.cmds:hover { border-color: var(--violet-edge); }
   details.cmds .body { padding: 0 15px 15px; }
   details.cmds .code { margin-top: 0; }
 
