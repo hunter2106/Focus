@@ -912,6 +912,102 @@ class TheGuideShowsRatherThanClaims(unittest.TestCase):
         self.assertGreaterEqual(steps, 5)
 
 
+class TheLightThemeIsDesignedRatherThanInverted(unittest.TestCase):
+    """
+    A light theme that only overrides some of the colours is worse than
+    none: the page half turns, and whatever was missed stays a dark value
+    on a white panel, usually text you cannot read. So every colour the
+    dark theme names has to be named again.
+    """
+
+    def block(self, opener: str) -> dict:
+        start = PAGE.index(opener) + len(opener)
+        body = PAGE[start:PAGE.index("}", start)]
+        return dict(re.findall(r"(--[a-z0-9-]+):\s*([^;]+);", body))
+
+    def dark(self) -> dict:
+        return self.block("  :root {")
+
+    def light(self) -> dict:
+        return self.block('  html[data-theme="light"] {')
+
+    def test_the_light_theme_names_every_colour_the_dark_one_does(self):
+        # The fonts are not colours and are shared on purpose.
+        colours = {name for name in self.dark() if name not in ("--mono", "--sans")}
+        missing = colours - set(self.light())
+        self.assertEqual(set(), missing, "these stay at their dark value on a light page")
+
+    def test_the_light_theme_is_not_the_dark_one_inverted(self):
+        light = self.light()
+        # Paper, not a screen pretending to be paper.
+        self.assertNotIn(light["--bg"].strip().lower(), ("#fff", "#ffffff"),
+                         "the page background is pure white")
+        self.assertNotIn(light["--ink"].strip().lower(), ("#000", "#000000"),
+                         "the text is pure black")
+        # Amber and green glow against black and wash out against paper,
+        # so they are darker here or they are not readable.
+        for name in ("--amber", "--green"):
+            with self.subTest(colour=name):
+                self.assertNotEqual(
+                    self.dark()[name].strip(), light[name].strip(),
+                    "this colour was carried over from the dark theme unchanged",
+                )
+
+    def test_the_theme_is_chosen_before_anything_is_painted(self):
+        # Applied after first paint, a theme is a white flash on a dark
+        # page. This one script has to be blocking and has to be first.
+        self.assertLess(
+            PAGE.index("focus.theme"), PAGE.index("<style>"),
+            "the theme is decided after the stylesheet, which flashes",
+        )
+
+    def test_there_are_three_states_and_one_button(self):
+        self.assertIn("var order = ['auto', 'light', 'dark'];", PAGE)
+        self.assertEqual(1, PAGE.count('id="theme"'), "more than one theme control")
+        for state in ("auto", "light", "dark"):
+            with self.subTest(state=state):
+                self.assertIn(f'html[data-pick="{state}"]', PAGE,
+                              "this state has no icon of its own")
+
+    def test_the_device_mockups_keep_their_own_screens(self):
+        # A laptop in a photograph does not turn white because the page
+        # around it did. The reel's own colours are deliberate.
+        self.assertNotIn("--tone", self.light(), "the mockups were themed by accident")
+
+
+class EveryDownloadPointsAtSomethingReal(unittest.TestCase):
+    """
+    A download link with last release's version in it is a 404, and it is
+    the one link on the page nobody tries until they want the thing.
+    """
+
+    def links(self) -> list:
+        return re.findall(r'href="(https://github\.com/[^"]*/releases/download/[^"]+)"', PAGE)
+
+    def test_the_page_offers_both_builds_where_they_are_needed(self):
+        names = {link.rsplit("/", 1)[1] for link in self.links()}
+        self.assertTrue(any(name.endswith(".apk") for name in names), "no apk anywhere")
+        self.assertTrue(any(name.endswith(".tar.gz") for name in names), "no linux build anywhere")
+
+    def test_every_download_is_the_version_the_page_claims(self):
+        said = re.search(r'<b>v([0-9.]+)</b>', PAGE).group(1)
+        for link in self.links():
+            with self.subTest(link=link):
+                self.assertIn(
+                    f"/download/v{said}/", link,
+                    f"this link is not the v{said} the page says it is offering",
+                )
+
+    def test_the_extension_says_where_it_comes_from(self):
+        # It has no release asset of its own: it rides inside the linux
+        # archive, and a page that says "load extension/" without saying
+        # where that folder comes from is the reason this test exists.
+        install = PAGE[PAGE.index('<section id="install">'):]
+        install = install[:install.index("</section>")]
+        self.assertIn("already in what you unpacked", install)
+        self.assertIn("focus-0.1.0/extension", install)
+
+
 class TheIconsAreDrawnOnceAndReferenced(unittest.TestCase):
     """
     There are a dozen icons and they are drawn thirty odd times between

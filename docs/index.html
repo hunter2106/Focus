@@ -5,11 +5,29 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Focus · the timer only moves while you work</title>
 <meta name="description" content="A pomodoro timer that freezes the apps you choose, on Android and Linux at once. The break is earned by measured work, not by time passing.">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="dark light">
 <meta property="og:title" content="Focus · the timer only moves while you work">
 <meta property="og:description" content="Blocked apps are frozen by the kernel. The break is earned by work, not by waiting.">
 <meta property="og:image" content="https://hunter2106.github.io/Focus/img/laptop-timer.png">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%2306070a'/><circle cx='16' cy='16' r='9' fill='none' stroke='%23ff8a1f' stroke-width='3.5' stroke-dasharray='42 14' stroke-linecap='round'/></svg>">
+<script>
+  // Before the stylesheet, on purpose.
+  //
+  // A theme applied after first paint is a white flash on a dark page,
+  // or worse the other way round. This is the one script in the file
+  // that has to be blocking, which is why it is nine lines and reads no
+  // element: it sets two attributes on <html> and gets out of the way.
+  (function () {
+    var pick = 'auto';
+    try { pick = localStorage.getItem('focus.theme') || 'auto'; } catch (error) { /* private mode */ }
+    if (pick !== 'light' && pick !== 'dark') pick = 'auto';
+    var root = document.documentElement;
+    root.dataset.pick = pick;
+    var light = pick === 'light' || (pick === 'auto'
+      && window.matchMedia('(prefers-color-scheme: light)').matches);
+    if (light) root.dataset.theme = 'light'; else delete root.dataset.theme;
+  })();
+</script>
 <style>
   @font-face {
     font-family: "JetBrains Mono"; font-style: normal; font-weight: 400; font-display: swap;
@@ -38,6 +56,49 @@
     --green: #5ddc8b;
     --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     --sans: Inter, "Helvetica Neue", Helvetica, Arial, system-ui, sans-serif;
+    /* The inset surfaces: figures and the terminal, which sit below the
+       page rather than on it. Dark it is a hole; light it is a shelf. */
+    --sunk: #090b10;
+    --term-ink: #c9d2e0;
+    --barbg: rgba(6,7,10,.86);
+    --shadow: 0 18px 44px rgba(0,0,0,.55);
+    --glow: rgba(255,138,31,.16);
+    --glow-2: rgba(255,138,31,.24);
+    --red: #f87171;
+    --red-soft: #fca5a5;
+  }
+
+  /* ---- light ----
+     Not the dark theme inverted. Pure white on a screen at night is the
+     thing people complain about, so the page is a warm off white, the
+     ink is a warm near black rather than #000, and the amber and green
+     are darkened until they hold their contrast against paper instead of
+     glowing the way they do against black.
+
+     The device mockups keep their own dark screens in both themes, on
+     purpose: a laptop in a photograph does not turn white because the
+     page around it did. */
+  html[data-theme="light"] {
+    --bg: #faf8f5;
+    --panel: #ffffff;
+    --panel-2: #fbf8f2;
+    --hair: #e7e2d9;
+    --hair-2: #d6cfc2;
+    --ink: #1d1a16;
+    --dim: #5d564c;
+    --faint: #8b8276;
+    --amber: #b85c00;
+    --amber-soft: rgba(184,92,0,.10);
+    --green: #1f7a46;
+    --sunk: #efeae0;
+    --term-ink: #2c2822;
+    --barbg: rgba(250,248,245,.88);
+    --shadow: 0 16px 38px rgba(60,48,30,.14);
+    --glow: rgba(184,92,0,.18);
+    --glow-2: rgba(184,92,0,.26);
+    --red: #c0392b;
+    --red-soft: #a33226;
+    color-scheme: light;
   }
   * { box-sizing: border-box; }
   html { scroll-behavior: smooth; }
@@ -61,10 +122,30 @@
   .ic.big { stroke-width: 1.5; }
 
   /* ---- header ---- */
-  header { position: sticky; top: 0; z-index: 30; background: rgba(6,7,10,.86); backdrop-filter: blur(10px); border-bottom: 1px solid var(--hair); }
+  header { position: sticky; top: 0; z-index: 30; background: var(--barbg); backdrop-filter: blur(10px); border-bottom: 1px solid var(--hair); }
   .bar { display: flex; align-items: center; height: 60px; gap: 26px; }
   .logo { display: flex; align-items: center; gap: 9px; font-weight: 800; letter-spacing: -.01em; font-size: 15px; }
-  .bar nav { margin-left: auto; display: flex; align-items: center; gap: 24px; font-size: 12.5px; color: var(--dim); }
+  .bar nav { margin-left: auto; display: flex; align-items: center; gap: 20px; font-size: 12.5px; color: var(--dim); }
+  .bar nav a { display: inline-flex; align-items: center; gap: 7px; }
+  .bar nav a .ic { font-size: 14px; opacity: .75; }
+  .bar nav a:hover .ic, .bar nav a[data-here="yes"] .ic { opacity: 1; color: var(--amber); }
+  /* Small, because it is a second chance at the thing the page already
+     opens with, not the main event. */
+  .bargrab { height: 34px; padding: 0 14px; border-radius: 8px; font-size: 12.5px; box-shadow: none; }
+  .bargrab:hover { box-shadow: none; transform: none; }
+  .bargrab .ic { font-size: 14px; }
+  @media (max-width: 680px) { .bargrab { display: none; } }
+
+  /* One button showing the state it is in. */
+  .theme { width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--hair-2);
+           background: transparent; color: var(--dim); cursor: pointer; padding: 0;
+           display: grid; place-items: center; transition: .16s; }
+  .theme:hover { border-color: var(--amber); color: var(--amber); }
+  .theme .ic { font-size: 16px; grid-area: 1 / 1; }
+  .theme .t-auto, .theme .t-light, .theme .t-dark { display: none; }
+  html[data-pick="auto"] .t-auto,
+  html[data-pick="light"] .t-light,
+  html[data-pick="dark"] .t-dark { display: block; }
   .bar nav a:not(.gh) { position: relative; padding: 4px 0; }
   .bar nav a:hover { color: var(--ink); }
   /* Which part of the page you are in, said by the bar rather than left
@@ -76,7 +157,7 @@
   .bar nav a[data-here="yes"]::after { transform: scaleX(1); }
   .bar .gh { border: 1px solid var(--hair-2); border-radius: 7px; padding: 6px 12px; }
   .bar .gh:hover { border-color: var(--amber); color: var(--amber); }
-  @media (max-width: 820px) { .bar nav a:not(.gh) { display: none; } }
+  @media (max-width: 820px) { .bar nav a:not(.gh):not(.bargrab) { display: none; } }
 
   /* ---- hero ---- */
   /* Centred, and above the animation rather than beside it. A headline
@@ -99,8 +180,8 @@
   .btn { display: inline-flex; align-items: center; gap: 9px; height: 50px; padding: 0 24px; border-radius: 10px;
          font-weight: 700; font-size: 14px; letter-spacing: -.01em; border: 1px solid transparent; transition: .15s; }
   .btn .ic { font-size: 17px; stroke-width: 1.9; }
-  .btn.solid { box-shadow: 0 8px 26px rgba(255,138,31,.16); }
-  .btn.solid:hover { transform: translateY(-1px); box-shadow: 0 11px 30px rgba(255,138,31,.24); }
+  .btn.solid { box-shadow: 0 8px 26px var(--glow); }
+  .btn.solid:hover { transform: translateY(-1px); box-shadow: 0 11px 30px var(--glow-2); }
   .btn.solid { background: var(--amber); color: #150a00; }
   .btn.solid:hover { background: #ffa04a; }
   .btn.line { border-color: var(--hair-2); color: var(--ink); background: var(--panel); }
@@ -599,7 +680,7 @@
   .term .top { display: flex; align-items: center; gap: 8px; padding: 9px 13px; border-bottom: 1px solid var(--hair); background: var(--panel-2); }
   .term .top i { width: 9px; height: 9px; border-radius: 50%; background: var(--hair-2); display: block; }
   .term .top span { margin-left: 8px; font-size: 11px; color: var(--faint); }
-  .term pre { margin: 0; padding: 16px 18px; font-size: 12.5px; line-height: 1.75; overflow-x: auto; color: #c9d2e0; }
+  .term pre { margin: 0; padding: 16px 18px; font-size: 12.5px; line-height: 1.75; overflow-x: auto; color: var(--term-ink); }
   .p { color: var(--green); }
   .k { color: var(--amber); }
   .c { color: var(--faint); }
@@ -617,13 +698,13 @@
   /* The whole of an address is too much for a bar, so the bar gets the
      letter, the hover gets the address, and the click gets both. */
   .avatar { width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--hair-2);
-            background: linear-gradient(145deg, #2a3140, #171c25); color: var(--ink);
+            background: var(--panel-2); color: var(--ink);
             font: inherit; font-size: 13px; font-weight: 700; text-transform: uppercase;
             cursor: pointer; display: grid; place-items: center; transition: .16s; padding: 0; }
   .avatar:hover, .acct[data-open="yes"] .avatar { border-color: var(--amber); color: var(--amber); }
   .menu { position: absolute; top: calc(100% + 10px); right: 0; min-width: 232px;
           border: 1px solid var(--hair-2); border-radius: 11px; background: var(--panel);
-          box-shadow: 0 18px 44px rgba(0,0,0,.55); padding: 6px; z-index: 40;
+          box-shadow: var(--shadow); padding: 6px; z-index: 40;
           opacity: 0; visibility: hidden; transform: translateY(-5px); transition: .14s; }
   .acct[data-open="yes"] .menu { opacity: 1; visibility: visible; transform: none; }
   .menu .mwho { padding: 10px 11px 11px; border-bottom: 1px solid var(--hair); margin-bottom: 6px; }
@@ -645,7 +726,7 @@
   .relaygrid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr);
                gap: 30px; align-items: start; }
   @media (max-width: 940px) { .relaygrid { grid-template-columns: 1fr; } }
-  .ladder { background: #090b10; border: 1px solid var(--hair); border-radius: 11px; padding: 18px; }
+  .ladder { background: var(--sunk); border: 1px solid var(--hair); border-radius: 11px; padding: 18px; }
   .ladder svg { display: block; width: 100%; height: auto; overflow: visible; }
   .ladder text { font-family: var(--mono); }
   .endicon { fill: none; stroke: var(--dim); stroke-width: 1.5;
@@ -658,7 +739,7 @@
   .rung { color: var(--faint); animation: tryit 8s calc(var(--i) * 1.3s) infinite; }
   .rung .rname { animation: namelit 8s calc(var(--i) * 1.3s) infinite; }
   .rung .wire { animation: wirelit 8s calc(var(--i) * 1.3s) infinite; }
-  .xout { stroke: #f87171; stroke-width: 2; stroke-linecap: round; opacity: 0;
+  .xout { stroke: var(--red); stroke-width: 2; stroke-linecap: round; opacity: 0;
           animation: nope 8s calc(var(--i) * 1.3s) infinite; }
   /* It is tried for a moment, then given up on. */
   @keyframes tryit { 0%, 3% { color: var(--faint); } 8%, 15% { color: var(--amber); } 22%, 100% { color: var(--faint); } }
@@ -734,7 +815,7 @@
      rather than three animations that happen to share a border. Every
      piece is drawn from the same palette as the rest of the page; there
      are no images here, which is why they stay sharp and weigh nothing. */
-  .demo { background: #090b10; border: 1px solid var(--hair); border-radius: 9px;
+  .demo { background: var(--sunk); border: 1px solid var(--hair); border-radius: 9px;
           padding: 14px 15px; }
   .demo svg { display: block; width: 100%; height: auto; overflow: visible; }
   .demo text { font-family: var(--mono); fill: var(--faint); }
@@ -770,12 +851,13 @@
     38% { transform: translateX(2px); }
     42%, 100% { transform: none; }
   }
-  .frost rect { fill: rgba(248,113,113,.10); stroke: rgba(248,113,113,.45); stroke-width: 1; }
+  .frost rect { fill: color-mix(in srgb, var(--red) 10%, transparent);
+                stroke: color-mix(in srgb, var(--red) 45%, transparent); stroke-width: 1; }
   .frost { opacity: 0; animation: freeze 6s infinite; }
-  .flockicon { fill: none; stroke: #fca5a5; stroke-width: 2;
+  .flockicon { fill: none; stroke: var(--red-soft); stroke-width: 2;
                stroke-linecap: round; stroke-linejoin: round;
                animation: thud 6s infinite; }
-  .fsay { font-size: 9.5px; fill: #fca5a5; letter-spacing: .1em; text-transform: uppercase; }
+  .fsay { font-size: 9.5px; fill: var(--red-soft); letter-spacing: .1em; text-transform: uppercase; }
   @keyframes freeze { 0%, 34% { opacity: 0; } 46%, 88% { opacity: 1; } 100% { opacity: 0; } }
   @keyframes thud {
     0%, 36% { transform: translate(140px, 46px) scale(.5); }
@@ -812,17 +894,54 @@
   /* ---- the order the pieces go in ----
      Four boxes and three arrows, because the commands below say how and
      this says what order, which is the half people get wrong. */
-  .flow { display: flex; align-items: stretch; gap: 10px; margin-bottom: 26px; flex-wrap: wrap; }
+  /* Two halves, not a chain. The computer's pieces on one row, the
+     phone on another, and the join between them drawn as a hexagon so
+     that it cannot be read as a fourth box in the same sequence. */
+  .setup { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
+           align-items: stretch; gap: 12px; justify-items: stretch; }
+  .setup .join { grid-column: 1 / -1; justify-self: center; position: relative;
+                 width: 132px; height: 116px; display: grid; place-items: center;
+                 margin: 6px 0; }
+  /* The lines in and out of it, so the two rows read as joined rather
+     than merely stacked. */
+  .setup .join::before, .setup .join::after {
+    content: ""; position: absolute; left: 50%; width: 1px; height: 18px;
+    background: var(--hair-2);
+  }
+  .setup .join::before { top: -18px; }
+  .setup .join::after { bottom: -18px; }
+  .hex { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .hex polygon { fill: var(--amber-soft); stroke: var(--amber); stroke-width: 1.4;
+                 stroke-linejoin: round; }
+  .jointext { position: relative; text-align: center; display: grid; gap: 2px; justify-items: center; }
+  .jointext .ic { font-size: 17px; color: var(--amber); }
+  .jointext b { font-size: 13.5px; color: var(--ink); font-weight: 700; }
+  .jointext span { font-size: 10px; color: var(--faint); max-width: 15ch; line-height: 1.4; }
+  .setup .lone { grid-column: 1 / -1; justify-self: center; min-width: 240px; }
+  @media (max-width: 680px) {
+    .setup { grid-template-columns: 1fr; }
+    .setup .farrow { transform: rotate(90deg); justify-self: center; }
+  }
+  /* The download where the instruction needs it, rather than only at
+     the top of the page. Smaller than the hero's, because by here you
+     have already decided. */
+  .btn.small { height: 38px; padding: 0 16px; border-radius: 8px; font-size: 12.5px;
+               box-shadow: none; font-family: var(--mono); font-weight: 400; }
+  .btn.small:hover { box-shadow: none; transform: none; }
+  .btn.small .ic { font-size: 15px; }
+  .grab { display: flex; align-items: center; gap: 11px; flex-wrap: wrap; margin-top: 10px; }
+  .grabnote { font-size: 11px; color: var(--faint); }
+
+  .aside { margin: 18px 0 26px; color: var(--faint); font-size: 12.5px; max-width: 72ch; }
+
   .fstep { flex: 1 1 150px; display: flex; flex-direction: column; gap: 5px;
            border: 1px solid var(--hair); border-radius: 10px; background: var(--panel);
            padding: 15px 16px; }
   .fstep .ic { font-size: 20px; color: var(--amber); margin-bottom: 4px; }
   .fstep b { font-size: 13.5px; color: var(--ink); font-weight: 700; }
   .fstep span { font-size: 11.5px; color: var(--faint); }
-  .fstep.done { border-color: rgba(93,220,139,.3); }
-  .fstep.done .ic { color: var(--green); }
-  .farrow { font-size: 17px; color: var(--hair-2); align-self: center; flex: none; }
-  @media (max-width: 820px) { .farrow { transform: rotate(90deg); } }
+  .farrow { font-size: 18px; color: var(--hair-2); align-self: center; justify-self: center;
+            width: 18px; height: 18px; }
 
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
   @media (max-width: 820px) { .two { grid-template-columns: 1fr; } }
@@ -879,8 +998,8 @@
   /* ---- one session, two devices ----
      The clock is one <g>, placed twice. The ring says who is working;
      the clock never changes, because there is only one of it to change. */
-  .pairfig { background: #090b10; border: 1px solid var(--hair); border-radius: 11px;
-             padding: 18px; max-width: 620px; }
+  .pairfig { background: var(--sunk); border: 1px solid var(--hair); border-radius: 11px;
+             padding: 18px; max-width: 620px; margin: 0 auto; }
   .pairfig svg { display: block; width: 100%; height: auto; overflow: visible; }
   .pairfig text { font-family: var(--mono); }
   .devscreen { fill: var(--panel-2); stroke: var(--hair-2); stroke-width: 1.3; }
@@ -896,12 +1015,12 @@
   /* The dot the window itself shows: filled while the work counts. */
   .live { fill: var(--green); animation: beat 2.6s ease-in-out infinite; }
   @keyframes beat { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
-  .here { fill: none; stroke: var(--amber); stroke-width: 1.6; rx: 9;
+  .here { fill: none; stroke: var(--amber); stroke-width: 1.6; rx: 10;
           animation: handover 7s infinite; }
   @keyframes handover {
-    0%, 38% { transform: none; width: 198px; }
-    46%, 88% { transform: translate(340px, -6px); width: 102px; }
-    96%, 100% { transform: none; width: 198px; }
+    0%, 38%  { x: 8px;   y: 18px; width: 198px; height: 124px; }
+    46%, 88% { x: 350px; y: 8px;  width: 98px;  height: 144px; }
+    96%, 100% { x: 8px;  y: 18px; width: 198px; height: 124px; }
   }
   @media (prefers-reduced-motion: reduce) {
     .wireflow, .live, .here { animation: none; }
@@ -1000,6 +1119,9 @@
   <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="14.5" r="4"/><path d="M10.6 11.9L20 2.6"/><path d="M16.4 6.8l2.6 2.6"/></symbol>
   <symbol id="i-chrome" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.6"/><path d="M14.6 9.2H21M9.4 13.8L6.2 19.4M14.6 13.8l-3.2 5.6"/></symbol>
   <symbol id="i-box" viewBox="0 0 24 24"><path d="M12 2.8l8 4.4v9.6l-8 4.4-8-4.4V7.2z"/><path d="M4.3 7.4L12 11.7l7.7-4.3M12 11.7V21"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.4v2.6M12 19v2.6M4.2 4.2l1.9 1.9M17.9 17.9l1.9 1.9M2.4 12H5M19 12h2.6M4.2 19.8l1.9-1.9M17.9 6.1l1.9-1.9"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 14.3A8.6 8.6 0 0 1 9.7 3.5a8.8 8.8 0 1 0 10.8 10.8z"/></symbol>
+  <symbol id="i-auto" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6"/><path d="M12 3.4v17.2a8.6 8.6 0 0 0 0-17.2z" fill="currentColor" stroke="none"/></symbol>
   <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v9"/><path d="M6.6 6.6a8 8 0 1 0 10.8 0"/></symbol>
 </defs></svg>
 
@@ -1013,16 +1135,28 @@
       focus
     </a>
     <nav>
-      <a href="#how">How</a>
-      <a href="#account">Relay</a>
-      <a href="#install">Install</a>
-      <a href="#guide">Guide</a>
-      <a class="gh" href="https://github.com/hunter2106/Focus">GitHub</a>
+      <a href="#how"><svg class="ic"><use href="#i-clock"/></svg>How</a>
+      <a href="#account"><svg class="ic"><use href="#i-cloud"/></svg>Relay</a>
+      <a href="#install"><svg class="ic"><use href="#i-download"/></svg>Install</a>
+      <a href="#guide"><svg class="ic"><use href="#i-terminal"/></svg>Guide</a>
+      <a class="gh" href="https://github.com/hunter2106/Focus"><svg class="ic"><use href="#i-box"/></svg>GitHub</a>
       <!--
         Signing in belongs up here, where every site puts it, rather than
         in a block of its own halfway down the page. The section below
         says what the relay is; this says who you are.
       -->
+      <a class="btn solid bargrab" href="#install">
+        <svg class="ic"><use href="#i-download"/></svg>Download
+      </a>
+      <!-- One button, three states, cycling in that order. A pair of
+           buttons would need a third for "follow the system", and three
+           controls for one setting is how a header starts to look like a
+           dashboard. -->
+      <button class="theme" type="button" id="theme" title="Theme: follows your system">
+        <svg class="ic t-auto"><use href="#i-auto"/></svg>
+        <svg class="ic t-light"><use href="#i-sun"/></svg>
+        <svg class="ic t-dark"><use href="#i-moon"/></svg>
+      </button>
       <span class="acct" id="acct" data-open="no">
         <button class="signin" type="button" id="signin">
           <svg width="13" height="13" viewBox="0 0 48 48" aria-hidden="true"><path fill="#4285f4" d="M45 24c0-1.6-.1-2.7-.4-3.9H24v7.1h12c-.2 1.9-1.5 4.7-4.4 6.6l6.8 5.2c4-3.7 6.6-9.1 6.6-15z"/><path fill="#34a853" d="M24 46c5.9 0 10.9-2 14.5-5.3l-6.9-5.3c-1.8 1.3-4.3 2.2-7.6 2.2-5.8 0-10.7-3.8-12.5-9.1l-7.1 5.5C8 41.2 15.4 46 24 46z"/><path fill="#fbbc05" d="M11.5 28.5c-.5-1.4-.7-2.9-.7-4.5s.3-3.1.7-4.5l-7.1-5.5C2.9 17 2 20.4 2 24s.9 7 2.4 10z"/><path fill="#ea4335" d="M24 9.5c4.1 0 6.9 1.8 8.5 3.3l6.2-6C34.9 3.4 29.9 1 24 1 15.4 1 8 5.8 4.4 14l7.1 5.5C13.3 14.2 18.2 9.5 24 9.5z"/></svg>
@@ -1428,27 +1562,48 @@
   <section id="install">
     <div class="wrap">
       <p class="label"><svg class="ic"><use href="#i-download"/></svg> install</p>
-      <h2>No installer, three places.</h2>
-      <p class="lead">Every command below says what it does. Nothing here builds anything.</p>
+      <h2>No installer, two halves.</h2>
+      <p class="lead">Every command says what it does, and every download is where you need it. Nothing here builds anything.</p>
 
-      <!-- The three pieces and the order they go in, before the commands,
-           because the commands are the easy part: knowing that the phone
-           is paired from the PC and not the other way round is the part
-           people get wrong. -->
-      <div class="flow">
-        <div class="fstep"><svg class="ic big"><use href="#i-laptop"/></svg><b>PC</b><span>daemon + window</span></div>
-        <svg class="ic farrow"><use href="#i-arrow"/></svg>
-        <div class="fstep"><svg class="ic big"><use href="#i-phone"/></svg><b>Phone</b><span>apk + accessibility</span></div>
+      <!-- The order the pieces go in, and the fact the commands cannot
+           say: the two halves are not a dependency. The phone blocks its
+           own apps with no PC in the room, and the PC blocks its own with
+           no phone. Pairing joins two working things; it does not
+           complete one. So they are drawn as two rows and not a chain,
+           and the join between them is a different shape from the pieces
+           it joins, because it is a different kind of thing. -->
+      <div class="setup">
+        <div class="fstep"><svg class="ic big"><use href="#i-laptop"/></svg><b>PC</b><span>daemon + floating window</span></div>
         <svg class="ic farrow"><use href="#i-arrow"/></svg>
         <div class="fstep"><svg class="ic big"><use href="#i-chrome"/></svg><b>Chrome</b><span>unpacked extension</span></div>
-        <svg class="ic farrow"><use href="#i-arrow"/></svg>
-        <div class="fstep done"><svg class="ic big"><use href="#i-key"/></svg><b>Pair</b><span>six digits, from the PC</span></div>
+
+        <div class="join">
+          <svg class="hex" viewBox="0 0 132 116" aria-hidden="true">
+            <polygon points="33,4 99,4 128,58 99,112 33,112 4,58"/>
+          </svg>
+          <div class="jointext">
+            <svg class="ic"><use href="#i-key"/></svg>
+            <b>Pair</b>
+            <span>six digits, from the PC</span>
+          </div>
+        </div>
+
+        <div class="fstep lone"><svg class="ic big"><use href="#i-phone"/></svg><b>Phone</b><span>apk + accessibility</span></div>
       </div>
+      <p class="aside">Neither half needs the other to work. The phone blocks its own apps with no PC in the room, and the PC blocks its own with no phone. Pairing is what makes them one session.</p>
 
       <div class="two">
         <div class="card">
-          <div class="head"><h3><svg class="ic"><use href="#i-laptop"/></svg> Linux</h3><span>ubuntu 22.04+ · gnome · python 3.10+</span></div>
+          <div class="head"><h3><svg class="ic"><use href="#i-laptop"/></svg> On the computer</h3><span>ubuntu 22.04+ · gnome · python 3.10+</span></div>
           <ol class="steps">
+            <li><b>Get the archive.</b> It holds the daemon, the window and the Chrome extension.
+              <div class="grab">
+                <a class="btn solid small" href="https://github.com/hunter2106/Focus/releases/download/v0.1.0/focus-linux-0.1.0.tar.gz">
+                  <svg class="ic"><use href="#i-download"/></svg>focus-linux-0.1.0.tar.gz
+                </a>
+                <span class="grabnote">395 KiB</span>
+              </div>
+            </li>
             <li><b>Unpack it.</b>
               <div class="code"><button class="copy" type="button"><svg class="ic"><use href="#i-copy"/></svg><span>copy</span></button><pre><span class="c"># unpack the release and step into it</span>
 tar xzf focus-linux-0.1.0.tar.gz &amp;&amp; cd focus-0.1.0</pre></div>
@@ -1459,7 +1614,11 @@ sudo desktop/packaging/install.sh
 <span class="c"># start it now, and on every boot from here</span>
 sudo systemctl enable --now focus-daemon</pre></div>
             </li>
-            <li><b>Open it.</b> Focus is in the app drawer, or run it.
+            <li><b>Load the extension.</b> It is already in what you unpacked. Open <code>chrome://extensions</code>, turn on developer mode, choose <b>Load unpacked</b> and pick the folder. No build step, and no separate download.
+              <div class="code"><button class="copy" type="button"><svg class="ic"><use href="#i-copy"/></svg><span>copy</span></button><pre><span class="c"># the folder to point Load unpacked at</span>
+focus-0.1.0/extension</pre></div>
+            </li>
+            <li><b>Open the window.</b> Focus is in the app drawer, or run it.
               <div class="code"><button class="copy" type="button"><svg class="ic"><use href="#i-copy"/></svg><span>copy</span></button><pre><span class="c"># the floating timer, which is the app</span>
 focus-overlay &amp;</pre></div>
             </li>
@@ -1467,11 +1626,18 @@ focus-overlay &amp;</pre></div>
         </div>
 
         <div class="card">
-          <div class="head"><h3><svg class="ic"><use href="#i-phone"/></svg> Android &amp; Chrome</h3><span>android 12+ · mv3</span></div>
+          <div class="head"><h3><svg class="ic"><use href="#i-phone"/></svg> On the phone</h3><span>android 12+</span></div>
           <ol class="steps">
-            <li><b>Sideload the APK</b>, then turn on the accessibility service and uninstall protection in the app's Setup tab.</li>
-            <li><b>Load <code>extension/</code> unpacked</b> at <code>chrome://extensions</code>. No build step.</li>
-            <li><b>Pair the phone from the PC.</b> It prints six digits; type them into the phone's Setup tab.
+            <li><b>Get the APK.</b>
+              <div class="grab">
+                <a class="btn solid small" href="https://github.com/hunter2106/Focus/releases/download/v0.1.0/focus-android-0.1.0.apk">
+                  <svg class="ic"><use href="#i-download"/></svg>focus-android-0.1.0.apk
+                </a>
+                <span class="grabnote">35.2 MiB</span>
+              </div>
+            </li>
+            <li><b>Sideload it</b>, then turn on the accessibility service and uninstall protection in the app's Setup tab.</li>
+            <li><b>Pair it, from the PC.</b> The PC prints six digits; type them into the phone's Setup tab. This is the step that makes the two one session, and it is the only one that needs both.
               <div class="code"><button class="copy" type="button"><svg class="ic"><use href="#i-copy"/></svg><span>copy</span></button><pre><span class="c"># opens a two minute window and prints the code</span>
 focusctl pair</pre></div>
             </li>
@@ -1727,7 +1893,7 @@ focusctl pair</pre></div>
 
             <!-- Whoever is working has the ring. It moves; the clock does not
                  change hands, because there is only one of it. -->
-            <rect class="here" x="8" y="18" width="198" height="124" rx="9"/>
+            <rect class="here" x="8" y="18" width="198" height="124" rx="10"/>
           </svg>
         </div>
 
@@ -2017,6 +2183,44 @@ focusctl pair</pre></div>
 </script>
 
 <script>
+  // The theme button: one control, three states, cycling in that order.
+  (function () {
+    var root = document.documentElement;
+    var button = document.getElementById('theme');
+    if (!button) return;
+    var order = ['auto', 'light', 'dark'];
+    var said = {
+      auto: 'Theme: follows your system',
+      light: 'Theme: light',
+      dark: 'Theme: dark',
+    };
+
+    // Dark is what the page is without being told otherwise, so only
+    // light is ever written. One attribute, one meaning.
+    function paint() {
+      var pick = root.dataset.pick;
+      var light = pick === 'light' || (pick === 'auto' && system.matches);
+      if (light) root.dataset.theme = 'light'; else delete root.dataset.theme;
+      button.title = said[pick];
+      button.setAttribute('aria-label', said[pick]);
+    }
+
+    var system = window.matchMedia('(prefers-color-scheme: light)');
+    // Only while following it. A listener that repaints on a system
+    // change after somebody has chosen would override their choice.
+    system.addEventListener('change', function () {
+      if (root.dataset.pick === 'auto') paint();
+    });
+
+    button.addEventListener('click', function () {
+      var next = order[(order.indexOf(root.dataset.pick) + 1) % order.length];
+      root.dataset.pick = next;
+      try { localStorage.setItem('focus.theme', next); } catch (error) { /* private mode */ }
+      paint();
+    });
+    paint();
+  })();
+
   // Which section the bar should be pointing at.
   //
   // An observer rather than a scroll handler: the browser works out what
