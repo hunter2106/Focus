@@ -1095,6 +1095,29 @@ class TheMockupsDoNotFollowTheTheme(unittest.TestCase):
                               "this inherits its colour from the page")
 
 
+class NothingInTheStylesheetIsDefinedByWhatItIsNot(unittest.TestCase):
+    """
+    The bar's section links were written .bar nav a:not(.gh), meaning
+    "every link here except GitHub". Adding a Download button to the bar
+    made it a section link by default: it took their padding, grew their
+    underline, and the scrollspy marked it current, because its href is
+    #install like theirs.
+
+    A rule that excludes the kinds it knows about is a rule that is wrong
+    the next time somebody adds a kind. They are named for what they are
+    instead, which is why there are no class exclusions left.
+    """
+
+    def test_no_rule_excludes_a_class_instead_of_naming_one(self):
+        style = PAGE[PAGE.index("<style>"):PAGE.index("</style>")]
+        style = re.sub(r"/\*.*?\*/", "", style, flags=re.DOTALL)
+        found = re.findall(r"[^{}]*:not\(\.[^)]+\)[^{}]*(?=\{)", style)
+        self.assertEqual(
+            [], [part.strip()[:60] for part in found],
+            "these say which classes they are not, so a new one joins them by accident",
+        )
+
+
 class EveryFigureSaysWhatColourItsWordsAre(unittest.TestCase):
     """
     SVG's default fill is black, and nothing warns you about it.
