@@ -805,29 +805,45 @@ class TheAccountPanelSaysWhatTheDatabaseKnows(unittest.TestCase):
             with self.subTest(what=what):
                 self.assertIsNone(re.search(pattern, PAGE), f"the page contains {what}")
 
-    def test_the_panel_has_both_faces_and_swaps_them_as_one(self):
-        # Two states, said once in the stylesheet, rather than a script
-        # hiding things one at a time and leaving one showing.
-        for piece in ('id="account-panel"', 'class="acct-out"', 'class="acct-in"'):
+    def test_signed_in_or_out_is_said_in_exactly_one_place(self):
+        """
+        Two places on the page answer to it: the control in the bar and
+        the state in the section. One flag, on the root, so they cannot
+        come to different conclusions about the same person.
+        """
+        self.assertIn('html[data-account="in"] .signin', PAGE)
+        self.assertIn('html[data-account="out"] .whoami', PAGE)
+        # Set once, in one line, each way.
+        self.assertEqual(2, PAGE.count("documentElement.dataset.account"))
+
+    def test_the_bar_does_not_flash_both_controls_before_the_script_runs(self):
+        # Without a starting value the rules match nothing, so a reload
+        # shows Sign in and Sign out side by side until the script lands.
+        self.assertIn('<html lang="en" data-account="out">', PAGE)
+
+    def test_signing_in_is_in_the_bar_where_people_look_for_it(self):
+        bar = PAGE[PAGE.index("<header>"):PAGE.index("</header>")]
+        for piece in ('id="signin"', 'id="signout"', 'id="acct-email"'):
             with self.subTest(piece=piece):
-                self.assertIn(piece, PAGE)
-        self.assertIn('.account[data-state="out"] .acct-in', PAGE)
-        self.assertIn('.account[data-state="in"] .acct-out', PAGE)
+                self.assertIn(piece, bar, "the account control left the bar")
 
     def test_the_subscribe_button_admits_there_is_nothing_behind_it(self):
         # The worst outcome here is a button that looks like it takes money
         # and quietly does nothing.
         self.assertIn('id="subscribe"', PAGE)
+        # And it is not offered to somebody who is not signed in, where
+        # pressing it could not do anything even in principle.
+        self.assertIn('html[data-account="out"] #subscribe', PAGE)
         panel = PAGE[PAGE.index('id="account-panel"'):PAGE.index('<section id="install"')]
-        self.assertIn("nothing behind that button yet", panel)
+        self.assertIn("no payment processor wired up", PAGE)
+        self.assertIn("Free while it is being built", panel)
 
     def test_signing_in_asks_for_nothing_but_an_address(self):
         # The claim the page makes under the button. Google's basic scopes
         # are email and profile, and asking for more would make it false.
         self.assertIn("provider=google", PAGE)
         self.assertNotIn("scopes=", PAGE, "the page asks Google for more than the default")
-        panel = PAGE[PAGE.index('id="account-panel"'):PAGE.index('<section id="install"')]
-        self.assertIn("never leave your own two devices", panel)
+        self.assertIn("never leave your own two devices", PAGE)
 
 
 class TheStylesheetStillCoversThePage(unittest.TestCase):
