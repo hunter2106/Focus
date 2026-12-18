@@ -1557,6 +1557,22 @@ describes a person and is read by the window running as them. Root has no
 use for it either, because the relay gate reads whoever is calling and the
 caller is the phone.
 
+Renewing a token has three outcomes, not two, and the difference between
+the last two is load bearing. **Renewed** is obvious. **Spent** means the
+project answered and refused the token, so sign out. **Unreachable**
+means nothing answered, so keep the session and try later.
+
+Collapsing those two was a real bug and it was found the hard way: both
+devices had signed themselves out, because a renewal that failed for any
+reason at all deleted the stored account. On its own that is an
+annoyance, since only the relay needs the account. With a sign in screen
+in front of the app it is worse than that: a tunnel, a flaky router or
+five minutes of Supabase being down would shut somebody out of their own
+timer, task list and hours, none of which need an account to work.
+
+So a 5xx is treated as unreachable rather than as a verdict, and only an
+answer that refuses the token itself signs anybody out.
+
 Tests hold all three halves to one project, one publishable key and one
 token headroom, by reading the other language's source. Drift there would
 mean the PC and the phone signing in to different places, and a

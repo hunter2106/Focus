@@ -2,6 +2,7 @@ package dev.rakshit.focuslock.data
 
 import dev.rakshit.focuslock.core.ACCOUNT_KEY
 import dev.rakshit.focuslock.core.ACCOUNT_PROJECT
+import dev.rakshit.focuslock.core.Renewal
 import dev.rakshit.focuslock.core.Session
 import java.net.HttpURLConnection
 import java.net.URL
@@ -21,28 +22,40 @@ object AccountApi {
 
     private const val TIMEOUT_MS = 10_000
 
-    /** The email on the account, or null if the token is no good. */
+    /** The email on the account, or null if it could not be had. */
     suspend fun emailOf(access: String): String? = withContext(Dispatchers.IO) {
-        val said = call("GET", "/auth/v1/user", access, null) ?: return@withContext null
+        val said = call("GET", "/auth/v1/user", access, null).body ?: return@withContext null
         JSONObject(said).optString("email").takeIf { it.isNotBlank() }
     }
 
-    /** A renewed session, or null if the refresh token is spent. */
-    suspend fun renew(refresh: String, now: Long): Session? = withContext(Dispatchers.IO) {
+    /**
+     * Renew a session, and say which of the three things happened.
+     *
+     * The caller has to tell a spent token from an unreachable project,
+     * because one means sign out and the other means wait. This used to
+     * return null for both, so a lost network looked exactly like a
+     * revoked account, and with the sign in screen in front of the app
+     * that is the difference between a stale token and being locked out
+     * of your own timer on a train.
+     */
+    suspend fun renew(refresh: String, now: Long): Renewal = withContext(Dispatchers.IO) {
         val asked = JSONObject().put("refresh_token", refresh).toString()
-        val said = call("POST", "/auth/v1/token?grant_type=refresh_token", null, asked)
-            ?: return@withContext null
+        val answer = call("POST", "/auth/v1/token?grant_type=refresh_token", null, asked)
+        if (!answer.reached) return@withContext Renewal.Unreachable
+        // A 5xx is the project having a bad minute, not a verdict on the token.
+        if (answer.status >= 500) return@withContext Renewal.Unreachable
+        val said = answer.body ?: return@withContext Renewal.Spent
         val got = JSONObject(said)
         val access = got.optString("access_token")
-        if (access.isBlank()) return@withContext null
-        Session(
+        if (access.isBlank()) return@withContext Renewal.Spent
+        Renewal.Renewed(Session(
             access = access,
             // A project may hand back a new refresh token or keep the old
             // one. Dropping the old one when it does not is how an account
             // signs itself out an hour later for no visible reason.
             refresh = got.optString("refresh_token").takeIf { it.isNotBlank() } ?: refresh,
             until = now + (got.optLong("expires_in", 3600L) * 1000L),
-        )
+        ))
     }
 
     /**
@@ -55,7 +68,10 @@ object AccountApi {
         withContext(Dispatchers.IO) { call("POST", "/auth/v1/logout", access, "") }
     }
 
-    private fun call(method: String, path: String, access: String?, body: String?): String? =
+    /** Whether anything answered, with what status, and what it said. */
+    data class Answer(val reached: Boolean, val status: Int, val body: String?)
+
+    private fun call(method: String, path: String, access: String?, body: String?): Answer =
         try {
             val link = URL(ACCOUNT_PROJECT + path)
             (link.openConnection() as HttpURLConnection).run {
@@ -70,13 +86,15 @@ object AccountApi {
                     outputStream.use { it.write(body.toByteArray()) }
                 }
                 try {
-                    if (responseCode !in 200..299) null
-                    else inputStream.bufferedReader().use { it.readText() }
+                    // It answered, so the status is a verdict even when
+                    // there is no body worth reading.
+                    if (responseCode !in 200..299) Answer(true, responseCode, null)
+                    else Answer(true, responseCode, inputStream.bufferedReader().use { it.readText() })
                 } finally {
                     disconnect()
                 }
             }
         } catch (error: Exception) {
-            null
+            Answer(false, 0, null)
         }
 }

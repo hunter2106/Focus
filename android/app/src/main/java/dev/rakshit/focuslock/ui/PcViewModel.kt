@@ -10,6 +10,7 @@ import dev.rakshit.focuslock.core.Endpoint
 import dev.rakshit.focuslock.core.cloudEndpoint
 import dev.rakshit.focuslock.core.signInUrl
 import dev.rakshit.focuslock.core.usable
+import dev.rakshit.focuslock.core.Renewal
 import dev.rakshit.focuslock.core.renewable
 import dev.rakshit.focuslock.core.ACCOUNT_PROJECT
 import dev.rakshit.focuslock.data.Account
@@ -165,11 +166,22 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
                     store.clearAccount()
                     return@launch
                 }
-                session = AccountApi.renew(session.refresh, now) ?: run {
-                    store.clearAccount()
-                    return@launch
+                when (val renewal = AccountApi.renew(session.refresh, now)) {
+                    is Renewal.Renewed -> {
+                        session = renewal.session
+                        store.setAccount(session)
+                    }
+                    // Kept, not forgotten. The token is stale and the
+                    // relay will refuse it, which is recoverable; being
+                    // signed out because the wifi dropped is not, and
+                    // with the sign in screen in front of the app it
+                    // would shut somebody out of their own timer.
+                    Renewal.Unreachable -> return@launch
+                    Renewal.Spent -> {
+                        store.clearAccount()
+                        return@launch
+                    }
                 }
-                store.setAccount(session)
             }
             if (held.email.isBlank()) {
                 AccountApi.emailOf(session.access)?.let { store.setAccountEmail(it) }

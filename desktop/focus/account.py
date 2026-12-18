@@ -29,6 +29,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from .core.account import (
     ACCOUNT_KEY,
+    RENEWED,
+    SPENT,
+    UNREACHABLE,
     ACCOUNT_PROJECT,
     LOOPBACK_HOST,
     LOOPBACK_PATH,
@@ -178,20 +181,33 @@ def sign_in(open_browser=webbrowser.open, wait_seconds: int = WAIT_SECONDS) -> R
 
 
 def email_of(access: str) -> str:
-    """The address on the account, or empty if the token is no good."""
-    said = _ask("GET", "/auth/v1/user", access, None)
+    """The address on the account, or empty if it could not be had."""
+    _, _, said = _ask("GET", "/auth/v1/user", access, None)
     return str(said.get("email", "")) if said else ""
 
 
-def renew(refresh: str, now_ms: int) -> Session | None:
-    """A renewed session, or None if the refresh token is spent."""
-    said = _ask(
+def renew(refresh: str, now_ms: int) -> tuple[str, Session | None]:
+    """
+    Renew a session, and say which of the three things happened.
+
+    The caller has to be able to tell a spent token from an unreachable
+    project, because one means sign out and the other means wait. This
+    used to return None for both, which made a lost network look exactly
+    like a revoked account.
+    """
+    reached, status, said = _ask(
         "POST", "/auth/v1/token?grant_type=refresh_token", None,
         json.dumps({"refresh_token": refresh}).encode(),
     )
+    if not reached:
+        return UNREACHABLE, None
+    # A 5xx is the project having a bad minute, not a verdict on the
+    # token. Only an answer that refuses the token itself is final.
+    if status >= 500:
+        return UNREACHABLE, None
     if not said or not said.get("access_token"):
-        return None
-    return Session(
+        return SPENT, None
+    return RENEWED, Session(
         access=str(said["access_token"]),
         # A project may hand back a new refresh token or keep the old one.
         # Dropping the old one when it does not is how an account signs
@@ -220,10 +236,15 @@ def fresh(store: AccountStore, now_ms: int) -> tuple[Session | None, str]:
         if not renewable(session):
             store.forget()
             return None, ""
-        renewed = renew(session.refresh, now_ms)
-        if renewed is None:
+        what, renewed = renew(session.refresh, now_ms)
+        if what == SPENT:
             store.forget()
             return None, ""
+        if what == UNREACHABLE:
+            # Kept, not forgotten. The token is stale and the relay will
+            # refuse it, which is correct and recoverable; being signed
+            # out because the wifi dropped is neither.
+            return session, email
         session = renewed
         store.save(session, email)
     if not email:
@@ -233,7 +254,13 @@ def fresh(store: AccountStore, now_ms: int) -> tuple[Session | None, str]:
     return session, email
 
 
-def _ask(method: str, path: str, access: str | None, body: bytes | None) -> dict | None:
+def _ask(
+    method: str, path: str, access: str | None, body: bytes | None,
+) -> tuple[bool, int, dict | None]:
+    """
+    (reached, status, body). Reached says whether anything answered at
+    all, which is the thing callers could not tell before.
+    """
     request = urllib.request.Request(ACCOUNT_PROJECT + path, method=method, data=body)
     request.add_header("apikey", ACCOUNT_KEY)
     if access:
@@ -242,8 +269,10 @@ def _ask(method: str, path: str, access: str | None, body: bytes | None) -> dict
         request.add_header("Content-Type", "application/json")
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as answer:
-            return json.loads(answer.read().decode() or "{}")
+            return True, answer.status, json.loads(answer.read().decode() or "{}")
+    except urllib.error.HTTPError as refused:
+        # It answered, and the answer was no. That is a verdict, and the
+        # caller is entitled to know it was one.
+        return True, refused.code, None
     except (urllib.error.URLError, OSError, ValueError, socket.timeout):
-        # Every failure here means the same thing to every caller: the
-        # account service could not be reached or would not answer.
-        return None
+        return False, 0, None

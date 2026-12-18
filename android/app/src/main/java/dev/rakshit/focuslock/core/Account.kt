@@ -46,6 +46,23 @@ data class Session(
     val until: Long,
 )
 
+/**
+ * What came of trying to renew a session.
+ *
+ * Three outcomes, not two, and the difference between the last two is
+ * the whole point. Spent means the project says this token is dead, so
+ * sign out. Unreachable means nothing answered, so wait and change
+ * nothing. Treating them alike means a tunnel signs you out, and with a
+ * door in front of the app a tunnel locks you out of your own timer.
+ */
+sealed interface Renewal {
+    data class Renewed(val session: Session) : Renewal
+
+    data object Spent : Renewal
+
+    data object Unreachable : Renewal
+}
+
 /** What came back when the browser returned. */
 sealed interface Returned {
     data class SignedIn(val session: Session) : Returned

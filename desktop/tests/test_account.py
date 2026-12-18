@@ -381,3 +381,100 @@ class TheLoopbackFlowWorksEndToEnd(unittest.TestCase):
             f"the second sign in could not have the port: {second.why}",
         )
         self.assertEqual("xyz", second.session.access, "it answered with the first session")
+
+
+class BeingOfflineIsNotBeingSignedOut(unittest.TestCase):
+    """
+    The bug this exists for cost two real sessions before it was found.
+
+    renew() used to return None for everything: a token the project had
+    revoked, a 500, and a dead network all looked identical, and the
+    caller's only move was to sign you out. With a sign in screen in
+    front of the app, a train tunnel would therefore lock somebody out of
+    their own timer, task list and hours.
+
+    Three outcomes now, and the two that are not success mean opposite
+    things.
+    """
+
+    def plumbing(self):
+        from focus import account as module
+        return module
+
+    def answer(self, reached, status, body):
+        """Stand in for _ask, which is the only thing that touches a network."""
+        def pretend(method, path, access, sent):
+            return reached, status, body
+        return pretend
+
+    def renew_with(self, reached, status, body):
+        import unittest.mock as mock
+        plumbing = self.plumbing()
+        with mock.patch.object(plumbing, "_ask", self.answer(reached, status, body)):
+            return plumbing.renew("a-refresh-token", 1_000)
+
+    def test_a_refused_token_is_spent(self):
+        from focus.core.account import SPENT
+        what, session = self.renew_with(True, 400, None)
+        self.assertEqual(SPENT, what)
+        self.assertIsNone(session)
+
+    def test_nothing_answering_is_unreachable(self):
+        from focus.core.account import UNREACHABLE
+        what, _ = self.renew_with(False, 0, None)
+        self.assertEqual(UNREACHABLE, what)
+
+    def test_the_project_having_a_bad_minute_is_unreachable(self):
+        # A 500 is not a verdict on the token, and treating it as one
+        # would sign everybody out during an outage.
+        from focus.core.account import UNREACHABLE
+        for status in (500, 502, 503):
+            with self.subTest(status=status):
+                self.assertEqual(UNREACHABLE, self.renew_with(True, status, None)[0])
+
+    def test_a_good_answer_renews(self):
+        from focus.core.account import RENEWED
+        what, session = self.renew_with(
+            True, 200, {"access_token": "new", "refresh_token": "next", "expires_in": 60},
+        )
+        self.assertEqual(RENEWED, what)
+        self.assertEqual("new", session.access)
+        self.assertEqual("next", session.refresh)
+
+    def test_a_renewal_that_keeps_the_old_refresh_token_keeps_it(self):
+        # Some projects rotate and some do not. Dropping the old one when
+        # none came back is how an account signs itself out an hour later.
+        what, session = self.renew_with(True, 200, {"access_token": "new", "expires_in": 60})
+        self.assertEqual("a-refresh-token", session.refresh)
+
+    def test_an_unreachable_project_does_not_sign_you_out(self):
+        import tempfile
+        import unittest.mock as mock
+        from focus.account import AccountStore
+        from focus.core.account import Session, UNREACHABLE
+
+        plumbing = self.plumbing()
+        with tempfile.TemporaryDirectory() as box:
+            store = AccountStore(pathlib.Path(box) / "account.json")
+            # Already expired, so it must try to renew.
+            store.save(Session("stale", "refresh", 0), "someone@example.com")
+            with mock.patch.object(plumbing, "_ask", self.answer(False, 0, None)):
+                session, email = plumbing.fresh(store, 10_000_000)
+            self.assertIsNotNone(session, "a dropped network signed the user out")
+            self.assertEqual("someone@example.com", email)
+            self.assertTrue(store.path.exists(), "it deleted the account it could not check")
+
+    def test_a_spent_token_does_sign_you_out(self):
+        import tempfile
+        import unittest.mock as mock
+        from focus.account import AccountStore
+        from focus.core.account import Session
+
+        plumbing = self.plumbing()
+        with tempfile.TemporaryDirectory() as box:
+            store = AccountStore(pathlib.Path(box) / "account.json")
+            store.save(Session("stale", "refresh", 0), "someone@example.com")
+            with mock.patch.object(plumbing, "_ask", self.answer(True, 400, None)):
+                session, _ = plumbing.fresh(store, 10_000_000)
+            self.assertIsNone(session)
+            self.assertFalse(store.path.exists(), "it kept an account the project refused")

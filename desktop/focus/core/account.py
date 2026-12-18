@@ -69,6 +69,20 @@ class Session:
     until: int
 
 
+#: What came of trying to renew a session.
+#:
+#: Three outcomes, not two, and the difference between the last two is
+#: the whole point. "The project says this token is dead" means sign out.
+#: "I could not reach the project" means try again later and change
+#: nothing. Treating them alike means a train tunnel signs you out, and
+#: with a door in front of the app a train tunnel locks you out of your
+#: own timer.
+RENEWED = "renewed"
+SPENT = "spent"
+UNREACHABLE = "unreachable"
+
+RENEWALS = (RENEWED, SPENT, UNREACHABLE)
+
 #: The browser came back with a session.
 SIGNED_IN = "signed-in"
 #: Google or the project said no, in words worth showing.
