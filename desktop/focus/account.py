@@ -32,6 +32,7 @@ from .core.account import (
     RENEWED,
     SPENT,
     UNREACHABLE,
+    worth_renewing,
     ACCOUNT_PROJECT,
     LOOPBACK_HOST,
     LOOPBACK_PATH,
@@ -232,7 +233,10 @@ def fresh(store: AccountStore, now_ms: int) -> tuple[Session | None, str]:
     session, email = store.load()
     if session is None:
         return None, ""
-    if not usable(session, now_ms):
+    # Renewed before it expires, not after. Waiting until the token is
+    # unusable makes the first attempt the last one, and a refresh token
+    # can only be spent once.
+    if worth_renewing(session, now_ms):
         if not renewable(session):
             store.forget()
             return None, ""
@@ -241,9 +245,10 @@ def fresh(store: AccountStore, now_ms: int) -> tuple[Session | None, str]:
             store.forget()
             return None, ""
         if what == UNREACHABLE:
-            # Kept, not forgotten. The token is stale and the relay will
-            # refuse it, which is correct and recoverable; being signed
-            # out because the wifi dropped is neither.
+            # Kept, not forgotten. The token may still have minutes left
+            # on it, and even once it does not, being signed out because
+            # the wifi dropped is not recoverable the way a stale token
+            # is.
             return session, email
         session = renewed
         store.save(session, email)

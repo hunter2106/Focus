@@ -58,6 +58,16 @@ REDIRECT = f"http://localhost:{LOOPBACK_PORT}{LOOPBACK_PATH}"
 #: nothing downstream can tell that apart from a real refusal.
 HEADROOM_MS = 60_000
 
+#: How long before expiry a session is worth renewing.
+#:
+#: Renewing only once a token has already expired is cutting it far too
+#: fine. A refresh token can be used once, so every renewal has to land;
+#: one attempted on a train, against a project that has already tidied
+#: the session away, is a sign out rather than a retry. Ten minutes is
+#: enough slack to catch a bad network two or three times before the
+#: thing being renewed is gone.
+RENEW_BEFORE_MS = 600_000
+
 
 @dataclass(frozen=True)
 class Session:
@@ -147,6 +157,21 @@ def usable(session: Session | None, now_ms: int) -> bool:
         session
         and session.access.strip()
         and session.until - now_ms > HEADROOM_MS
+    )
+
+
+def worth_renewing(session: Session | None, now_ms: int) -> bool:
+    """
+    Is it time to renew, while there is still room to fail and try again?
+
+    Deliberately not the same question as [usable]. A session can be
+    perfectly usable and still be worth renewing, and waiting until it
+    is unusable means the first attempt is also the last.
+    """
+    return bool(
+        session
+        and session.access.strip()
+        and session.until - now_ms < RENEW_BEFORE_MS
     )
 
 

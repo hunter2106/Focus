@@ -10,6 +10,7 @@ import dev.rakshit.focuslock.core.Endpoint
 import dev.rakshit.focuslock.core.cloudEndpoint
 import dev.rakshit.focuslock.core.signInUrl
 import dev.rakshit.focuslock.core.usable
+import dev.rakshit.focuslock.core.worthRenewing
 import dev.rakshit.focuslock.core.Renewal
 import dev.rakshit.focuslock.core.renewable
 import dev.rakshit.focuslock.core.ACCOUNT_PROJECT
@@ -161,7 +162,10 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
             val held = store.accountNow() ?: return@launch
             val now = System.currentTimeMillis()
             var session = held.session
-            if (!usable(session, now)) {
+            // Renewed before it expires, not after. Waiting until the
+            // token is unusable makes the first attempt the last one,
+            // and a refresh token can only be spent once.
+            if (worthRenewing(session, now)) {
                 if (!renewable(session)) {
                     store.clearAccount()
                     return@launch

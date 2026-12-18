@@ -1573,6 +1573,21 @@ timer, task list and hours, none of which need an account to work.
 So a 5xx is treated as unreachable rather than as a verdict, and only an
 answer that refuses the token itself signs anybody out.
 
+The second half of the same bug was the timing. Renewal only happened
+once a token had already expired, which makes the first attempt the last
+one: Supabase refresh tokens can be spent once, so a renewal that fails
+on a bad network has to leave room for another. Both halves now renew
+ten minutes before expiry, which is a different question from whether a
+token is still usable and is asked separately.
+
+What is still unexplained is why the sessions themselves disappeared
+server side roughly an hour after sign in, with the user row intact. It
+is not the time-box or the inactivity timeout, which Supabase documents
+as Pro plan features. The docs say sessions are removed from the
+database when a user signs out, and that they are otherwise not
+proactively destroyed. Nothing in this project deletes them: no pg_cron,
+and the only functions here touch public.pairs and public.calls.
+
 Tests hold all three halves to one project, one publishable key and one
 token headroom, by reading the other language's source. Drift there would
 mean the PC and the phone signing in to different places, and a

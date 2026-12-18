@@ -478,3 +478,74 @@ class BeingOfflineIsNotBeingSignedOut(unittest.TestCase):
                 session, _ = plumbing.fresh(store, 10_000_000)
             self.assertIsNone(session)
             self.assertFalse(store.path.exists(), "it kept an account the project refused")
+
+
+class RenewingHappensBeforeItIsTooLate(unittest.TestCase):
+    """
+    The window a renewal gets.
+
+    A refresh token can be spent once, so a renewal that fails has to
+    leave room for another. Renewing only after the token has expired
+    makes the first attempt the last one, and that is how both of the
+    real sessions were lost: nothing tried until the hour was already up.
+    """
+
+    def test_a_fresh_session_is_left_alone(self):
+        now = 1_700_000_000_000
+        session = account.Session("a", "b", now + 3_600_000)
+        self.assertFalse(account.worth_renewing(session, now))
+        self.assertTrue(account.usable(session, now))
+
+    def test_a_session_near_the_end_is_renewed_while_it_still_works(self):
+        now = 1_700_000_000_000
+        session = account.Session("a", "b", now + 300_000)   # five minutes left
+        self.assertTrue(account.worth_renewing(session, now),
+                        "it waits until the token is dead before trying")
+        self.assertTrue(account.usable(session, now),
+                        "this test no longer covers renewing a working token")
+
+    def test_renewing_starts_well_before_expiry(self):
+        # Minutes, not seconds. One attempt on a bad network should not
+        # use up the whole window.
+        self.assertGreaterEqual(account.RENEW_BEFORE_MS, 300_000)
+        self.assertGreater(account.RENEW_BEFORE_MS, account.HEADROOM_MS)
+
+    def test_nothing_to_renew_is_not_worth_renewing(self):
+        now = 1_700_000_000_000
+        self.assertFalse(account.worth_renewing(None, now))
+        self.assertFalse(account.worth_renewing(account.Session("", "b", now), now))
+
+    def test_a_working_session_is_renewed_rather_than_used_until_it_dies(self):
+        import tempfile
+        import unittest.mock as mock
+        from focus.account import AccountStore
+        from focus.core.account import Session
+
+        from focus import account as plumbing
+        with tempfile.TemporaryDirectory() as box:
+            store = AccountStore(pathlib.Path(box) / "account.json")
+            now = 1_700_000_000_000
+            # Still usable, but inside the renewal window.
+            store.save(Session("old", "refresh", now + 120_000), "someone@example.com")
+            asked = []
+
+            def pretend(method, path, access, body):
+                asked.append(path)
+                return True, 200, {"access_token": "new", "refresh_token": "next",
+                                   "expires_in": 3600}
+
+            with mock.patch.object(plumbing, "_ask", pretend):
+                session, _ = plumbing.fresh(store, now)
+            self.assertTrue(
+                any("grant_type=refresh_token" in path for path in asked),
+                "a session two minutes from death was not renewed",
+            )
+            self.assertEqual("new", session.access)
+            self.assertEqual("next", store.load()[0].refresh, "the new token was not stored")
+
+    def test_both_halves_renew_at_the_same_point(self):
+        # One of them renewing earlier than the other is a difference
+        # nobody would think to look for until a session is lost.
+        found = re.search(r"RENEW_BEFORE_MS = ([0-9_]+)L", KOTLIN.read_text())
+        self.assertIsNotNone(found, "the phone no longer renews early")
+        self.assertEqual(account.RENEW_BEFORE_MS, int(found.group(1).replace("_", "")))
