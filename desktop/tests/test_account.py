@@ -295,3 +295,89 @@ class SigningInSaysWhatWentWrong(unittest.TestCase):
         opened = []
         plumbing.sign_in(open_browser=opened.append, wait_seconds=0)
         self.assertEqual([account.signin_url()], opened)
+
+
+class TheLoopbackFlowWorksEndToEnd(unittest.TestCase):
+    """
+    The one part that cannot be checked by reading: a browser asks for
+    the page, the page hands the fragment back, and sign_in returns a
+    session. This drives it against the real socket with a stand in for
+    the browser, so it proves the wiring rather than the intent.
+    """
+
+    def drive(self, fragment: str):
+        import threading
+        import urllib.error
+        import urllib.request
+        from focus import account as plumbing
+        from focus.core.account import LOOPBACK_PATH, LOOPBACK_PORT
+
+        base = f"http://127.0.0.1:{LOOPBACK_PORT}"
+        statuses = []
+
+        def pretend_browser(url_):
+            # What a browser does: fetch the landing page, then do what
+            # its script does, which is post the fragment back.
+            def go():
+                try:
+                    with urllib.request.urlopen(base + LOOPBACK_PATH, timeout=5) as page:
+                        statuses.append(("page", page.status, page.read().decode()))
+                    request = urllib.request.Request(
+                        base + "/handback", data=fragment.encode(), method="POST",
+                    )
+                    with urllib.request.urlopen(request, timeout=5) as answer:
+                        statuses.append(("handback", answer.status, ""))
+                except urllib.error.HTTPError as refused:
+                    statuses.append(("handback", refused.code, ""))
+                except OSError as broke:
+                    statuses.append(("broke", 0, str(broke)))
+
+            threading.Thread(target=go, daemon=True).start()
+
+        got = plumbing.sign_in(open_browser=pretend_browser, wait_seconds=10)
+        return got, statuses
+
+    def test_a_real_return_becomes_a_session(self):
+        got, statuses = self.drive("access_token=abc&refresh_token=def&expires_in=3600")
+        kinds = {kind: status for kind, status, _ in statuses}
+        self.assertEqual(200, kinds.get("page"), f"the page was not served: {statuses}")
+        self.assertEqual(200, kinds.get("handback"), f"the handback was refused: {statuses}")
+        self.assertEqual(account.SIGNED_IN, got.what)
+        self.assertEqual("abc", got.session.access)
+
+    def test_the_page_served_is_the_one_that_hands_things_back(self):
+        _, statuses = self.drive("access_token=abc")
+        page = next(body for kind, _, body in statuses if kind == "page")
+        self.assertIn("/handback", page)
+
+    def test_a_refusal_comes_back_as_a_refusal_and_says_so_to_the_page(self):
+        got, statuses = self.drive("error=access_denied&error_description=You+said+no")
+        kinds = {kind: status for kind, status, _ in statuses}
+        # The page shows a different message for each, so the status has
+        # to carry the answer rather than always being 200.
+        self.assertEqual(400, kinds.get("handback"), f"the page was told it worked: {statuses}")
+        self.assertEqual(account.REFUSED, got.what)
+        self.assertEqual("You said no", got.why)
+
+    def test_signing_in_twice_in_a_row_works(self):
+        """
+        The port is fixed, so somebody who signs out and changes their
+        mind has to be able to sign in again. This is that, and only
+        that.
+
+        It is deliberately not sold as proof that the socket is closed.
+        Two earlier attempts at that claim were both wrong: binding a
+        bare socket fails on TIME_WAIT even when nothing holds the port,
+        and deleting server_close() does not fail this test either,
+        because the server object goes out of scope and refcounting
+        closes the handle anyway. A test that cannot fail for the bug it
+        names is worse than no test, so this one names what it checks.
+        """
+        first, _ = self.drive("access_token=abc")
+        self.assertEqual(account.SIGNED_IN, first.what)
+        second, _ = self.drive("access_token=xyz")
+        self.assertEqual(
+            account.SIGNED_IN, second.what,
+            f"the second sign in could not have the port: {second.why}",
+        )
+        self.assertEqual("xyz", second.session.access, "it answered with the first session")
