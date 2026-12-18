@@ -801,6 +801,66 @@ def cmd_release(args) -> int:
 
 
 
+def cmd_account(args) -> int:
+    """
+    Who is signed in, and signing in or out.
+
+    One command with a verb rather than three, because all three are the
+    same question asked at different moments, and `focusctl account` on
+    its own is the one people will type.
+    """
+    import time
+
+    from .account import AccountStore, fresh, sign_in, sign_out
+    from .core.account import REFUSED, SIGNED_IN
+
+    store = AccountStore()
+    now = int(time.time() * 1000)
+
+    if args.verb == "out":
+        session, _ = store.load()
+        store.forget()
+        if session is None:
+            print("Not signed in.")
+            return 0
+        # Forgotten here first, then told to the project. The command
+        # promised this machine would forget, and that promise should not
+        # depend on the internet.
+        sign_out(session.access)
+        print("Signed out. Your phone pairings are untouched.")
+        return 0
+
+    if args.verb == "in":
+        session, _ = fresh(store, now)
+        if session is not None:
+            print("Already signed in. Use `focusctl account out` to change that.")
+            return 0
+        print("Opening your browser. Come back when it says you can close the tab.")
+        got = sign_in()
+        if got.what != SIGNED_IN:
+            print(got.why or "That sign in did not finish.", file=sys.stderr)
+            return 1
+        email = ""
+        from .account import email_of
+        email = email_of(got.session.access)
+        store.save(got.session, email)
+        print(f"Signed in as {email or 'your Google account'}.")
+        return 0
+
+    session, email = fresh(store, now)
+    if session is None:
+        print("Not signed in.")
+        print("")
+        print("  focusctl account in     sign in with Google")
+        print("")
+        print("Only the relay needs this. The cable and your own network")
+        print("work with no account and no internet.")
+        return 0
+    print(f"Signed in as {email or 'your Google account'}.")
+    print("The relay is free while it is being built.")
+    return 0
+
+
 def cmd_pair(args) -> int:
     """Everything the phone needs, in one place."""
     from .core.pairing import WINDOW_MS
@@ -1025,11 +1085,17 @@ def main(argv: list[str] | None = None) -> int:
         ("verify-escape", cmd_verify_escape, "prove a held app cannot be freed without root"),
         ("selftest", cmd_selftest, "prove the whole mechanism in one command (root)"),
         ("pair", cmd_pair, "show what the phone needs to connect"),
+        ("account", cmd_account, "who is signed in, for the relay and nothing else"),
         ("unlock", cmd_unlock, "let one browser window through the blocking (root)"),
         ("lock", cmd_lock, "take that back, which costs nothing"),
     ):
         command = sub.add_parser(name, help=help_text)
         command.set_defaults(func=handler)
+        if name == "account":
+            command.add_argument(
+                "verb", nargs="?", choices=("in", "out"),
+                help="'in' to sign in with Google, 'out' to sign out; omit to show who is signed in",
+            )
         if name == "on":
             command.add_argument(
                 "task", nargs="?",

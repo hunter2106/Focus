@@ -93,8 +93,16 @@ nothing to paste. The PC tab has a field for it anyway, for the case where
 the phone has never reached the PC any other way.
 
 The relay is the only part that costs anything to run, so it is the only
-part with an account behind it. You sign in with Google, on the website or
-in the phone's PC tab, and nothing else in Focus asks for one: the cable and
+part with an account behind it. You sign in with Google on the website, in
+the phone's PC tab, or on the PC:
+
+```bash
+focusctl account in
+```
+
+It opens a browser and listens on `localhost:8732` for a moment while it
+comes back. The window has the same thing, as the quietest row in Settings.
+Nothing else in Focus asks for an account: the cable and
 your own network work with no internet and no Google. Nothing is refused
 yet, because there is nothing to buy yet. `cloud/README.md` says what the
 relay is, what it costs, what it knows about you, and where the gate is.
@@ -175,7 +183,7 @@ The two halves share no code. `desktop/focus/core/plan.py` mirrors
 they cannot drift apart unnoticed.
 
 ```bash
-python3 desktop/tests/run.py                # 1931 tests, no dependencies
+python3 desktop/tests/run.py                # 1956 tests, no dependencies
 ```
 
 ```bash
