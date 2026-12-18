@@ -105,7 +105,13 @@ private fun FocusApp() {
 
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text(stringResource(R.string.app_name)) })
+            TopAppBar(
+                title = { Text(stringResource(R.string.app_name)) },
+                // The corner every app keeps an account in, so nobody has
+                // to go looking. It is not a door: everything but the
+                // relay works without one.
+                actions = { AccountBadge(model) },
+            )
         },
         bottomBar = {
             NavigationBar {

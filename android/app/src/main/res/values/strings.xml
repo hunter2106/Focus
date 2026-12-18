@@ -146,6 +146,7 @@
       come away thinking the timer needs Google.
     -->
     <string name="account_title">Your account</string>
+    <string name="account_label">Signed in as</string>
     <string name="account_body">The relay runs on somebody else\'s computer, so it is the one part with an account behind it. Signing in asks Google for your email address and nothing else.</string>
     <string name="account_signin">Sign in with Google</string>
     <string name="account_signout">Sign out</string>

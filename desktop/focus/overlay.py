@@ -280,6 +280,10 @@ button.focus-step:hover { color: #fafafa; }
 .focus-unlocked { font-size: 10px; color: #fbbf24; }
 .focus-note { font-size: 10px; color: rgba(250, 250, 250, 0.55); }
 .focus-settings-label { font-size: 11px; color: rgba(250, 250, 250, 0.8); }
+/* The letter in a ring, the same shape the phone and the page use. */
+.focus-initial { font-size: 11px; font-weight: 700; color: rgba(250, 250, 250, 0.92);
+                 background: rgba(255, 255, 255, 0.12); border-radius: 999px;
+                 padding: 3px 8px; }
 /* The code is typed into a phone held in the other hand, so it is the one
    label here that is sized to be read rather than to fit. */
 .focus-code { font-family: monospace; font-size: 20px; font-weight: bold;
@@ -1365,10 +1369,35 @@ class Overlay(Gtk.Window):
         self.account_title = Gtk.Label(label="Account  ·  not signed in", xalign=0)
         self.account_title.get_style_context().add_class("focus-settings-label")
         account_head.pack_start(self.account_title, True, True, 0)
+        # Signed out it is a button, because there is nothing to show a
+        # menu of and the click is the action. Signed in it is the letter
+        # in a ring that every app puts in this corner, and the click
+        # opens the address and the way out. Two shapes, one control.
         self.account_button = Gtk.Button(label="Sign in")
         self.account_button.set_relief(Gtk.ReliefStyle.NONE)
         self.account_button.connect("clicked", self._on_account)
         account_head.pack_start(self.account_button, False, False, 0)
+
+        self.account_menu = Gtk.MenuButton()
+        self.account_menu.set_relief(Gtk.ReliefStyle.NONE)
+        self.account_initial = Gtk.Label(label="?")
+        self.account_initial.get_style_context().add_class("focus-initial")
+        self.account_menu.add(self.account_initial)
+        self.account_popover = Gtk.Popover()
+        self.account_popover.set_position(Gtk.PositionType.BOTTOM)
+        popped = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        popped.set_border_width(12)
+        self.account_who = Gtk.Label(label="", xalign=0)
+        self.account_who.get_style_context().add_class("focus-settings-label")
+        popped.pack_start(self.account_who, False, False, 0)
+        self.account_out = Gtk.Button(label="Sign out")
+        self.account_out.set_relief(Gtk.ReliefStyle.NONE)
+        self.account_out.connect("clicked", self._on_account)
+        popped.pack_start(self.account_out, False, False, 0)
+        popped.show_all()
+        self.account_popover.add(popped)
+        self.account_menu.set_popover(self.account_popover)
+        account_head.pack_start(self.account_menu, False, False, 0)
 
         self.account_hint = Gtk.Label(
             label="Only the relay needs an account. The cable and your own "
@@ -1474,6 +1503,7 @@ class Overlay(Gtk.Window):
         session, _ = store.load()
 
         if session is not None:
+            self.account_popover.popdown()
             store.forget()
             self._account_shown = ()
             threading.Thread(
@@ -1506,11 +1536,16 @@ class Overlay(Gtk.Window):
             return
         self._account_shown = shown
         if session is None:
-            self.account_title.set_label("Account  ·  not signed in")
+            self.account_title.set_label("Account")
             self.account_button.set_label("Sign in")
+            self.account_button.show()
+            self.account_menu.hide()
         else:
-            self.account_title.set_label(f"Account  ·  {email or 'signed in'}")
-            self.account_button.set_label("Sign out")
+            self.account_title.set_label("Account")
+            self.account_initial.set_label((email[:1] or "?").upper())
+            self.account_who.set_label(email or "signed in")
+            self.account_button.hide()
+            self.account_menu.show()
 
     def refresh_phones(self, now_wall_ms_: int) -> None:
         """

@@ -282,49 +282,32 @@ fun PcScreen() {
                         enabled = !state.busy,
                     ) { Text(stringResource(R.string.pc_save)) }
 
-                    // The account sits inside the relay card rather than
-                    // beside it, because it is only ever for the relay.
-                    // A sign in button anywhere else on this screen would
-                    // read as the price of using the app.
+                    // The state, not a second copy of the control. The
+                    // control is the badge in the bar, where people look
+                    // for it; repeating it here would be two things to
+                    // keep in step for one decision. This says what the
+                    // account is for, which the bar has no room to.
                     HorizontalDivider()
                     Text(
                         text = stringResource(R.string.account_title),
                         style = MaterialTheme.typography.titleSmall,
                     )
                     val account = state.account
-                    if (account == null) {
-                        Text(
-                            text = stringResource(R.string.account_body),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        OutlinedButton(
-                            onClick = {
-                                context.startActivity(
-                                    Intent(
-                                        Intent.ACTION_VIEW,
-                                        android.net.Uri.parse(model.accountSignInUrl()),
-                                    ),
-                                )
-                            },
-                        ) { Text(stringResource(R.string.account_signin)) }
-                    } else {
-                        Text(
-                            text = stringResource(
+                    Text(
+                        text = if (account == null) {
+                            stringResource(R.string.account_body)
+                        } else {
+                            stringResource(
                                 R.string.account_as,
-                                account.email.ifBlank {
-                                    stringResource(R.string.account_unnamed)
-                                },
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Text(
-                            text = stringResource(R.string.account_free),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        TextButton(onClick = { model.signOut() }) {
-                            Text(stringResource(R.string.account_signout))
-                        }
-                    }
+                                account.email.ifBlank { stringResource(R.string.account_unnamed) },
+                            )
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        text = stringResource(R.string.account_free),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
         }
