@@ -776,27 +776,56 @@ class TheAccountPanelSaysWhatTheDatabaseKnows(unittest.TestCase):
         self.assertIsNotNone(found, "the page has no account config")
         return json.loads(found.group(1))
 
-    def entitling(self) -> set:
-        """The statuses the database carries calls for."""
-        sql = (ROOT / "cloud" / "migrations" / "0002_subscriptions.sql").read_text()
-        found = re.search(r"status in \(([^)]+)\)", sql)
-        self.assertIsNotNone(found, "the migration no longer says who is entitled")
-        return {part.strip().strip("'") for part in found.group(1).split(",")}
+    def statuses(self) -> set:
+        """Every status the database can hold, from the shared table."""
+        table = json.loads(
+            (ROOT / "cloud" / "functions" / "billing" / "states.json").read_text()
+        )
+        return set(table["ours"])
 
-    def test_every_state_that_pays_has_words_on_the_page(self):
-        for status in self.entitling():
+    def entitling(self) -> set:
+        """The statuses that keep the relay carrying calls."""
+        sql = (ROOT / "cloud" / "migrations" / "0003_billing.sql").read_text()
+        rule = sql[sql.index("function is_entitled"):sql.index("grant execute on function public.is_entitled")]
+        return {word for word in re.findall(r"'([a-z_]+)'", rule)}
+
+    def test_every_status_the_database_can_hold_has_words_on_the_page(self):
+        # Not only the ones that pay: a cancelled or expired account has
+        # to be shown something too, and a status nobody wrote a line for
+        # renders as a blank.
+        for status in self.statuses():
             with self.subTest(status=status):
                 self.assertIn(status, self.config()["says"],
                               "an account in this state would show a blank")
 
-    def test_the_page_and_the_script_agree_about_which_states_pay(self):
-        # Two lists of the same three strings, one in SQL and one in JS.
-        # The second decides whether the Subscribe button is shown, so a
-        # drift here offers to sell something somebody already has.
-        script = PAGE[PAGE.index("id=\"account-config\""):]
-        found = re.search(r"\['trialing', 'active', 'past_due'\]", script)
-        self.assertIsNotNone(found, "the page decides who pays some other way now")
-        self.assertEqual(self.entitling(), {"trialing", "active", "past_due"})
+    def test_the_page_draws_every_status_it_has_words_for(self):
+        # The other direction. A headline in the table that no branch
+        # ever reaches is a status the page silently cannot show.
+        page = PAGE[PAGE.index("function describe("):PAGE.index("async function signedIn")]
+        for status in self.config()["says"]:
+            with self.subTest(status=status):
+                self.assertIn(f"headline('{status}')", page,
+                              "nothing on the page ever shows this status")
+
+    def test_the_page_does_not_work_out_entitlement_for_itself(self):
+        """
+        Whether somebody is paid up is the database's answer, not this
+        page's opinion of a status and a date.
+
+        It used to be both: SQL had the rule and the page had a copy in
+        JavaScript. Two copies of a rule about money is one copy too
+        many, and the day they disagree somebody is locked out of
+        something they paid for with nothing in any log to say why.
+        """
+        script = PAGE[PAGE.index('id="account-config"'):]
+        self.assertIn("rpc/my_billing", script,
+                      "the page no longer asks the database")
+        self.assertIn("row.entitled", script,
+                      "the page is not using the answer it was given")
+        for guess in ("'trialing', 'active'", "indexOf(status)", "status === 'active' &&"):
+            with self.subTest(guess=guess):
+                self.assertNotIn(guess, script,
+                                 "the page is deciding entitlement again")
 
     def test_not_subscribed_is_a_state_with_words_rather_than_an_error(self):
         # An account that has never paid has no row at all, which is not a
@@ -859,16 +888,79 @@ class TheAccountPanelSaysWhatTheDatabaseKnows(unittest.TestCase):
         # would look, carries all of it.
         self.assertIn('class="mmail" id="acct-email"', PAGE)
 
+    def test_every_status_the_database_can_hold_is_drawn_by_the_stylesheet(self):
+        """
+        A status with no rule leaves whichever buttons the previous
+        state had on screen, which is how somebody who has cancelled
+        ends up being offered Subscribe and Manage at once.
+        """
+        style = PAGE[PAGE.index("<style>"):PAGE.index("</style>")]
+        # The three the database never holds but the screen passes
+        # through: before the answer arrives, and while a payment is
+        # being confirmed.
+        for state in self.statuses() | {"signed-out", "loading", "confirming"}:
+            with self.subTest(state=state):
+                self.assertIn(f'data-state="{state}"', style,
+                              "no rule decides what this state shows")
+
+    def test_only_the_states_that_could_buy_are_offered_the_price(self):
+        style = PAGE[PAGE.index("<style>"):PAGE.index("</style>")]
+        rule = re.search(r"([^}]*)#price[^{]*\{ display: block; \}", style)
+        self.assertIsNotNone(rule, "nothing decides when the price is shown")
+        offered = set(re.findall(r'data-state="([a-z_-]+)"', rule.group(0)))
+        self.assertEqual(
+            {"none", "expired"}, offered,
+            "the price is shown to somebody who cannot act on it, or hidden from somebody who can",
+        )
+
+    def test_a_payment_being_confirmed_is_a_state_of_its_own(self):
+        # The redirect back from checkout and the webhook are two
+        # separate journeys and the redirect usually wins. Without a
+        # state for the gap, somebody who has just paid is told they
+        # have no subscription.
+        script = PAGE[PAGE.index('id="account-config"'):]
+        self.assertIn("async function confirm(", script)
+        self.assertIn("'confirming'", script)
+        self.assertIn("paid", script, "nothing notices the return from checkout")
+
     def test_the_subscribe_button_admits_there_is_nothing_behind_it(self):
         # The worst outcome here is a button that looks like it takes money
         # and quietly does nothing.
         self.assertIn('id="subscribe"', PAGE)
-        # And it is not offered to somebody who is not signed in, where
-        # pressing it could not do anything even in principle.
-        self.assertIn('html[data-account="out"] #subscribe', PAGE)
-        panel = PAGE[PAGE.index('id="account-panel"'):PAGE.index('<section id="install"')]
+        # And it is not offered where pressing it could not mean
+        # anything: signed out, still loading, or already subscribed.
+        self.assertIn('.account #manage, .account #subscribe { display: none; }', PAGE)
+        self.assertIn('.account[data-state="none"] #subscribe', PAGE)
         self.assertIn("no payment processor wired up", PAGE)
-        self.assertIn("Free while it is being built", panel)
+        # And it is honest about which way round that is: the rest of
+        # the billing screen is live, only the processor is missing.
+        self.assertIn("Everything else on this page is live", PAGE)
+
+    def test_the_address_it_comes_back_to_carries_no_fragment(self):
+        """
+        Supabase appends its tokens as a fragment. A redirect_to that
+        already has one produces two in a single URL, and the first key
+        parsed out is "account#access_token", so the token is never
+        found and the page stays signed out with the token sitting in
+        the address bar.
+
+        This shipped broken: the comment on the line said "without the
+        fragment" while the line added one. It was never caught because
+        the phone's flow and the desktop's were the ones tested by hand,
+        and neither of those uses a fragment at all.
+        """
+        script = PAGE[PAGE.index('id="account-config"'):]
+        made = re.search(r"var back = ([^;]+);", script)
+        self.assertIsNotNone(made, "the page builds its return address some other way now")
+        self.assertNotIn("#", made.group(1),
+                         "the address it comes back to carries a fragment again")
+
+    def test_the_token_is_read_from_the_last_fragment(self):
+        # Belt and braces for the above: if anything ever appends to an
+        # existing fragment, the tokens are in the last one.
+        script = PAGE[PAGE.index('id="account-config"'):]
+        self.assertIn("lastIndexOf('#')", script,
+                      "a second fragment would be parsed as part of the first key")
 
     def test_signing_in_asks_for_nothing_but_an_address(self):
         # The claim the page makes under the button. Google's basic scopes
