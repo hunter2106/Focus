@@ -156,6 +156,9 @@
     <string name="account_unnamed">your Google account</string>
     <string name="billing_label">Plan</string>
     <string name="billing_subscribe">Subscribe</string>
+    <string name="billing_starting">One moment</string>
+    <!-- Worked out from the two prices, never typed here. -->
+    <string name="billing_saving">save %1$d%%</string>
     <string name="billing_manage">Manage billing</string>
     <string name="billing_confirming_head">Confirming</string>
     <string name="billing_confirming">Your payment went through. Waiting for it to reach us.</string>

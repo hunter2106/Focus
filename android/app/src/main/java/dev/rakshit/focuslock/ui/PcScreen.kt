@@ -56,8 +56,11 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.rakshit.focuslock.core.describeBilling
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.RadioButton
 import dev.rakshit.focuslock.core.money
 import dev.rakshit.focuslock.core.per
+import dev.rakshit.focuslock.core.saving
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import dev.rakshit.focuslock.R
@@ -353,17 +356,53 @@ fun PcScreen() {
                             style = MaterialTheme.typography.bodySmall,
                         )
                         if (billing != null && !state.confirming) {
-                            val plan = state.plan
-                            if (shown.showPrice && plan != null) {
-                                Text(
-                                    text = money(plan.minorUnits, plan.currency) +
-                                        "  " + per(plan.period),
-                                    style = MaterialTheme.typography.titleMedium,
-                                )
+                            if (shown.showPrice) {
+                                // One row per term, with the saving worked
+                                // out from the two prices rather than
+                                // written beside them.
+                                state.plans.forEach { plan ->
+                                    val saves = saving(plan, state.plans)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.selectable(
+                                            selected = plan.code == state.chosen,
+                                            onClick = { model.chooseplan(plan.code) },
+                                        ),
+                                    ) {
+                                        RadioButton(
+                                            selected = plan.code == state.chosen,
+                                            onClick = { model.chooseplan(plan.code) },
+                                        )
+                                        Text(
+                                            text = money(plan.minorUnits, plan.currency) +
+                                                "  " + per(plan.period),
+                                            style = MaterialTheme.typography.titleMedium,
+                                        )
+                                        if (saves > 0) {
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.billing_saving, saves,
+                                                ),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                    }
+                                }
                             }
                             if (shown.canSubscribe) {
-                                Button(onClick = { model.openCheckout(context) }) {
-                                    Text(stringResource(R.string.billing_subscribe))
+                                Button(
+                                    onClick = { model.openCheckout(context) },
+                                    enabled = !state.starting,
+                                ) {
+                                    Text(
+                                        if (state.starting) {
+                                            stringResource(R.string.billing_starting)
+                                        } else {
+                                            stringResource(R.string.billing_subscribe)
+                                        },
+                                    )
                                 }
                             }
                             if (shown.canManage) {

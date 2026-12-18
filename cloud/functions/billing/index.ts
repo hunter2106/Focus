@@ -25,6 +25,9 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 
 import STATES from "./states.json" with { type: "json" };
 import { decide, readRazorpay, signatureIsGood } from "./decide.ts";
+import {
+  RAZORPAY_API, basicAuth, mayStart, readStart, subscriptionBody,
+} from "./checkout.ts";
 
 const db = createClient(
   Deno.env.get("SUPABASE_URL")!,
@@ -34,21 +37,148 @@ const db = createClient(
 
 const MAX_BODY = 128 * 1024;
 
+/**
+ * Who may call this from a browser.
+ *
+ * A list rather than "*", even though no cookie is involved and "*"
+ * would work. The checkout route starts a subscription on somebody's
+ * account; the set of pages that should be able to ask for that is
+ * small and known, and writing it down costs one line.
+ *
+ * The webhook needs none of this: processors are not browsers and
+ * send no preflight.
+ */
+const ORIGINS = (Deno.env.get("BILLING_ORIGINS")
+  ?? "https://hunter2106.github.io,http://localhost:8731")
+  .split(",").map((one) => one.trim()).filter(Boolean);
+
+function corsFor(request: Request): Record<string, string> {
+  const asked = request.headers.get("origin");
+  if (!asked || !ORIGINS.includes(asked)) return {};
+  return {
+    "access-control-allow-origin": asked,
+    "access-control-allow-headers": "authorization, content-type, apikey",
+    "access-control-allow-methods": "POST, OPTIONS",
+    "access-control-max-age": "86400",
+    // Caches must not hand one origin's reply to another.
+    "vary": "Origin",
+  };
+}
+
+let cors: Record<string, string> = {};
+
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...cors },
   });
 
 const READERS: Record<string, typeof readRazorpay> = {
   razorpay: readRazorpay,
 };
 
+/** Which processor is taking money today. */
+const PROVIDER = Deno.env.get("BILLING_PROVIDER") ?? "razorpay";
+
+/**
+ * Start a subscription and hand back a link to pay.
+ *
+ * This route, unlike the webhook, is called by a signed in person, so
+ * it verifies their token and works out the owner itself. The account
+ * id is never taken from the request body: a caller who could name the
+ * owner could buy a subscription for somebody else, or worse, attach
+ * their own payment to another account.
+ */
+async function checkout(request: Request): Promise<Response> {
+  const offered = request.headers.get("authorization") ?? "";
+  if (!offered.toLowerCase().startsWith("bearer ")) {
+    return json(401, { error: "sign in first" });
+  }
+  const { data: who, error: badToken } = await db.auth.getUser(offered.slice(7));
+  if (badToken || !who.user) return json(401, { error: "sign in first" });
+  const owner = who.user.id;
+
+  let asked: { plan?: string };
+  try {
+    asked = await request.json();
+  } catch {
+    return json(400, { error: "body is not json" });
+  }
+  const planCode = String(asked.plan ?? "");
+  if (!planCode) return json(400, { error: "which plan?" });
+
+  const keyId = Deno.env.get("RAZORPAY_KEY_ID");
+  const keySecret = Deno.env.get("RAZORPAY_KEY_SECRET");
+  if (!keyId || !keySecret) {
+    // Said plainly rather than failing somewhere further in. Nobody
+    // should be sent towards a payment page that cannot exist.
+    return json(503, { error: "no payment processor is wired up yet" });
+  }
+
+  // Already paying? Then this is a second subscription, and that is
+  // noticed on a bank statement rather than in a log.
+  const { data: entitled } = await db.rpc("entitled", { for_owner: owner });
+  const refused = mayStart(entitled === true);
+  if (refused) return json(409, { error: refused.why });
+
+  const { data: plan } = await db
+    .from("plans")
+    .select("code, period, active")
+    .eq("code", planCode)
+    .eq("active", true)
+    .maybeSingle();
+  if (!plan) return json(404, { error: "no such plan" });
+
+  const { data: mapped } = await db
+    .from("plan_providers")
+    .select("provider_plan_id")
+    .eq("plan_code", planCode)
+    .eq("provider", PROVIDER)
+    .maybeSingle();
+  if (!mapped) {
+    return json(503, { error: "that plan is not set up with the processor yet" });
+  }
+
+  let answer: Response;
+  try {
+    answer = await fetch(`${RAZORPAY_API}/subscriptions`, {
+      method: "POST",
+      headers: {
+        "authorization": basicAuth(keyId, keySecret),
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(subscriptionBody({
+        providerPlanId: mapped.provider_plan_id,
+        period: plan.period,
+        owner,
+      })),
+    });
+  } catch {
+    return json(502, { error: "could not reach the payment processor" });
+  }
+
+  const said = await answer.json().catch(() => null);
+  const started = readStart(answer.status, said);
+  if (started.what === "refused") return json(502, { error: started.why });
+
+  return json(200, { url: started.url });
+}
+
 Deno.serve(async (request) => {
   const url = new URL(request.url);
   const route = url.pathname.replace(/^\/billing/, "").replace(/\/+$/, "") || "/";
 
+  cors = corsFor(request);
+  // The preflight. Without it the browser never sends the real
+  // request, and the page reports that it could not reach the payment
+  // service, which is true and tells nobody why.
+  if (request.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: cors });
+  }
+
   if (route === "/health") return json(200, { ok: true });
+
+  if (route === "/checkout" && request.method === "POST") return await checkout(request);
 
   const match = route.match(/^\/webhook\/([a-z0-9_-]+)$/);
   if (!match || request.method !== "POST") return json(404, { error: "no such route" });

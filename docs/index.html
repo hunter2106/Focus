@@ -809,10 +809,19 @@
   .acct-says { margin: 8px 0 16px; font-size: 13px; color: var(--dim); max-width: 48ch; }
   .acct-note { margin: 14px 0 0; color: var(--faint); font-size: 11.5px; line-height: 1.6; }
   .acct-note .ic { font-size: 13px; }
-  /* The price, from the database, not from here. */
-  .price { margin: 0 0 16px; font-size: 13px; color: var(--dim); }
-  .price b { font-family: var(--mono); font-size: 20px; font-weight: 800; color: var(--ink);
-             letter-spacing: -.02em; margin-right: 6px; }
+  /* The plans, from the database, not from here. */
+  .plans { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 16px; }
+  .plan { flex: 1 1 150px; text-align: left; padding: 12px 14px; border-radius: 10px;
+          border: 1px solid var(--hair-2); background: var(--panel-2); color: var(--dim);
+          font: inherit; cursor: pointer; transition: .14s; }
+  .plan:hover { border-color: var(--amber); }
+  .plan[aria-pressed="true"] { border-color: var(--amber); background: var(--amber-soft);
+                               color: var(--ink); }
+  .plan b { display: block; font-family: var(--mono); font-size: 19px; font-weight: 800;
+            color: var(--ink); letter-spacing: -.02em; }
+  .plan span { font-size: 12px; }
+  .plan em { display: block; margin-top: 4px; font-style: normal; font-size: 11.5px;
+             color: var(--amber); }
   .acct-cta { justify-content: flex-start; gap: 10px; }
   .acct-cta .btn { height: 42px; font-size: 13px; }
 
@@ -1642,12 +1651,12 @@
           </div>
           <p class="acct-says" id="acct-says">&nbsp;</p>
 
-          <!-- The price, read from the plans table. A price typed into a
-               page is a price that gets changed in the database and not
-               here. -->
-          <p class="price" id="price" hidden>
-            <b id="price-amount"></b><span id="price-period"></span>
-          </p>
+          <!-- The plans, read from the plans table. A price typed into
+               a page is a price that gets changed in the database and
+               not here, and the saving is worked out from the two
+               figures rather than written beside them, so it cannot
+               claim a discount that is not there. -->
+          <div class="plans" id="price" hidden></div>
 
           <div class="cta acct-cta">
             <button class="btn solid" type="button" id="subscribe">
@@ -2214,23 +2223,39 @@ focus-0.1.0/extension</pre></div>
       say('Off', 'Sign in to see what your account has.');
     }
 
-    /** The plan on sale, read once. */
-    var plan = null;
+    /** The plans on sale, read once, and which one is chosen. */
+    var plans = null;
+    var chosen = '';
 
-    async function loadPlan(session) {
-      if (plan) return plan;
+    async function loadPlans(session) {
+      if (plans) return plans;
       try {
         var answer = await fetch(
           api.url + '/rest/v1/plans?select=code,name,minor_units,currency,period'
-                  + '&active=is.true&order=sort.asc&limit=1',
+                  + '&active=is.true&order=sort.asc',
           { headers: headers(session) },
         );
         if (!answer.ok) return null;
-        plan = (await answer.json())[0] || null;
+        plans = await answer.json();
       } catch (error) {
-        plan = null;
+        plans = null;
       }
-      return plan;
+      return plans;
+    }
+
+    /**
+     * What a longer term saves, worked out rather than written down.
+     *
+     * A discount typed beside a price as a fixed number is a claim
+     * that stops being true the first time either figure changes, and
+     * nothing errors when it does.
+     */
+    function saving(plan, all) {
+      if (plan.period !== 'year') return 0;
+      var monthly = all.filter(function (other) { return other.period === 'month'; })[0];
+      if (!monthly || !monthly.minor_units) return 0;
+      var full = monthly.minor_units * 12;
+      return full > plan.minor_units ? Math.round((1 - plan.minor_units / full) * 100) : 0;
     }
 
     /**
@@ -2380,19 +2405,44 @@ focus-0.1.0/extension</pre></div>
     }
 
     async function showPrice(session) {
-      var got = await loadPlan(session);
+      var all = await loadPlans(session);
       var box = document.getElementById('price');
-      if (!got) {
+      if (!all || !all.length) {
         // No price rather than a wrong one. A page that invents a
         // figure when the lookup fails is worse than one that shows
         // nothing.
         box.hidden = true;
         return;
       }
-      document.getElementById('price-amount').textContent =
-        money(got.minor_units, got.currency);
-      document.getElementById('price-period').textContent =
-        got.period === 'year' ? 'a year' : 'a month';
+      box.textContent = '';
+      chosen = chosen || all[0].code;
+      all.forEach(function (plan) {
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'plan';
+        button.dataset.plan = plan.code;
+        button.setAttribute('aria-pressed', plan.code === chosen ? 'true' : 'false');
+        var amount = document.createElement('b');
+        amount.textContent = money(plan.minor_units, plan.currency);
+        var term = document.createElement('span');
+        term.textContent = plan.period === 'year' ? 'a year' : 'a month';
+        button.appendChild(amount);
+        button.appendChild(term);
+        var saves = saving(plan, all);
+        if (saves > 0) {
+          var badge = document.createElement('em');
+          badge.textContent = 'save ' + saves + '%';
+          button.appendChild(badge);
+        }
+        button.addEventListener('click', function () {
+          chosen = plan.code;
+          box.querySelectorAll('.plan').forEach(function (other) {
+            other.setAttribute('aria-pressed',
+              other.dataset.plan === chosen ? 'true' : 'false');
+          });
+        });
+        box.appendChild(button);
+      });
       box.hidden = false;
     }
 
@@ -2501,37 +2551,59 @@ focus-0.1.0/extension</pre></div>
     });
 
     /**
-     * Off to the processor's own page, with the account id attached.
+     * Ask our own function to start a subscription, then go and pay.
      *
-     * The id travels, not the email. Matching a payment to an account
-     * by email breaks the moment somebody pays with a different one
-     * from the one they signed in with, which is common and which they
-     * will not think to mention when they write in asking where their
-     * subscription went.
+     * The account id is never sent from here. The function works it
+     * out from the token, because a caller who could name the owner
+     * could buy a subscription for somebody else, or attach their own
+     * payment to another account.
      */
-    function leaveFor(where, session) {
-      if (!where) {
+    async function startCheckout() {
+      var session = await fresh(saved());
+      if (!session) { signedOut(); return; }
+      var button = document.getElementById('subscribe');
+      var words = button.querySelector('span');
+      var was = words.textContent;
+      button.disabled = true;
+      words.textContent = 'One moment';
+      try {
+        var answer = await fetch(api.url + '/functions/v1/billing/checkout', {
+          method: 'POST',
+          headers: Object.assign({ 'Content-Type': 'application/json' }, headers(session)),
+          body: JSON.stringify({ plan: chosen }),
+        });
+        var said = await answer.json().catch(function () { return {}; });
+        if (!answer.ok || !said.url) {
+          // The function passes the processor's own sentence through,
+          // which tells somebody what to do in a way a status code
+          // never does.
+          document.getElementById('acct-soon').textContent =
+            said.error || 'That could not be started just now. Nothing has been charged.';
+          return;
+        }
+        location.href = said.url;
+      } catch (error) {
         document.getElementById('acct-soon').textContent =
-          'Not yet. There is no payment processor wired up, so there is nothing to buy '
-          + 'and nothing to charge. Everything else on this page is live.';
-        return;
+          'Could not reach the payment service. Nothing has been charged.';
+      } finally {
+        button.disabled = false;
+        words.textContent = was;
       }
-      var mark = where.indexOf('?') >= 0 ? '&' : '?';
-      location.href = where + mark + 'reference=' + encodeURIComponent(whoami || '')
-        + '&back=' + encodeURIComponent(location.origin + location.pathname + '?paid=1#account');
     }
 
-    document.getElementById('subscribe').addEventListener('click', function () {
-      leaveFor(api.checkout, saved());
-    });
+    document.getElementById('subscribe').addEventListener('click', startCheckout);
 
     document.getElementById('manage').addEventListener('click', function () {
+      // The processor hosts this one. Cancelling, changing a card and
+      // downloading an invoice are its pages, not ours: building our
+      // own would mean holding card details to show them.
       if (!api.portal) {
         document.getElementById('acct-soon').textContent =
-          'There is nothing to manage yet: no processor is wired up.';
+          'Managing a subscription happens on the processor\'s own page, '
+          + 'and there is no processor wired up yet.';
         return;
       }
-      leaveFor(api.portal, saved());
+      location.href = api.portal;
     });
 
     show();

@@ -224,22 +224,59 @@ class TheWindowShowsWhatIsPaidFor(TheWindowShowsTheAccount):
     def draw(self, billing, plan=True):
         from focus.core.billing import Plan
         self.window._billing = billing
-        self.window._plan = Plan("relay-monthly", 9900, "INR", "month") if plan else None
+        self.window._plans = [
+            Plan("relay-monthly", 9900, "INR", "month"),
+            Plan("relay-yearly", 99900, "INR", "year"),
+        ] if plan else []
+        self.window._chosen = "relay-monthly" if plan else ""
         self.window._draw_billing()
 
-    def test_an_account_with_no_subscription_is_offered_the_price(self):
+    def labels(self):
+        """What each plan toggle says, in order."""
+        return [child.get_label() for child in self.window.billing_plans.get_children()]
+
+    def test_an_account_with_no_subscription_is_offered_every_term(self):
         self.draw(self.row("none"))
         self.assertIn("No subscription", self.window.billing_line.get_label())
-        self.assertEqual("₹99 a month", self.window.billing_price.get_label())
+        said = self.labels()
+        self.assertEqual(2, len(said), "a term on sale was not offered")
+        self.assertIn("₹99 a month", said[0])
+        self.assertIn("₹999 a year", said[1])
         self.assertTrue(self.window.billing_buy.get_visible())
         self.assertFalse(self.window.billing_manage.get_visible())
+
+    def test_the_saving_on_the_longer_term_is_worked_out(self):
+        # ₹999 against twelve months at ₹99 is ₹1188, so 16%. Written
+        # beside the price instead, it would stop being true the first
+        # time either figure changed and nothing would complain.
+        self.draw(self.row("none"))
+        self.assertIn("save 16%", self.labels()[1])
+        self.assertNotIn("save", self.labels()[0],
+                         "the monthly term claims a saving over itself")
+
+    def test_only_one_term_can_be_chosen_at_a_time(self):
+        self.draw(self.row("none"))
+        buttons = self.window.billing_plans.get_children()
+        buttons[1].set_active(True)
+        self.assertEqual("relay-yearly", self.window._chosen)
+        self.assertFalse(buttons[0].get_active(),
+                         "two terms are chosen at once, and only one can be bought")
+
+    def test_a_term_that_stops_being_sold_leaves_no_button_behind(self):
+        from focus.core.billing import Plan
+        self.draw(self.row("none"))
+        self.assertEqual(2, len(self.labels()))
+        self.window._plans = [Plan("relay-monthly", 9900, "INR", "month")]
+        self.window._draw_billing()
+        self.assertEqual(1, len(self.labels()),
+                         "a plan no longer on sale is still offered")
 
     def test_a_paid_account_is_not_offered_a_second_one(self):
         self.draw(self.row("active"))
         self.assertFalse(self.window.billing_buy.get_visible(),
                          "it offered to sell something already owned")
         self.assertTrue(self.window.billing_manage.get_visible())
-        self.assertFalse(self.window.billing_price.get_visible())
+        self.assertFalse(self.window.billing_plans.get_visible())
 
     def test_a_failed_payment_says_it_still_works(self):
         self.draw(self.row("past_due", entitled=True, grace=1_900_000_000_000))
@@ -259,7 +296,7 @@ class TheWindowShowsWhatIsPaidFor(TheWindowShowsTheAccount):
 
     def test_no_price_at_all_rather_than_an_invented_one(self):
         self.draw(self.row("none"), plan=False)
-        self.assertFalse(self.window.billing_price.get_visible(),
+        self.assertFalse(self.window.billing_plans.get_visible(),
                          "a price was shown without one being known")
         self.assertTrue(self.window.billing_buy.get_visible())
 
@@ -279,9 +316,32 @@ class TheWindowShowsWhatIsPaidFor(TheWindowShowsTheAccount):
         self.assertIn("fresh(", body, "the billing rows no longer renew the token")
         self.assertNotIn("AccountStore().load()", body)
 
-    def test_nothing_buyable_is_offered_when_no_processor_is_wired(self):
+    def test_nothing_is_bought_before_a_term_is_chosen(self):
         said = []
         self.window.troubles.say = said.append
+        self.window._chosen = ""
         self.window._on_checkout(None)
-        self.assertTrue(any("no payment processor" in line for line in said),
+        self.assertTrue(any("Choose a plan" in line for line in said),
+                        "it started a checkout without knowing what for")
+
+    def test_managing_a_subscription_admits_there_is_no_processor(self):
+        said = []
+        self.window.troubles.say = said.append
+        self.window._on_portal(None)
+        self.assertTrue(any("no processor wired up" in line for line in said),
                         "it sent somebody to a page that does not exist")
+
+    def test_the_window_never_builds_a_payment_link_itself(self):
+        """
+        A window that assembles its own checkout address can send
+        somebody to a page for the wrong plan, or for the wrong account.
+        It asks the relay, which knows both.
+        """
+        import inspect
+        from focus import overlay
+        body = inspect.getsource(overlay.Overlay._ask_checkout)
+        self.assertIn("start_checkout(", body)
+        self.assertNotIn("owner", body, "the window is naming the account itself")
+        whole = inspect.getsource(overlay.Overlay)
+        self.assertNotIn("CHECKOUT_URL", whole,
+                         "a fixed checkout address is back, and it fits one plan at most")

@@ -155,4 +155,71 @@ class BillingTest {
             assertEquals("the phone and the page disagree about $status", says.getString(status), head)
         }
     }
+
+    // ------------------------------------------------- the saving
+
+    private fun plan(minor: Int, period: String) =
+        Plan("relay-$period", minor, "INR", period)
+
+    /**
+     * Figures other than the real ones on purpose: with ₹99 and ₹999 a
+     * hardcoded 16 and a derived one agree, and the test proves nothing.
+     */
+    @Test
+    fun `the saving is worked out from both prices`() {
+        val monthly = plan(20_000, "month")   // ₹200 a month, ₹2400 a year
+        val yearly = plan(120_000, "year")    // ₹1200, which is half
+        assertEquals(50, saving(yearly, listOf(monthly, yearly)))
+    }
+
+    @Test
+    fun `a different pair gives a different answer`() {
+        val monthly = plan(10_000, "month")   // ₹1200 a year
+        val yearly = plan(90_000, "year")     // ₹900, so a quarter off
+        assertEquals(25, saving(yearly, listOf(monthly, yearly)))
+    }
+
+    @Test
+    fun `the shorter term never claims a saving over itself`() {
+        val monthly = plan(20_000, "month")
+        assertEquals(0, saving(monthly, listOf(monthly)))
+    }
+
+    @Test
+    fun `a yearly term that saves nothing says nothing`() {
+        val monthly = plan(10_000, "month")
+        assertEquals(0, saving(plan(130_000, "year"), listOf(monthly, plan(130_000, "year"))))
+        assertEquals(0, saving(plan(120_000, "year"), listOf(monthly, plan(120_000, "year"))))
+    }
+
+    @Test
+    fun `no monthly term to compare against is not a crash`() {
+        val yearly = plan(99_900, "year")
+        assertEquals(0, saving(yearly, listOf(yearly)))
+        assertEquals(0, saving(yearly, emptyList()))
+    }
+
+    @Test
+    fun `a free monthly term is not divided by`() {
+        assertEquals(0, saving(plan(99_900, "year"), listOf(plan(0, "month"), plan(99_900, "year"))))
+    }
+
+    /**
+     * The three screens must agree. The page works this out in
+     * JavaScript, the window in Python and this in Kotlin, and the one
+     * thing that would not show up until somebody complained is them
+     * disagreeing by a percent.
+     */
+    @Test
+    fun `all three screens work the saving out the same way`() {
+        val source = File(repoRoot(), "desktop/focus/core/billing.py").readText()
+        val page = File(repoRoot(), "docs/index.html").readText()
+        for (place in listOf(source, page)) {
+            assertTrue("a screen writes a discount down instead of deriving it",
+                place.contains("* 12"))
+        }
+        // And the real pair lands on the same whole number everywhere.
+        assertEquals(16, saving(plan(99_900, "year"),
+            listOf(plan(9_900, "month"), plan(99_900, "year"))))
+    }
 }

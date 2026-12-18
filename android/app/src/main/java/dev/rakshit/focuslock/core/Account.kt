@@ -39,13 +39,16 @@ const val ACCOUNT_PROJECT = "https://cldgjoksfrezetafghct.supabase.co"
 const val ACCOUNT_KEY = "sb_publishable_whnkB3RQzaA7NuqcpY0Fng_clIGR0VW"
 
 /**
- * Where to send somebody to pay, and to stop paying.
+ * Where to send somebody to stop paying, or to change a card.
  *
  * Empty until a processor is wired up, and the app says so rather than
- * offering a button that goes nowhere. Both are pages the processor
+ * offering a button that goes nowhere. This is a page the processor
  * hosts: a card number should never touch this app.
+ *
+ * There is no CHECKOUT_URL beside it any more. A checkout link is made
+ * per subscription by the relay, which knows the account and the plan;
+ * a fixed address typed here could only ever be right for one plan.
  */
-const val CHECKOUT_URL = ""
 const val PORTAL_URL = ""
 
 /** A signed in session, as much of one as this app ever holds. */

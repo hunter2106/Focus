@@ -14,6 +14,7 @@ None of this opens a socket or spawns a browser.
 import pathlib
 import re
 import unittest
+from unittest import mock
 
 
 def repo_root() -> pathlib.Path:
@@ -549,3 +550,106 @@ class RenewingHappensBeforeItIsTooLate(unittest.TestCase):
         found = re.search(r"RENEW_BEFORE_MS = ([0-9_]+)L", KOTLIN.read_text())
         self.assertIsNotNone(found, "the phone no longer renews early")
         self.assertEqual(account.RENEW_BEFORE_MS, int(found.group(1).replace("_", "")))
+
+
+class ThePlanLookupAsksForEveryTerm(unittest.TestCase):
+    """
+    A lookup that takes the first row started quietly hiding the second
+    term the moment one existed, and nothing would have said so.
+    """
+
+    def test_the_query_has_no_limit_on_it(self):
+        import inspect
+        from focus import account
+        query = inspect.getsource(account.plans)
+        self.assertIn("order=sort.asc", query)
+        self.assertNotIn("limit=", query,
+                         "the plans query caps its rows, so a term can go missing")
+
+    def test_it_returns_every_row_the_project_sent(self):
+        from focus import account
+        sent = [
+            {"code": "relay-monthly", "minor_units": 9900,
+             "currency": "INR", "period": "month"},
+            {"code": "relay-yearly", "minor_units": 99900,
+             "currency": "INR", "period": "year"},
+        ]
+        with mock.patch.object(account, "_ask", return_value=(True, 200, sent)):
+            got = account.plans()
+        self.assertEqual(["relay-monthly", "relay-yearly"], [one.code for one in got])
+        self.assertEqual([9900, 99900], [one.minor_units for one in got])
+
+    def test_an_unreachable_project_is_no_plans_rather_than_a_crash(self):
+        from focus import account
+        for answer in ((False, 0, None), (True, 500, None), (True, 200, [])):
+            with self.subTest(answer=answer):
+                with mock.patch.object(account, "_ask", return_value=answer):
+                    self.assertEqual([], account.plans())
+
+
+class StartingACheckoutNamesThePlanAndNothingElse(unittest.TestCase):
+    """
+    A caller who could name the owner could buy a subscription for
+    somebody else, or attach their own payment to another account. This
+    machine is a caller like any other, so it sends the plan and lets
+    the relay work the rest out from the token.
+    """
+
+    def sent(self):
+        """The body the function would post."""
+        from focus import account
+        seen = {}
+
+        def spy(method, path, access, body):
+            seen.update({"method": method, "path": path, "access": access, "body": body})
+            return True, 200, {"url": "https://rzp.io/i/abc"}
+
+        with mock.patch.object(account, "_ask", spy):
+            account.start_checkout("a-token", "relay-yearly")
+        return seen
+
+    def test_it_posts_the_plan_to_the_relay(self):
+        seen = self.sent()
+        self.assertEqual("POST", seen["method"])
+        self.assertIn("/functions/v1/billing/checkout", seen["path"])
+        self.assertEqual({"plan": "relay-yearly"}, seen["body"],
+                         "the body carries more than the plan")
+
+    def test_the_token_goes_in_but_the_account_id_does_not(self):
+        seen = self.sent()
+        self.assertEqual("a-token", seen["access"])
+        for named in ("owner", "user", "account", "email"):
+            with self.subTest(field=named):
+                self.assertNotIn(named, seen["body"])
+
+    def test_a_link_comes_back_with_no_trouble_beside_it(self):
+        from focus import account
+        with mock.patch.object(account, "_ask",
+                               return_value=(True, 200, {"url": "https://rzp.io/i/abc"})):
+            url, trouble = account.start_checkout("t", "relay-monthly")
+        self.assertEqual("https://rzp.io/i/abc", url)
+        self.assertEqual("", trouble)
+
+    def test_the_relays_own_sentence_is_passed_on(self):
+        from focus import account
+        with mock.patch.object(
+            account, "_ask",
+            return_value=(True, 503, {"error": "no payment processor is wired up yet"}),
+        ):
+            url, trouble = account.start_checkout("t", "relay-monthly")
+        self.assertEqual("", url)
+        self.assertEqual("no payment processor is wired up yet", trouble)
+
+    def test_a_success_with_no_link_is_a_trouble_not_an_empty_browser(self):
+        from focus import account
+        with mock.patch.object(account, "_ask", return_value=(True, 200, {})):
+            url, trouble = account.start_checkout("t", "relay-monthly")
+        self.assertEqual("", url)
+        self.assertTrue(trouble.strip())
+
+    def test_an_unreachable_relay_says_nothing_was_charged(self):
+        from focus import account
+        with mock.patch.object(account, "_ask", return_value=(False, 0, None)):
+            url, trouble = account.start_checkout("t", "relay-monthly")
+        self.assertEqual("", url)
+        self.assertIn("Nothing has been charged", trouble)

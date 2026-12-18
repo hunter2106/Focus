@@ -12,7 +12,6 @@ import dev.rakshit.focuslock.core.signInUrl
 import dev.rakshit.focuslock.core.usable
 import dev.rakshit.focuslock.core.worthRenewing
 import dev.rakshit.focuslock.core.BillingRow
-import dev.rakshit.focuslock.core.CHECKOUT_URL
 import dev.rakshit.focuslock.core.PORTAL_URL
 import dev.rakshit.focuslock.core.Plan
 import dev.rakshit.focuslock.core.Renewal
@@ -104,8 +103,12 @@ data class PcUiState(
 
     /** What the database says about billing, or null if it could not be asked. */
     val billing: BillingRow? = null,
-    /** The plan on sale, so no price is ever typed into a screen. */
-    val plan: Plan? = null,
+    /** The plans on sale, so no price is ever typed into a screen. */
+    val plans: List<Plan> = emptyList(),
+    /** Which term is chosen, empty until the plans arrive. */
+    val chosen: String = "",
+    /** True while the relay is being asked for a payment link. */
+    val starting: Boolean = false,
     /** True while waiting for a payment to come back from the processor. */
     val confirming: Boolean = false,
     val action: SyncAction = SyncAction.NOTHING,
@@ -208,52 +211,96 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
     /** The billing state and the price, from the database. */
     private suspend fun loadBilling(access: String) {
         val row = AccountApi.billing(access)
-        val plan = _state.value.plan ?: AccountApi.plan(access)
+        val plans = _state.value.plans.ifEmpty { AccountApi.plans(access) }
         // A null row means it could not be asked, which is not the same
         // as having no subscription. Keeping what was last known beats
         // telling somebody their subscription has vanished because a
         // request timed out.
         _state.value = _state.value.copy(
             billing = row ?: _state.value.billing,
-            plan = plan,
+            plans = plans,
+            chosen = _state.value.chosen.ifBlank { plans.firstOrNull()?.code.orEmpty() },
         )
     }
 
+    /** Which term the screen is offering to buy. */
+    fun chooseplan(code: String) {
+        _state.value = _state.value.copy(chosen = code)
+    }
+
     /**
-     * Off to the processor's own page to pay, or to stop paying.
+     * Ask the relay to start a subscription, then open the link to pay.
      *
-     * The account id travels, not the email. Matching a payment to an
-     * account by email breaks the moment somebody pays with a
-     * different address from the one they signed in with, which is
-     * common and which they will not think to mention when they write
-     * in asking where their subscription went.
+     * The app never builds the payment URL itself. It asks, and the
+     * relay either returns a link or says why not; an app that
+     * assembles its own checkout address is an app that can send
+     * somebody to a page for the wrong plan, or the wrong account.
      *
      * Hosted by the processor, always. A card number should never
      * touch this app, and the cheapest way to be out of scope for all
      * of that is to never be in the path.
      */
-    fun openCheckout(context: android.content.Context) = leaveFor(context, CHECKOUT_URL)
-
-    fun openPortal(context: android.content.Context) = leaveFor(context, PORTAL_URL)
-
-    private fun leaveFor(context: android.content.Context, where: String) {
-        if (where.isBlank()) {
-            say("There is no payment processor wired up yet, so there is nothing to buy.")
+    fun openCheckout(context: android.content.Context) {
+        val wanted = _state.value.chosen
+        if (wanted.isBlank()) {
+            say("Choose a plan first.")
             return
         }
+        if (_state.value.starting) return
+        _state.value = _state.value.copy(starting = true)
         viewModelScope.launch {
-            val owner = store.accountNow()?.session?.access?.let { ownerOf(it) }.orEmpty()
-            val mark = if (where.contains("?")) "&" else "?"
-            val link = where + mark + "reference=" + android.net.Uri.encode(owner)
-            context.startActivity(
-                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link))
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
+            val held = store.accountNow()
+            if (held == null) {
+                _state.value = _state.value.copy(starting = false)
+                say("Sign in first.")
+                return@launch
+            }
+            val started = AccountApi.startCheckout(held.session.access, wanted)
+            _state.value = _state.value.copy(starting = false)
+            if (started.trouble.isNotBlank()) {
+                say(started.trouble)
+                return@launch
+            }
+            leaveFor(context, started.url)
         }
     }
 
-    /** The account's own id, which is what a payment is matched to. */
-    private suspend fun ownerOf(access: String): String = AccountApi.idOf(access).orEmpty()
+    /**
+     * Off to the processor's own page to stop paying, or change a card.
+     *
+     * Cancelling, changing a card and downloading an invoice are its
+     * pages, not ours: building our own would mean holding card details
+     * to show them.
+     */
+    fun openPortal(context: android.content.Context) {
+        if (PORTAL_URL.isBlank()) {
+            say(
+                "Managing a subscription happens on the processor's own page, " +
+                    "and there is no processor wired up yet.",
+            )
+            return
+        }
+        leaveFor(context, PORTAL_URL)
+    }
+
+    /**
+     * Open a link the relay gave us.
+     *
+     * No account id is appended any more. It is already inside the
+     * subscription the relay created, in the one field the processor
+     * sends back on every webhook, which is a better place for it than
+     * a query string somebody could edit on the way to paying.
+     */
+    private fun leaveFor(context: android.content.Context, where: String) {
+        if (where.isBlank()) {
+            say("There was no link to open.")
+            return
+        }
+        context.startActivity(
+            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(where))
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
 
     /** Asked for by the screen, after coming back from the processor. */
     fun refreshBilling() {

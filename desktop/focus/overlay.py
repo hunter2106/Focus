@@ -1462,6 +1462,14 @@ class Overlay(Gtk.Window):
 
         billing_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.settings.pack_start(billing_row, False, False, 0)
+        # The terms on sale, one toggle each, built when the plans
+        # arrive. A radio group rather than a dropdown: with two choices
+        # a dropdown hides one of them behind a click, and the one it
+        # hides is the cheaper per month.
+        self.billing_plans = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.settings.pack_start(self.billing_plans, False, False, 0)
+        self._plan_buttons: dict = {}
+
         self.billing_price = Gtk.Label(label="", xalign=0)
         self.billing_price.get_style_context().add_class("focus-task")
         billing_row.pack_start(self.billing_price, True, True, 0)
@@ -1480,10 +1488,10 @@ class Overlay(Gtk.Window):
         #: leaves the screen as it was rather than claiming nothing is
         #: subscribed.
         self._billing = None
-        self._plan = None
+        self._plans: list = []
+        self._chosen = ""
         self._billing_asked = 0.0
         #: The account id, which is what a payment is matched to.
-        self._owner = None
 
         #: The code on show and when it runs out, or None. Kept here rather
         #: than asked of the daemon every tick: the daemon holds the window
@@ -1632,37 +1640,96 @@ class Overlay(Gtk.Window):
         else:
             self.account_button.set_label("Sign in")
 
+    def _draw_plans(self) -> None:
+        """
+        One toggle per term, with the saving worked out from the prices.
+
+        Rebuilt rather than updated: the set of plans comes from the
+        database and can change under a running window, and a widget
+        kept from the last set is a term that is no longer on sale.
+        """
+        from .core.billing import money, per, saving
+
+        for child in self.billing_plans.get_children():
+            self.billing_plans.remove(child)
+        self._plan_buttons = {}
+
+        first = None
+        for plan in self._plans:
+            label = f"{money(plan.minor_units, plan.currency)} {per(plan.period)}"
+            saves = saving(plan, self._plans)
+            if saves > 0:
+                label += f"  (save {saves}%)"
+            button = Gtk.RadioButton.new_with_label_from_widget(first, label)
+            if first is None:
+                first = button
+            button.set_active(plan.code == self._chosen)
+            button.connect("toggled", self._on_plan_chosen, plan.code)
+            self.billing_plans.pack_start(button, False, False, 0)
+            self._plan_buttons[plan.code] = button
+
+    def _on_plan_chosen(self, button, code: str) -> None:
+        if button.get_active():
+            self._chosen = code
+
     def _on_checkout(self, _button) -> None:
-        from .core.account import CHECKOUT_URL
-        self._leave_for(CHECKOUT_URL)
+        """
+        Ask the relay to start a subscription, then open the link.
+
+        The window never builds the payment URL itself. It asks, and the
+        relay either returns a link or says why not; a window that
+        assembles its own checkout address is a window that can send
+        somebody to a page for the wrong plan.
+        """
+        if not self._chosen:
+            self.troubles.say("Choose a plan first.")
+            return
+        self.billing_buy.set_sensitive(False)
+        threading.Thread(target=self._ask_checkout, daemon=True).start()
+
+    def _ask_checkout(self) -> None:
+        from .account import AccountStore, fresh, start_checkout
+
+        session, _ = fresh(AccountStore(), int(clock.time() * 1000))
+        if session is None:
+            GLib.idle_add(self._checkout_done, "", "Sign in first.")
+            return
+        url, trouble = start_checkout(session.access, self._chosen)
+        GLib.idle_add(self._checkout_done, url, trouble)
+
+    def _checkout_done(self, url: str, trouble: str) -> None:
+        self.billing_buy.set_sensitive(True)
+        if trouble:
+            self.troubles.say(trouble)
+            return
+        self._open(url)
 
     def _on_portal(self, _button) -> None:
+        # The processor hosts this one. Cancelling, changing a card and
+        # downloading an invoice are its pages, not ours: building our
+        # own would mean holding card details to show them.
         from .core.account import PORTAL_URL
-        self._leave_for(PORTAL_URL)
-
-    def _leave_for(self, where: str) -> None:
-        """
-        Off to the processor's own page.
-
-        The account id travels, not the email. Matching a payment to an
-        account by email breaks the moment somebody pays with a
-        different address from the one they signed in with, which is
-        common and which they will not think to mention.
-        """
-        if not where.strip():
+        if not PORTAL_URL.strip():
             self.troubles.say(
-                "There is no payment processor wired up yet, so there is nothing to buy."
+                "Managing a subscription happens on the processor's own page, "
+                "and there is no processor wired up yet."
             )
             return
-        from .account import AccountStore
+        self._open(PORTAL_URL)
 
-        session, _ = AccountStore().load()
-        if session is None:
-            self.troubles.say("Sign in first.")
+    def _open(self, where: str) -> None:
+        """
+        Open a link the relay gave us, in the browser.
+
+        No account id is appended any more. It is already inside the
+        subscription the relay created, in the one field the processor
+        sends back on every webhook, which is a better place for it than
+        a query string somebody could edit on the way to paying.
+        """
+        if not where.strip():
+            self.troubles.say("There was no link to open.")
             return
-        mark = "&" if "?" in where else "?"
-        link = f"{where}{mark}reference={urllib.parse.quote(self._owner or '')}"
-        Gtk.show_uri_on_window(self, link, Gdk.CURRENT_TIME)
+        Gtk.show_uri_on_window(self, where, Gdk.CURRENT_TIME)
 
     def refresh_billing(self) -> None:
         """
@@ -1678,6 +1745,7 @@ class Overlay(Gtk.Window):
         session, _ = AccountStore().load()
         if session is None:
             self.billing_line.hide()
+            self.billing_plans.hide()
             self.billing_price.hide()
             self.billing_buy.hide()
             self.billing_manage.hide()
@@ -1697,7 +1765,7 @@ class Overlay(Gtk.Window):
     def _ask_billing(self) -> None:
         import time as clock
 
-        from .account import AccountStore, billing, fresh, plan
+        from .account import AccountStore, billing, fresh, plans
 
         # fresh(), not load(): it renews a token that is near its end,
         # and signs out only when the project says the token is spent.
@@ -1714,11 +1782,10 @@ class Overlay(Gtk.Window):
         # somebody their subscription vanished because wifi dropped.
         if said is not None:
             self._billing = said
-        if self._plan is None:
-            self._plan = plan()
-        if self._owner is None:
-            from .account import whoami_id
-            self._owner = whoami_id(access)
+        if not self._plans:
+            self._plans = plans()
+            if self._plans and not self._chosen:
+                self._chosen = self._plans[0].code
         GLib.idle_add(self._draw_billing)
 
     def _draw_billing(self) -> None:
@@ -1733,12 +1800,12 @@ class Overlay(Gtk.Window):
             self.billing_line.set_label(f"{shown.head} \u00b7 {shown.line}")
         self.billing_line.show()
 
-        if shown.show_price and self._plan is not None:
-            self.billing_price.set_label(
-                f"{money(self._plan.minor_units, self._plan.currency)} "
-                f"{per(self._plan.period)}")
-            self.billing_price.show()
+        if shown.show_price and self._plans:
+            self._draw_plans()
+            self.billing_plans.show_all()
+            self.billing_price.hide()
         else:
+            self.billing_plans.hide()
             self.billing_price.hide()
 
         # A button nobody can act on is worse than no button: it is a

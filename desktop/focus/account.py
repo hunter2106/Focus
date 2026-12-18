@@ -252,34 +252,60 @@ def billing(access: str) -> Billing | None:
     )
 
 
-def whoami_id(access: str) -> str:
-    """The account's own id, which is what a payment is matched to."""
-    _, _, said = _ask("GET", "/auth/v1/user", access, None)
-    return str(said.get("id", "")) if said else ""
-
-
-def plan() -> Plan | None:
+def plans() -> list[Plan]:
     """
-    The plan on sale, so a price is never typed into a window.
+    The plans on sale, so a price is never typed into a window.
 
     No token: prices are public, and a signed out window showing what
     the relay costs is the point of showing it.
+
+    A list, not one row. The moment a second term existed, a lookup that
+    took the first row started quietly hiding the other one, and nothing
+    would have said so.
     """
     reached, status, said = _ask(
         "GET",
         "/rest/v1/plans?select=code,minor_units,currency,period"
-        "&active=is.true&order=sort.asc&limit=1",
+        "&active=is.true&order=sort.asc",
         None, None,
     )
     if not reached or status not in range(200, 300) or not said:
-        return None
-    row = said[0]
-    return Plan(
-        code=str(row.get("code") or ""),
-        minor_units=int(row.get("minor_units") or 0),
-        currency=str(row.get("currency") or ""),
-        period=str(row.get("period") or "month"),
+        return []
+    return [
+        Plan(
+            code=str(row.get("code") or ""),
+            minor_units=int(row.get("minor_units") or 0),
+            currency=str(row.get("currency") or ""),
+            period=str(row.get("period") or "month"),
+        )
+        for row in said
+    ]
+
+
+def start_checkout(access: str, plan_code: str) -> tuple[str, str]:
+    """
+    Ask the relay to start a subscription, and get back a link to pay.
+
+    Returns (url, trouble): exactly one of the two is filled.
+
+    The account id is not sent. The function works it out from the
+    token, because a caller who could name the owner could buy a
+    subscription for somebody else, or attach their own payment to
+    another account; and this machine is a caller like any other.
+    """
+    reached, status, said = _ask(
+        "POST", "/functions/v1/billing/checkout", access, {"plan": plan_code},
     )
+    if not reached:
+        return "", "Could not reach the payment service. Nothing has been charged."
+    if status in range(200, 300) and isinstance(said, dict) and said.get("url"):
+        return str(said["url"]), ""
+    # The function passes the processor's own sentence through, which
+    # tells somebody what to do in a way a status code never does.
+    trouble = ""
+    if isinstance(said, dict):
+        trouble = str(said.get("error") or "")
+    return "", trouble or "That could not be started. Nothing has been charged."
 
 
 #: How many fractional digits datetime.fromisoformat will take on the

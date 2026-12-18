@@ -265,3 +265,48 @@ test('the server shell does not decide any of this for itself', () => {
     'index.ts has stopped importing the decisions and is deciding again',
   );
 });
+
+// ------------------------------------------------ the shell's own rules
+
+test('checkout never takes the account id from the caller', () => {
+  // A caller who could name the owner could buy a subscription for
+  // somebody else, or attach their own payment to another account.
+  const shell = readFileSync(join(here, 'index.ts'), 'utf8');
+  const body = shell.slice(shell.indexOf('async function checkout'),
+                           shell.indexOf('Deno.serve'));
+  assert.ok(body.includes('db.auth.getUser'), 'checkout does not verify the token');
+  assert.ok(body.includes('who.user.id'), 'the owner is not taken from the token');
+  assert.ok(!/asked\.(owner|user|account)/.test(body),
+            'the owner is read from the request body');
+});
+
+test('checkout refuses before it charges, not after', () => {
+  const shell = readFileSync(join(here, 'index.ts'), 'utf8');
+  const body = shell.slice(shell.indexOf('async function checkout'),
+                           shell.indexOf('Deno.serve'));
+  const guard = body.indexOf('mayStart');
+  const charge = body.indexOf('RAZORPAY_API');
+  assert.ok(guard > 0 && charge > 0);
+  assert.ok(guard < charge, 'it asks the processor before checking for a subscription');
+});
+
+test('no processor configured is said, not stumbled into', () => {
+  const shell = readFileSync(join(here, 'index.ts'), 'utf8');
+  assert.ok(shell.includes('no payment processor is wired up yet'));
+  assert.ok(shell.includes('RAZORPAY_KEY_SECRET'), 'the key is not read from the environment');
+  // And never from the source.
+  assert.ok(!/rzp_(test|live)_/.test(shell), 'a key was committed into the shell');
+});
+
+test('the browser can reach checkout, and only from known pages', () => {
+  // Without a preflight handler the browser never sends the real
+  // request and the page says it could not reach the payment service,
+  // which is true and explains nothing.
+  const shell = readFileSync(join(here, 'index.ts'), 'utf8');
+  assert.ok(shell.includes("request.method === \"OPTIONS\""), 'no preflight handler');
+  assert.ok(shell.includes('access-control-allow-origin'), 'no CORS headers at all');
+  assert.ok(!shell.includes('"access-control-allow-origin": "*"'),
+            'any page on the internet may start a subscription');
+  assert.ok(shell.includes('"vary": "Origin"'),
+            'a cache could hand one origin the reply meant for another');
+});

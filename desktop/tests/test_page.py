@@ -913,6 +913,32 @@ class TheAccountPanelSaysWhatTheDatabaseKnows(unittest.TestCase):
             "the price is shown to somebody who cannot act on it, or hidden from somebody who can",
         )
 
+    def test_a_saving_is_worked_out_rather_than_written_down(self):
+        # "save 16%" typed beside a price stops being true the first
+        # time either figure changes, and nothing errors when it does.
+        script = PAGE[PAGE.index('id="account-config"'):]
+        self.assertIn("function saving(", script)
+        self.assertIn("minor_units * 12", script,
+                      "the saving is not derived from the two prices")
+        self.assertNotIn("save 16%", PAGE, "a discount is written into the page")
+
+    def test_the_page_never_sends_an_account_id_to_checkout(self):
+        """
+        A caller who could name the owner could buy a subscription for
+        somebody else, or attach their own payment to another account.
+        The function works the owner out from the token instead.
+        """
+        script = PAGE[PAGE.index('id="account-config"'):]
+        # Bounded by the listener that follows the function, not by the
+        # first mention of the button: the function names it too, and
+        # slicing there cut the body off before the part being checked.
+        body = script[script.index("async function startCheckout"):]
+        body = body[:body.index(".addEventListener('click', startCheckout)")]
+        self.assertIn("plan: chosen", body)
+        for leak in ("owner", "whoami", "user_id", "account_id"):
+            with self.subTest(field=leak):
+                self.assertNotIn(leak, body, "the page is naming the account itself")
+
     def test_a_payment_being_confirmed_is_a_state_of_its_own(self):
         # The redirect back from checkout and the webhook are two
         # separate journeys and the redirect usually wins. Without a
@@ -931,10 +957,12 @@ class TheAccountPanelSaysWhatTheDatabaseKnows(unittest.TestCase):
         # anything: signed out, still loading, or already subscribed.
         self.assertIn('.account #manage, .account #subscribe { display: none; }', PAGE)
         self.assertIn('.account[data-state="none"] #subscribe', PAGE)
-        self.assertIn("no payment processor wired up", PAGE)
-        # And it is honest about which way round that is: the rest of
-        # the billing screen is live, only the processor is missing.
-        self.assertIn("Everything else on this page is live", PAGE)
+        # The refusal now comes from the server, which is the only
+        # thing that knows whether a processor is configured. The page
+        # shows whatever sentence it is given rather than guessing.
+        self.assertIn("said.error", PAGE, "the page invents its own refusal")
+        self.assertIn("Nothing has been charged", PAGE,
+                      "a failed checkout does not say whether money moved")
 
     def test_the_address_it_comes_back_to_carries_no_fragment(self):
         """

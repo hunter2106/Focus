@@ -23,6 +23,30 @@ data class Plan(
     val period: String,
 )
 
+/** A checkout that was asked for: exactly one field is filled. */
+data class Started(
+    val url: String = "",
+    val trouble: String = "",
+)
+
+/**
+ * What a longer term saves, as a whole percent, worked out rather than
+ * written down.
+ *
+ * A discount typed beside a price is a claim that stops being true the
+ * first time either figure changes, and nothing errors when it does.
+ * Zero means there is nothing worth saying, which is also the answer
+ * when the shorter term is missing or free.
+ */
+fun saving(plan: Plan, among: List<Plan>): Int {
+    if (plan.period != "year") return 0
+    val monthly = among.firstOrNull { it.period == "month" } ?: return 0
+    if (monthly.minorUnits <= 0) return 0
+    val full = monthly.minorUnits * 12
+    if (full <= plan.minorUnits) return 0
+    return Math.round((1 - plan.minorUnits.toDouble() / full) * 100).toInt()
+}
+
 /** What `my_billing()` returned, or null when there is no row at all. */
 data class BillingRow(
     val status: String,

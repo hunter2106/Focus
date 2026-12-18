@@ -190,16 +190,16 @@ The two halves share no code. `desktop/focus/core/plan.py` mirrors
 they cannot drift apart unnoticed.
 
 ```bash
-python3 desktop/tests/run.py                # 2033 tests, no dependencies
+python3 desktop/tests/run.py                # 2055 tests, no dependencies
 ```
 
 ```bash
-cd android && ./gw :app:testDebugUnitTest   # 636 unit tests
+cd android && ./gw :app:testDebugUnitTest   # 643 unit tests
 ```
 
 ```bash
 cd extension && npm test                  # 91 tests
-node --test cloud/functions/billing/      # 23 tests, the billing decisions
+node --test "cloud/functions/billing/*.test.mjs"   # 44 tests, the billing decisions
 ```
 
 Each Python test module runs in its own process; GTK keeps global state that
@@ -209,6 +209,35 @@ clone builds without touching a shell profile.
 
 Allowed apps and sites are read from `~/.config/focus/allowlist.json`, parsed
 by `desktop/focus/core/allowlist.py`.
+
+## Paying for the relay
+
+Two plans, in the `plans` table: ₹99 a month and ₹999 a year. Prices are read
+from there by all three screens, and the yearly saving is worked out from the
+two figures rather than written anywhere.
+
+Razorpay, domestic India only. It is a gateway, not a merchant of record, so
+selling abroad through it would mean registering for tax in each market; that
+is why the annual plan exists, since a merchant of record's per-transaction
+fee is affordable over a year and not over a month.
+
+`cloud/functions/billing` does two jobs. `POST /checkout` verifies the
+caller's token, works the account out from it, and asks Razorpay for a
+subscription with the account id in `notes.owner`; `POST /webhook/razorpay`
+takes the events back. The account id is never sent by a client: a caller who
+could name the owner could attach their own payment to another account.
+
+Not yet set, and nothing works until they are:
+
+- `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`, the API keys.
+- `BILLING_SECRET_RAZORPAY`, the webhook secret.
+- `PORTAL_URL`, in `desktop/focus/core/account.py` and
+  `android/.../core/Account.kt`.
+- A row in `plan_providers` per plan, holding Razorpay's own `plan_id`.
+
+Until then every screen says there is no processor wired up rather than
+offering a button that goes nowhere, and the relay's own 503 is what they
+show: the refusal comes from the one place that knows.
 
 ## Licence
 

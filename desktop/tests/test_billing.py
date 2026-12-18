@@ -206,3 +206,54 @@ class AllThreeScreensAgree(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheSavingIsArithmeticNotAClaim(unittest.TestCase):
+    """
+    A discount written beside a price stops being true the first time
+    either figure changes, and nothing errors when it does. These use
+    figures other than the real ones on purpose: with the real ones, a
+    hardcoded answer and a derived one agree, and the test proves
+    nothing.
+    """
+
+    def plan(self, minor, period):
+        from focus.core.billing import Plan
+        return Plan(f"relay-{period}", minor, "INR", period)
+
+    def test_it_is_worked_out_from_both_prices(self):
+        from focus.core.billing import saving
+        monthly = self.plan(20000, "month")   # ₹200 a month, so ₹2400 a year
+        yearly = self.plan(120000, "year")    # ₹1200, which is half
+        self.assertEqual(50, saving(yearly, [monthly, yearly]))
+
+    def test_a_different_pair_gives_a_different_answer(self):
+        from focus.core.billing import saving
+        monthly = self.plan(10000, "month")   # ₹1200 a year
+        yearly = self.plan(90000, "year")     # ₹900, so 25% off
+        self.assertEqual(25, saving(yearly, [monthly, yearly]))
+
+    def test_the_shorter_term_never_claims_a_saving_over_itself(self):
+        from focus.core.billing import saving
+        monthly = self.plan(20000, "month")
+        self.assertEqual(0, saving(monthly, [monthly]))
+
+    def test_a_yearly_term_that_saves_nothing_says_nothing(self):
+        from focus.core.billing import saving
+        monthly = self.plan(10000, "month")
+        dearer = self.plan(130000, "year")    # more than twelve months
+        self.assertEqual(0, saving(dearer, [monthly, dearer]))
+        same = self.plan(120000, "year")      # exactly twelve months
+        self.assertEqual(0, saving(same, [monthly, same]))
+
+    def test_no_monthly_term_to_compare_against_is_not_a_crash(self):
+        from focus.core.billing import saving
+        yearly = self.plan(99900, "year")
+        self.assertEqual(0, saving(yearly, [yearly]))
+        self.assertEqual(0, saving(yearly, []))
+
+    def test_a_free_monthly_term_is_not_divided_by(self):
+        from focus.core.billing import saving
+        free = self.plan(0, "month")
+        yearly = self.plan(99900, "year")
+        self.assertEqual(0, saving(yearly, [free, yearly]))

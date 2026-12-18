@@ -37,14 +37,17 @@ ACCOUNT_PROJECT = "https://cldgjoksfrezetafghct.supabase.co"
 #: and opens nothing on its own; the row level policies do that work.
 ACCOUNT_KEY = "sb_publishable_whnkB3RQzaA7NuqcpY0Fng_clIGR0VW"
 
-#: Where to send somebody to pay, and to stop paying.
+#: Where to send somebody to stop paying, or to change a card.
 #:
 #: Empty until a processor is wired up, and the window says so rather
-#: than offering a button that goes nowhere. Both are pages the
+#: than offering a button that goes nowhere. This is a page the
 #: processor hosts: a card number should never touch this machine, and
 #: the cheapest way to be out of scope for all of that is to never be
 #: in the path.
-CHECKOUT_URL = ""
+#:
+#: There is no CHECKOUT_URL beside it any more. A checkout link is made
+#: per subscription by the relay, which knows the account and the plan;
+#: a fixed address typed here could only ever be right for one plan.
 PORTAL_URL = ""
 
 #: Where the browser comes back to.

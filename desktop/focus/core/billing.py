@@ -28,6 +28,27 @@ STATUSES = ("none", "trialing", "active", "past_due", "paused", "cancelled", "ex
 SYMBOLS = {"INR": "₹", "USD": "$", "EUR": "€", "GBP": "£"}
 
 
+def saving(plan: "Plan", among: "list[Plan]") -> int:
+    """
+    What a longer term saves, as a whole percent, worked out rather
+    than written down.
+
+    A discount typed beside a price is a claim that stops being true the
+    first time either figure changes, and nothing errors when it does.
+    Zero means there is nothing worth saying, which is also the answer
+    when the shorter term is missing or free.
+    """
+    if plan.period != "year":
+        return 0
+    monthly = [other for other in among if other.period == "month"]
+    if not monthly or monthly[0].minor_units <= 0:
+        return 0
+    full = monthly[0].minor_units * 12
+    if full <= plan.minor_units:
+        return 0
+    return round((1 - plan.minor_units / full) * 100)
+
+
 @dataclass(frozen=True)
 class Plan:
     """The plan on sale, so a price is never typed into a screen."""
