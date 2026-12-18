@@ -1523,6 +1523,45 @@ already there, because a gate added on the day there is something to sell
 is a new feature with its own bugs, and a gate that has been running open
 for months is a flag.
 
+### Signing in, three ways, one project
+
+The page, the phone and the PC each sign in differently, because each has
+a different way of getting an answer back from a browser, and all three
+land in the same Supabase project.
+
+The page reads the fragment itself; it is already in a browser. The phone
+registers `focus://auth`, so the browser hands the answer straight to the
+app. The PC can do neither: a Python process has no scheme of its own,
+so it listens on loopback at a fixed port and sends the browser somewhere
+that comes back to it.
+
+The fixed port is deliberate and it has a cost. The project will only
+redirect to addresses on its allow list, and a list cannot name a port
+chosen at random, so `http://localhost:8732/done` is written down in two
+places. The cost is that sign in fails while something else holds that
+port, which is said plainly rather than worked around; retrying on
+another port would just be refused by the project, which is worse,
+because the error would then come from somewhere further away.
+
+The part that is not obvious: **the tokens come back in the fragment, and
+a browser never sends a fragment to a server.** A loopback listener on
+its own would wait forever. So the page served at the end of the redirect
+reads `location.hash` and posts it back over a second request. It is in
+`core/account.py` beside the parsing rather than buried in the server,
+because it is load bearing, and it asks the internet for nothing: it is
+shown at the moment the internet may be the broken thing.
+
+The PC's account lives in the user's state directory at 0600, not in
+`/etc/focus`. Everything there is root's and describes this machine; this
+describes a person and is read by the window running as them. Root has no
+use for it either, because the relay gate reads whoever is calling and the
+caller is the phone.
+
+Tests hold all three halves to one project, one publishable key and one
+token headroom, by reading the other language's source. Drift there would
+mean the PC and the phone signing in to different places, and a
+subscription visible to one being invisible to the other.
+
 What it still does not do is encrypt the call bodies. The relay cannot
 identify you and cannot read your token, but it can read what passes
 through it. That is the honest remaining weakness.

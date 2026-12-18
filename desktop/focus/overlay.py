@@ -1354,6 +1354,36 @@ class Overlay(Gtk.Window):
         self.phones_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         self.settings.pack_start(self.phones_list, False, False, 0)
 
+        # The account, below the phones and above nothing else, because
+        # the only thing it is for is the relay those phones use when they
+        # cannot find this machine any other way. It is deliberately the
+        # quietest row in the panel: a window that asks for a Google
+        # account before it will run a timer is a window nobody should
+        # trust, and the wording has to keep saying so.
+        account_head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.settings.pack_start(account_head, False, False, 0)
+        self.account_title = Gtk.Label(label="Account  ·  not signed in", xalign=0)
+        self.account_title.get_style_context().add_class("focus-settings-label")
+        account_head.pack_start(self.account_title, True, True, 0)
+        self.account_button = Gtk.Button(label="Sign in")
+        self.account_button.set_relief(Gtk.ReliefStyle.NONE)
+        self.account_button.connect("clicked", self._on_account)
+        account_head.pack_start(self.account_button, False, False, 0)
+
+        self.account_hint = Gtk.Label(
+            label="Only the relay needs an account. The cable and your own "
+                  "network work without one.",
+            xalign=0, wrap=True,
+        )
+        self.account_hint.get_style_context().add_class("focus-settings-label")
+        self.account_hint.set_max_width_chars(NOTE_WIDTH_CHARS)
+        self.account_hint.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.settings.pack_start(self.account_hint, False, False, 0)
+
+        #: What the row is showing, so it is rebuilt when it changes
+        #: rather than every second.
+        self._account_shown: tuple = ()
+
         #: The code on show and when it runs out, or None. Kept here rather
         #: than asked of the daemon every tick: the daemon holds the window
         #: and this holds the only copy of the digits, which it was handed
@@ -1427,6 +1457,60 @@ class Overlay(Gtk.Window):
         # needs no trip through the main loop; the rebuild itself happens
         # on the next tick, which is already there.
         self._phones_shown = ()
+
+    def _on_account(self, _button) -> None:
+        """
+        Sign in, or sign out.
+
+        Signing in opens a browser and waits, which would freeze the
+        window, so it happens on a thread. The button says what it is
+        doing in the meantime: a window that sits there looking finished
+        while a browser tab waits for you is the failure to avoid.
+        """
+        from .account import AccountStore, email_of, sign_in, sign_out
+        from .core.account import SIGNED_IN
+
+        store = AccountStore()
+        session, _ = store.load()
+
+        if session is not None:
+            store.forget()
+            self._account_shown = ()
+            threading.Thread(
+                target=sign_out, args=(session.access,), daemon=True,
+            ).start()
+            self.troubles.say("Signed out. Your phone pairings are untouched.")
+            return
+
+        self.account_button.set_sensitive(False)
+        self.account_button.set_label("Check your browser")
+
+        def run() -> None:
+            got = sign_in()
+            if got.what == SIGNED_IN:
+                AccountStore().save(got.session, email_of(got.session.access))
+            else:
+                self.troubles.say(got.why or "That sign in did not finish.")
+            self._account_shown = ()
+            GLib.idle_add(self.account_button.set_sensitive, True)
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def refresh_account(self) -> None:
+        """Keeps the row in step with the file, without asking the network."""
+        from .account import AccountStore
+
+        session, email = AccountStore().load()
+        shown = (session is not None, email)
+        if shown == self._account_shown:
+            return
+        self._account_shown = shown
+        if session is None:
+            self.account_title.set_label("Account  ·  not signed in")
+            self.account_button.set_label("Sign in")
+        else:
+            self.account_title.set_label(f"Account  ·  {email or 'signed in'}")
+            self.account_button.set_label("Sign out")
 
     def refresh_phones(self, now_wall_ms_: int) -> None:
         """
@@ -2338,6 +2422,9 @@ class Overlay(Gtk.Window):
         # away is not a window anybody is reading a list in.
         if self.settings.get_visible():
             self.refresh_phones(wall_ms)
+            # Reads one small file and nothing else, so unlike the phones
+            # it costs nothing to do on every tick the panel is open.
+            self.refresh_account()
         # A session that arrived from the phone brings the task the phone
         # insisted on before it would start. Taking it as the choice here is
         # what makes the two devices credit the same hours to the same thing;

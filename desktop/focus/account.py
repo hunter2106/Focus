@@ -1,0 +1,249 @@
+"""
+Signing in, on this machine, with a browser and a socket.
+
+Every decision is in focus/core/account.py, which is pure. This is the
+plumbing around it: a one shot listener on loopback, a browser pointed at
+the project, and a file in the user's own home.
+
+The file is deliberately not in /etc/focus beside the daemon's. Everything
+there belongs to root and describes this machine. This describes a person,
+it is read and written by the window running as them, and root has no use
+for it: the relay gate reads whoever is calling, and the caller is the
+phone. Putting a user's credentials in root's directory would mean either
+the window runs as root or the file is world readable, and neither is a
+trade worth making for a thing root does not want.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import socket
+import threading
+import time
+import urllib.error
+import urllib.request
+import webbrowser
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+from .core.account import (
+    ACCOUNT_KEY,
+    ACCOUNT_PROJECT,
+    LOOPBACK_HOST,
+    LOOPBACK_PATH,
+    LOOPBACK_PORT,
+    LANDING_HTML,
+    NOT_OURS,
+    REFUSED,
+    Returned,
+    SIGNED_IN,
+    Session,
+    read_return,
+    renewable,
+    signin_url,
+    usable,
+)
+
+#: How long the window waits with the socket open. Long enough to find a
+#: password manager and a second factor, short enough that a forgotten tab
+#: does not hold the port all afternoon.
+WAIT_SECONDS = 180
+
+TIMEOUT_SECONDS = 10
+
+
+def account_path() -> pathlib.Path:
+    """Where this user's account is remembered."""
+    base = os.environ.get("XDG_STATE_HOME")
+    root = pathlib.Path(base) if base else pathlib.Path.home() / ".local" / "state"
+    return root / "focus" / "account.json"
+
+
+class AccountStore:
+    """The signed in account, in the user's own state directory, 0600."""
+
+    def __init__(self, path: pathlib.Path | str | None = None):
+        self.path = pathlib.Path(path) if path else account_path()
+
+    def load(self) -> tuple[Session | None, str]:
+        """The session and the email, or (None, "") for anything unreadable."""
+        try:
+            said = json.loads(self.path.read_text())
+            access = str(said["access"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return None, ""
+        if not access.strip():
+            return None, ""
+        return (
+            Session(
+                access=access,
+                refresh=str(said.get("refresh", "")),
+                until=int(said.get("until", 0)),
+            ),
+            str(said.get("email", "")),
+        )
+
+    def save(self, session: Session, email: str = "") -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.path.with_suffix(".tmp")
+        temporary.write_text(json.dumps({
+            "access": session.access,
+            "refresh": session.refresh,
+            "until": session.until,
+            "email": email,
+        }))
+        os.chmod(temporary, 0o600)
+        temporary.replace(self.path)
+
+    def forget(self) -> None:
+        """Signs out here. Touches nothing the daemon owns."""
+        try:
+            self.path.unlink()
+        except OSError:
+            pass
+
+
+class _Landing(BaseHTTPRequestHandler):
+    """Serves the page, then takes the fragment the page hands back."""
+
+    #: Filled in by sign_in before the server starts.
+    caught: list = []
+
+    def log_message(self, *args) -> None:
+        """Quiet. This is a window, not a web server."""
+
+    def do_GET(self) -> None:
+        if self.path.split("?")[0] != LOOPBACK_PATH:
+            self.send_error(404)
+            return
+        body = LANDING_HTML.encode()
+        self.send_response(200)
+        self.send_header("content-type", "text/html; charset=utf-8")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self) -> None:
+        if self.path != "/handback":
+            self.send_error(404)
+            return
+        try:
+            size = int(self.headers.get("content-length", "0"))
+        except ValueError:
+            size = 0
+        fragment = self.rfile.read(min(size, 8192)).decode("utf-8", "replace")
+        got = read_return(fragment, int(time.time() * 1000))
+        self.caught.append(got)
+        # The page shows a different message for each, so the status is
+        # the answer rather than decoration.
+        self.send_response(200 if got.what == SIGNED_IN else 400)
+        self.send_header("content-length", "0")
+        self.end_headers()
+
+
+def sign_in(open_browser=webbrowser.open, wait_seconds: int = WAIT_SECONDS) -> Returned:
+    """
+    Sign in with Google, and hand back what came of it.
+
+    Blocks until the browser comes back, the wait runs out, or the port
+    turns out to be taken. Never raises for any of those: each is a thing
+    to show somebody, not a crash.
+    """
+    caught: list = []
+    handler = type("_Caught", (_Landing,), {"caught": caught})
+    try:
+        server = HTTPServer((LOOPBACK_HOST, LOOPBACK_PORT), handler)
+    except OSError:
+        # The port is fixed because the project's allow list names it, so
+        # this is a real possibility and it has to be said rather than
+        # retried somewhere else that would then be refused.
+        return Returned(REFUSED, why=(
+            f"Something else is using port {LOOPBACK_PORT}. "
+            "Sign in needs it for a moment."
+        ))
+
+    server.timeout = 1
+    try:
+        open_browser(signin_url())
+        until = time.monotonic() + wait_seconds
+        while not caught and time.monotonic() < until:
+            server.handle_request()
+    finally:
+        server.server_close()
+
+    if not caught:
+        return Returned(REFUSED, why="Nothing came back from the browser.")
+    return caught[-1]
+
+
+def email_of(access: str) -> str:
+    """The address on the account, or empty if the token is no good."""
+    said = _ask("GET", "/auth/v1/user", access, None)
+    return str(said.get("email", "")) if said else ""
+
+
+def renew(refresh: str, now_ms: int) -> Session | None:
+    """A renewed session, or None if the refresh token is spent."""
+    said = _ask(
+        "POST", "/auth/v1/token?grant_type=refresh_token", None,
+        json.dumps({"refresh_token": refresh}).encode(),
+    )
+    if not said or not said.get("access_token"):
+        return None
+    return Session(
+        access=str(said["access_token"]),
+        # A project may hand back a new refresh token or keep the old one.
+        # Dropping the old one when it does not is how an account signs
+        # itself out an hour later for no visible reason.
+        refresh=str(said.get("refresh_token") or refresh),
+        until=now_ms + int(said.get("expires_in", 3600)) * 1000,
+    )
+
+
+def sign_out(access: str) -> None:
+    """Tells the project to forget this session. Best effort, on purpose."""
+    _ask("POST", "/auth/v1/logout", access, b"")
+
+
+def fresh(store: AccountStore, now_ms: int) -> tuple[Session | None, str]:
+    """
+    The stored session, renewed if it needed it, and the email.
+
+    Returns (None, "") once there is nothing left worth keeping, having
+    already forgotten it, so a caller has one thing to check.
+    """
+    session, email = store.load()
+    if session is None:
+        return None, ""
+    if not usable(session, now_ms):
+        if not renewable(session):
+            store.forget()
+            return None, ""
+        renewed = renew(session.refresh, now_ms)
+        if renewed is None:
+            store.forget()
+            return None, ""
+        session = renewed
+        store.save(session, email)
+    if not email:
+        email = email_of(session.access)
+        if email:
+            store.save(session, email)
+    return session, email
+
+
+def _ask(method: str, path: str, access: str | None, body: bytes | None) -> dict | None:
+    request = urllib.request.Request(ACCOUNT_PROJECT + path, method=method, data=body)
+    request.add_header("apikey", ACCOUNT_KEY)
+    if access:
+        request.add_header("Authorization", f"Bearer {access}")
+    if body is not None:
+        request.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as answer:
+            return json.loads(answer.read().decode() or "{}")
+    except (urllib.error.URLError, OSError, ValueError, socket.timeout):
+        # Every failure here means the same thing to every caller: the
+        # account service could not be reached or would not answer.
+        return None
