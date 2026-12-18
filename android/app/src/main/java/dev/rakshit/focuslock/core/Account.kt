@@ -38,6 +38,16 @@ const val ACCOUNT_REDIRECT = "focus://auth"
 const val ACCOUNT_PROJECT = "https://cldgjoksfrezetafghct.supabase.co"
 const val ACCOUNT_KEY = "sb_publishable_whnkB3RQzaA7NuqcpY0Fng_clIGR0VW"
 
+/**
+ * Where to send somebody to pay, and to stop paying.
+ *
+ * Empty until a processor is wired up, and the app says so rather than
+ * offering a button that goes nowhere. Both are pages the processor
+ * hosts: a card number should never touch this app.
+ */
+const val CHECKOUT_URL = ""
+const val PORTAL_URL = ""
+
 /** A signed in session, as much of one as this app ever holds. */
 data class Session(
     val access: String,

@@ -55,6 +55,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import dev.rakshit.focuslock.core.describeBilling
+import dev.rakshit.focuslock.core.money
+import dev.rakshit.focuslock.core.per
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import dev.rakshit.focuslock.R
 import dev.rakshit.focuslock.core.SyncAction
 import dev.rakshit.focuslock.core.barsFor
@@ -304,6 +309,71 @@ fun PcScreen() {
                         },
                         style = MaterialTheme.typography.bodySmall,
                     )
+                    // Billing, under the account it belongs to.
+                    //
+                    // Every word of state here is the database's
+                    // answer, fetched once and shown; the phone has no
+                    // opinion about whether somebody is paid up. The
+                    // buttons leave for the processor's own page,
+                    // because a card number should never touch this
+                    // app, and the cheapest way to stay out of scope
+                    // for that is to never be in the path.
+                    if (account != null) {
+                        val billing = state.billing
+                        val shown = remember(billing) {
+                            describeBilling(billing) { at ->
+                                java.text.DateFormat
+                                    .getDateInstance(java.text.DateFormat.LONG)
+                                    .format(java.util.Date(at))
+                            }
+                        }
+                        Spacer(Modifier.height(2.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = stringResource(R.string.billing_label),
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(end = 8.dp),
+                            )
+                            Text(
+                                text = if (state.confirming) {
+                                    stringResource(R.string.billing_confirming_head)
+                                } else {
+                                    shown.head
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                        Text(
+                            text = when {
+                                state.confirming -> stringResource(R.string.billing_confirming)
+                                // Unreachable is not unsubscribed.
+                                billing == null -> stringResource(R.string.billing_unknown)
+                                else -> shown.line
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        if (billing != null && !state.confirming) {
+                            val plan = state.plan
+                            if (shown.showPrice && plan != null) {
+                                Text(
+                                    text = money(plan.minorUnits, plan.currency) +
+                                        "  " + per(plan.period),
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                            }
+                            if (shown.canSubscribe) {
+                                Button(onClick = { model.openCheckout(context) }) {
+                                    Text(stringResource(R.string.billing_subscribe))
+                                }
+                            }
+                            if (shown.canManage) {
+                                OutlinedButton(onClick = { model.openPortal(context) }) {
+                                    Text(stringResource(R.string.billing_manage))
+                                }
+                            }
+                        }
+                    }
+
                     Text(
                         text = stringResource(R.string.account_free),
                         style = MaterialTheme.typography.bodySmall,

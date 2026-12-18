@@ -11,6 +11,10 @@ import dev.rakshit.focuslock.core.cloudEndpoint
 import dev.rakshit.focuslock.core.signInUrl
 import dev.rakshit.focuslock.core.usable
 import dev.rakshit.focuslock.core.worthRenewing
+import dev.rakshit.focuslock.core.BillingRow
+import dev.rakshit.focuslock.core.CHECKOUT_URL
+import dev.rakshit.focuslock.core.PORTAL_URL
+import dev.rakshit.focuslock.core.Plan
 import dev.rakshit.focuslock.core.Renewal
 import dev.rakshit.focuslock.core.renewable
 import dev.rakshit.focuslock.core.ACCOUNT_PROJECT
@@ -97,6 +101,13 @@ data class PcUiState(
      * signed in, every single time they open the app.
      */
     val accountRead: Boolean = false,
+
+    /** What the database says about billing, or null if it could not be asked. */
+    val billing: BillingRow? = null,
+    /** The plan on sale, so no price is ever typed into a screen. */
+    val plan: Plan? = null,
+    /** True while waiting for a payment to come back from the processor. */
+    val confirming: Boolean = false,
     val action: SyncAction = SyncAction.NOTHING,
     val message: String = "",
     val asked: Boolean = false,
@@ -190,6 +201,90 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
             if (held.email.isBlank()) {
                 AccountApi.emailOf(session.access)?.let { store.setAccountEmail(it) }
             }
+            loadBilling(session.access)
+        }
+    }
+
+    /** The billing state and the price, from the database. */
+    private suspend fun loadBilling(access: String) {
+        val row = AccountApi.billing(access)
+        val plan = _state.value.plan ?: AccountApi.plan(access)
+        // A null row means it could not be asked, which is not the same
+        // as having no subscription. Keeping what was last known beats
+        // telling somebody their subscription has vanished because a
+        // request timed out.
+        _state.value = _state.value.copy(
+            billing = row ?: _state.value.billing,
+            plan = plan,
+        )
+    }
+
+    /**
+     * Off to the processor's own page to pay, or to stop paying.
+     *
+     * The account id travels, not the email. Matching a payment to an
+     * account by email breaks the moment somebody pays with a
+     * different address from the one they signed in with, which is
+     * common and which they will not think to mention when they write
+     * in asking where their subscription went.
+     *
+     * Hosted by the processor, always. A card number should never
+     * touch this app, and the cheapest way to be out of scope for all
+     * of that is to never be in the path.
+     */
+    fun openCheckout(context: android.content.Context) = leaveFor(context, CHECKOUT_URL)
+
+    fun openPortal(context: android.content.Context) = leaveFor(context, PORTAL_URL)
+
+    private fun leaveFor(context: android.content.Context, where: String) {
+        if (where.isBlank()) {
+            say("There is no payment processor wired up yet, so there is nothing to buy.")
+            return
+        }
+        viewModelScope.launch {
+            val owner = store.accountNow()?.session?.access?.let { ownerOf(it) }.orEmpty()
+            val mark = if (where.contains("?")) "&" else "?"
+            val link = where + mark + "reference=" + android.net.Uri.encode(owner)
+            context.startActivity(
+                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link))
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
+    }
+
+    /** The account's own id, which is what a payment is matched to. */
+    private suspend fun ownerOf(access: String): String = AccountApi.idOf(access).orEmpty()
+
+    /** Asked for by the screen, after coming back from the processor. */
+    fun refreshBilling() {
+        viewModelScope.launch {
+            val held = store.accountNow() ?: return@launch
+            loadBilling(held.session.access)
+        }
+    }
+
+    /**
+     * Waits for a payment to reach us, after the processor sent them back.
+     *
+     * The redirect home and the webhook are two separate journeys and
+     * the redirect usually wins. Showing somebody who has just paid
+     * that they have no subscription is the oldest bug in checkout.
+     */
+    fun confirmPayment() {
+        viewModelScope.launch {
+            val held = store.accountNow() ?: return@launch
+            _state.value = _state.value.copy(confirming = true)
+            val until = System.currentTimeMillis() + 60_000
+            while (System.currentTimeMillis() < until) {
+                val row = AccountApi.billing(held.session.access)
+                if (row != null && row.entitled) {
+                    _state.value = _state.value.copy(billing = row, confirming = false)
+                    return@launch
+                }
+                kotlinx.coroutines.delay(3_000)
+            }
+            _state.value = _state.value.copy(confirming = false)
+            say("That payment is taking a while to confirm. It will appear on its own.")
         }
     }
 

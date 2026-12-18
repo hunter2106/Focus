@@ -2,12 +2,15 @@ package dev.rakshit.focuslock.data
 
 import dev.rakshit.focuslock.core.ACCOUNT_KEY
 import dev.rakshit.focuslock.core.ACCOUNT_PROJECT
+import dev.rakshit.focuslock.core.BillingRow
+import dev.rakshit.focuslock.core.Plan
 import dev.rakshit.focuslock.core.Renewal
 import dev.rakshit.focuslock.core.Session
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -56,6 +59,80 @@ object AccountApi {
             refresh = got.optString("refresh_token").takeIf { it.isNotBlank() } ?: refresh,
             until = now + (got.optLong("expires_in", 3600L) * 1000L),
         ))
+    }
+
+    /**
+     * What the database says about this account's billing.
+     *
+     * One call to a function that answers only about whoever is asking.
+     * The phone does not work out entitlement from a status and a date:
+     * that rule is in the database, the relay asks it too, and a second
+     * copy here is a second copy to disagree with.
+     *
+     * Null means it could not be asked, which is not the same as having
+     * no subscription and must not be shown as one.
+     */
+    suspend fun billing(access: String): BillingRow? = withContext(Dispatchers.IO) {
+        val answer = call("POST", "/rest/v1/rpc/my_billing", access, "{}")
+        if (!answer.reached || answer.status !in 200..299) return@withContext null
+        val rows = JSONArray(answer.body ?: "[]")
+        // No row is what an account that has never subscribed looks
+        // like, and it means exactly what "none" means.
+        if (rows.length() == 0) return@withContext BillingRow(status = "none")
+        val row = rows.getJSONObject(0)
+        BillingRow(
+            status = row.optString("status", "none"),
+            planCode = row.optString("plan_code", ""),
+            currentPeriodEnd = whenOf(row, "current_period_end"),
+            cancelAtPeriodEnd = row.optBoolean("cancel_at_period_end", false),
+            graceUntil = whenOf(row, "grace_until"),
+            entitled = row.optBoolean("entitled", false),
+        )
+    }
+
+    /** The account's own id, which is what a payment is matched to. */
+    suspend fun idOf(access: String): String? = withContext(Dispatchers.IO) {
+        val said = call("GET", "/auth/v1/user", access, null).body ?: return@withContext null
+        JSONObject(said).optString("id").takeIf { it.isNotBlank() }
+    }
+
+    /** The plan on sale, so a price is never typed into a screen. */
+    suspend fun plan(access: String): Plan? = withContext(Dispatchers.IO) {
+        val answer = call(
+            "GET",
+            "/rest/v1/plans?select=code,name,minor_units,currency,period" +
+                "&active=is.true&order=sort.asc&limit=1",
+            access, null,
+        )
+        if (!answer.reached || answer.status !in 200..299) return@withContext null
+        val rows = JSONArray(answer.body ?: "[]")
+        if (rows.length() == 0) return@withContext null
+        val row = rows.getJSONObject(0)
+        Plan(
+            code = row.optString("code"),
+            minorUnits = row.optInt("minor_units"),
+            currency = row.optString("currency"),
+            period = row.optString("period"),
+        )
+    }
+
+    /**
+     * An ISO timestamp from PostgREST, in milliseconds, or null.
+     *
+     * Null stays null rather than becoming the epoch: a zero here reads
+     * as 1970, which is long expired, which is the opposite of the open
+     * ended subscription it actually means.
+     */
+    private fun whenOf(row: JSONObject, name: String): Long? {
+        val said = row.optString(name, "")
+        if (said.isBlank() || said == "null") return null
+        return try {
+            java.time.Instant.parse(
+                if (said.endsWith("Z") || said.contains("+")) said else said + "Z",
+            ).toEpochMilli()
+        } catch (error: Exception) {
+            null
+        }
     }
 
     /**

@@ -190,11 +190,11 @@ The two halves share no code. `desktop/focus/core/plan.py` mirrors
 they cannot drift apart unnoticed.
 
 ```bash
-python3 desktop/tests/run.py                # 1997 tests, no dependencies
+python3 desktop/tests/run.py                # 2033 tests, no dependencies
 ```
 
 ```bash
-cd android && ./gw :app:testDebugUnitTest   # 621 unit tests
+cd android && ./gw :app:testDebugUnitTest   # 636 unit tests
 ```
 
 ```bash

@@ -202,3 +202,86 @@ class TheWindowHasADoor(TheWindowShowsTheAccount):
         walk(self.window.gate)
         words = " ".join(said).lower()
         self.assertIn("blocking keeps running", words)
+
+
+@unittest.skipUnless(have_display(), "needs a display")
+class TheWindowShowsWhatIsPaidFor(TheWindowShowsTheAccount):
+    """
+    The billing rows.
+
+    Two things here are worth guarding. A button nobody can act on is a
+    promise the screen cannot keep, so the buttons follow the state.
+    And an unreachable project is not an unsubscribed account: saying
+    "no subscription" because a request timed out tells somebody they
+    have lost something they still have.
+    """
+
+    def row(self, status, entitled=True, ends=1_900_000_000_000, grace=None):
+        from focus.core.billing import Billing
+        return Billing(status=status, current_period_end=ends,
+                       grace_until=grace, entitled=entitled)
+
+    def draw(self, billing, plan=True):
+        from focus.core.billing import Plan
+        self.window._billing = billing
+        self.window._plan = Plan("relay-monthly", 9900, "INR", "month") if plan else None
+        self.window._draw_billing()
+
+    def test_an_account_with_no_subscription_is_offered_the_price(self):
+        self.draw(self.row("none"))
+        self.assertIn("No subscription", self.window.billing_line.get_label())
+        self.assertEqual("₹99 a month", self.window.billing_price.get_label())
+        self.assertTrue(self.window.billing_buy.get_visible())
+        self.assertFalse(self.window.billing_manage.get_visible())
+
+    def test_a_paid_account_is_not_offered_a_second_one(self):
+        self.draw(self.row("active"))
+        self.assertFalse(self.window.billing_buy.get_visible(),
+                         "it offered to sell something already owned")
+        self.assertTrue(self.window.billing_manage.get_visible())
+        self.assertFalse(self.window.billing_price.get_visible())
+
+    def test_a_failed_payment_says_it_still_works(self):
+        self.draw(self.row("past_due", entitled=True, grace=1_900_000_000_000))
+        said = self.window.billing_line.get_label()
+        self.assertIn("keeps working", said)
+        self.assertIn("until", said, "it does not say when it stops")
+
+    def test_an_unreachable_project_is_not_an_unsubscribed_account(self):
+        self.draw(None)
+        said = self.window.billing_line.get_label()
+        self.assertIn("Could not check", said)
+        self.assertNotIn("No subscription", said)
+        # And no button, because none of them could do anything useful
+        # with an answer nobody has.
+        self.assertFalse(self.window.billing_buy.get_visible())
+        self.assertFalse(self.window.billing_manage.get_visible())
+
+    def test_no_price_at_all_rather_than_an_invented_one(self):
+        self.draw(self.row("none"), plan=False)
+        self.assertFalse(self.window.billing_price.get_visible(),
+                         "a price was shown without one being known")
+        self.assertTrue(self.window.billing_buy.get_visible())
+
+    def test_signed_out_shows_no_billing_at_all(self):
+        self.window.refresh_billing()
+        self.assertFalse(self.window.billing_line.get_visible())
+        self.assertFalse(self.window.billing_buy.get_visible())
+
+    def test_the_rows_renew_the_token_before_asking(self):
+        # Reading the store and using whatever is in it means every
+        # call after the first hour is a 401, and the row sits on
+        # "could not check your subscription" for ever while the
+        # account is perfectly fine. This happened.
+        import inspect
+        from focus import overlay
+        body = inspect.getsource(overlay.Overlay._ask_billing)
+        self.assertIn("fresh(", body, "the billing rows no longer renew the token")
+        self.assertNotIn("AccountStore().load()", body)
+
+    def test_nothing_buyable_is_offered_when_no_processor_is_wired(self):
+        said = []
+        self.window.troubles.say = said.append
+        self.window._on_checkout(None)
+        self.assertTrue(any("no payment processor" in line for line in said),
+                        "it sent somebody to a page that does not exist")

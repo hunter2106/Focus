@@ -2241,12 +2241,16 @@ focus-0.1.0/extension</pre></div>
      * otherwise do its own division and one of them would get it wrong.
      */
     function money(minorUnits, currency) {
+      // Divided once. The fallback below used to divide again, which
+      // is two places to change if the scale ever does.
+      var amount = minorUnits / 100;
       try {
         return new Intl.NumberFormat(undefined, {
           style: 'currency', currency: currency, maximumFractionDigits: 2,
-        }).format(minorUnits / 100);
+        }).format(amount);
       } catch (error) {
-        return (minorUnits / 100).toFixed(2) + ' ' + currency;
+        // An unknown currency code throws rather than degrading.
+        return amount.toFixed(2) + ' ' + currency;
       }
     }
 

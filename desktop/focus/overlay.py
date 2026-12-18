@@ -28,6 +28,8 @@ import subprocess
 import sys
 import secrets
 import threading
+import time
+import urllib.parse
 import urllib.error
 
 # Before gi, and before anything else of ours that might reach it. The two
@@ -1444,9 +1446,44 @@ class Overlay(Gtk.Window):
         self.account_hint.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
         self.settings.pack_start(self.account_hint, False, False, 0)
 
+        # Billing, under the account it belongs to.
+        #
+        # Every word of state here is the database's answer, fetched on
+        # a thread and shown; the window has no opinion about whether
+        # somebody is paid up. The buttons leave for the processor's own
+        # page, because a card number should never touch this machine,
+        # and the cheapest way to be out of scope for all of that is to
+        # never be in the path.
+        self.billing_line = Gtk.Label(label="", xalign=0, wrap=True)
+        self.billing_line.get_style_context().add_class("focus-settings-label")
+        self.billing_line.set_max_width_chars(NOTE_WIDTH_CHARS)
+        self.billing_line.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.settings.pack_start(self.billing_line, False, False, 0)
+
+        billing_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.settings.pack_start(billing_row, False, False, 0)
+        self.billing_price = Gtk.Label(label="", xalign=0)
+        self.billing_price.get_style_context().add_class("focus-task")
+        billing_row.pack_start(self.billing_price, True, True, 0)
+        self.billing_buy = Gtk.Button(label="Subscribe")
+        self.billing_buy.connect("clicked", self._on_checkout)
+        billing_row.pack_start(self.billing_buy, False, False, 0)
+        self.billing_manage = Gtk.Button(label="Manage billing")
+        self.billing_manage.set_relief(Gtk.ReliefStyle.NONE)
+        self.billing_manage.connect("clicked", self._on_portal)
+        billing_row.pack_start(self.billing_manage, False, False, 0)
+
         #: What the row is showing, so it is rebuilt when it changes
         #: rather than every second.
         self._account_shown: tuple = ()
+        #: The last billing answer, kept so an unreachable project
+        #: leaves the screen as it was rather than claiming nothing is
+        #: subscribed.
+        self._billing = None
+        self._plan = None
+        self._billing_asked = 0.0
+        #: The account id, which is what a payment is matched to.
+        self._owner = None
 
         #: The code on show and when it runs out, or None. Kept here rather
         #: than asked of the daemon every tick: the daemon holds the window
@@ -1594,6 +1631,126 @@ class Overlay(Gtk.Window):
             self.account_who.set_label(email or "signed in")
         else:
             self.account_button.set_label("Sign in")
+
+    def _on_checkout(self, _button) -> None:
+        from .core.account import CHECKOUT_URL
+        self._leave_for(CHECKOUT_URL)
+
+    def _on_portal(self, _button) -> None:
+        from .core.account import PORTAL_URL
+        self._leave_for(PORTAL_URL)
+
+    def _leave_for(self, where: str) -> None:
+        """
+        Off to the processor's own page.
+
+        The account id travels, not the email. Matching a payment to an
+        account by email breaks the moment somebody pays with a
+        different address from the one they signed in with, which is
+        common and which they will not think to mention.
+        """
+        if not where.strip():
+            self.troubles.say(
+                "There is no payment processor wired up yet, so there is nothing to buy."
+            )
+            return
+        from .account import AccountStore
+
+        session, _ = AccountStore().load()
+        if session is None:
+            self.troubles.say("Sign in first.")
+            return
+        mark = "&" if "?" in where else "?"
+        link = f"{where}{mark}reference={urllib.parse.quote(self._owner or '')}"
+        Gtk.show_uri_on_window(self, link, Gdk.CURRENT_TIME)
+
+    def refresh_billing(self) -> None:
+        """
+        Keeps the billing rows in step, without blocking the window.
+
+        Asked for at most once a minute: it is a network call, the
+        answer changes when a payment does and not between ticks, and a
+        window that asks every second is a window that is rate limited
+        at the worst moment.
+        """
+        from .account import AccountStore
+
+        session, _ = AccountStore().load()
+        if session is None:
+            self.billing_line.hide()
+            self.billing_price.hide()
+            self.billing_buy.hide()
+            self.billing_manage.hide()
+            return
+
+        now = time.monotonic()
+        if now - self._billing_asked > 60:
+            self._billing_asked = now
+            # The thread renews the token before asking. Reading the
+            # store and using whatever is in it means every call after
+            # the first hour is a 401, and the row sits on "could not
+            # check your subscription" for ever while the account is
+            # perfectly fine.
+            threading.Thread(target=self._ask_billing, daemon=True).start()
+        self._draw_billing()
+
+    def _ask_billing(self) -> None:
+        import time as clock
+
+        from .account import AccountStore, billing, fresh, plan
+
+        # fresh(), not load(): it renews a token that is near its end,
+        # and signs out only when the project says the token is spent.
+        session, _ = fresh(AccountStore(), int(clock.time() * 1000))
+        if session is None:
+            self._billing = None
+            GLib.idle_add(self.refresh_account)
+            return
+        access = session.access
+
+        said = billing(access)
+        # None means it could not be asked, which is not the same as
+        # having no subscription. Keeping the last answer beats telling
+        # somebody their subscription vanished because wifi dropped.
+        if said is not None:
+            self._billing = said
+        if self._plan is None:
+            self._plan = plan()
+        if self._owner is None:
+            from .account import whoami_id
+            self._owner = whoami_id(access)
+        GLib.idle_add(self._draw_billing)
+
+    def _draw_billing(self) -> None:
+        from .core.billing import describe, money, per
+
+        shown = describe(self._billing, lambda at: time.strftime(
+            "%-d %B %Y", time.localtime(at / 1000)))
+        if self._billing is None:
+            self.billing_line.set_label(
+                "Could not check your subscription just now. Nothing has changed.")
+        else:
+            self.billing_line.set_label(f"{shown.head} \u00b7 {shown.line}")
+        self.billing_line.show()
+
+        if shown.show_price and self._plan is not None:
+            self.billing_price.set_label(
+                f"{money(self._plan.minor_units, self._plan.currency)} "
+                f"{per(self._plan.period)}")
+            self.billing_price.show()
+        else:
+            self.billing_price.hide()
+
+        # A button nobody can act on is worse than no button: it is a
+        # promise the screen cannot keep.
+        if shown.can_subscribe and self._billing is not None:
+            self.billing_buy.show()
+        else:
+            self.billing_buy.hide()
+        if shown.can_manage and self._billing is not None:
+            self.billing_manage.show()
+        else:
+            self.billing_manage.hide()
 
     def refresh_phones(self, now_wall_ms_: int) -> None:
         """
@@ -2356,6 +2513,8 @@ class Overlay(Gtk.Window):
             # first one, which is the timer. Deciding before showing does
             # not survive this; deciding after it does.
             self.refresh_account()
+        if self.settings.get_visible():
+            self.refresh_billing()
             self._shown = True
             if not self._placed:
                 # After showing, so get_size() reports what the contents

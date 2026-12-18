@@ -27,6 +27,9 @@ import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+from datetime import datetime
+
+from .core.billing import Billing, Plan
 from .core.account import (
     ACCOUNT_KEY,
     RENEWED,
@@ -216,6 +219,104 @@ def renew(refresh: str, now_ms: int) -> tuple[str, Session | None]:
         refresh=str(said.get("refresh_token") or refresh),
         until=now_ms + int(said.get("expires_in", 3600)) * 1000,
     )
+
+
+def billing(access: str) -> Billing | None:
+    """
+    What the database says about this account's billing.
+
+    One call to a function that answers only about whoever is asking.
+    The window does not work out entitlement from a status and a date:
+    that rule is in the database, the relay asks it too, and a second
+    copy here is a second copy to disagree with.
+
+    None means it could not be asked, which is not the same as having
+    no subscription and must not be shown as one.
+    """
+    reached, status, said = _ask("POST", "/rest/v1/rpc/my_billing", access, b"{}")
+    if not reached or status not in range(200, 300):
+        return None
+    rows = said if isinstance(said, list) else []
+    # No row is what an account that has never subscribed looks like,
+    # and it means exactly what "none" means.
+    if not rows:
+        return Billing(status="none")
+    row = rows[0]
+    return Billing(
+        status=str(row.get("status") or "none"),
+        plan_code=str(row.get("plan_code") or ""),
+        current_period_end=_when(row.get("current_period_end")),
+        cancel_at_period_end=bool(row.get("cancel_at_period_end")),
+        grace_until=_when(row.get("grace_until")),
+        entitled=bool(row.get("entitled")),
+    )
+
+
+def whoami_id(access: str) -> str:
+    """The account's own id, which is what a payment is matched to."""
+    _, _, said = _ask("GET", "/auth/v1/user", access, None)
+    return str(said.get("id", "")) if said else ""
+
+
+def plan() -> Plan | None:
+    """
+    The plan on sale, so a price is never typed into a window.
+
+    No token: prices are public, and a signed out window showing what
+    the relay costs is the point of showing it.
+    """
+    reached, status, said = _ask(
+        "GET",
+        "/rest/v1/plans?select=code,minor_units,currency,period"
+        "&active=is.true&order=sort.asc&limit=1",
+        None, None,
+    )
+    if not reached or status not in range(200, 300) or not said:
+        return None
+    row = said[0]
+    return Plan(
+        code=str(row.get("code") or ""),
+        minor_units=int(row.get("minor_units") or 0),
+        currency=str(row.get("currency") or ""),
+        period=str(row.get("period") or "month"),
+    )
+
+
+#: How many fractional digits datetime.fromisoformat will take on the
+#: oldest Python this supports.
+FRACTION_DIGITS = 6
+
+
+def _when(said) -> int | None:
+    """
+    An ISO timestamp in milliseconds, or None.
+
+    The padding is not decoration. Postgres writes however many
+    fractional digits the value needed, so a timestamp comes back as
+    `19:39:17.69553+00:00` with five of them, and Python 3.10's
+    fromisoformat accepts only three or six. This returned None for
+    every real timestamp the database sent, which reads as an open
+    ended subscription, which is the most generous way to be wrong.
+
+    None stays None rather than becoming zero, because a zero here is
+    1970, which reads as long expired.
+    """
+    if not said:
+        return None
+    text = str(said).strip().replace("Z", "+00:00")
+    if "." in text:
+        head, _, rest = text.partition(".")
+        digits = ""
+        for character in rest:
+            if not character.isdigit():
+                break
+            digits += character
+        text = head + "." + digits.ljust(FRACTION_DIGITS, "0")[:FRACTION_DIGITS] \
+             + rest[len(digits):]
+    try:
+        return int(datetime.fromisoformat(text).timestamp() * 1000)
+    except (ValueError, TypeError):
+        return None
 
 
 def sign_out(access: str) -> None:

@@ -1580,6 +1580,46 @@ on a bad network has to leave room for another. Both halves now renew
 ten minutes before expiry, which is a different question from whether a
 token is still usable and is asked separately.
 
+### Billing, on three screens
+
+The same account is described by a page, a phone and a window, in three
+languages, with no shared code. Two rules keep them from disagreeing.
+
+**Entitlement is asked, never worked out.** Each screen calls
+`my_billing()` and uses the `entitled` it gets back. None of them looks
+at a status and a date and decides for itself. The page used to, and a
+test now forbids it: two copies of a rule about money is one copy too
+many, and the day they disagree somebody is locked out of something
+they paid for with nothing in any log to say why.
+
+**The words are held to each other.** The seven statuses the database
+can hold are listed in one file, `cloud/functions/billing/states.json`,
+and tests check that each screen has words for every one of them and
+that the headline for a given status is the same on all three. A status
+nobody wrote a line for renders as a blank, which reaches a user before
+it reaches a log.
+
+The buttons follow the state rather than being hidden one at a time: a
+button nobody can act on is a promise the screen cannot keep. Only
+`none` and `expired` are offered a price; everything else is offered
+Manage. Signed out, loading and confirming are states of their own and
+show no buttons at all.
+
+Three failure modes get their own treatment, because the obvious
+handling of each is wrong:
+
+- **Unreachable is not unsubscribed.** A timed-out request leaves the
+  last known state on screen and says it could not check. Showing "no
+  subscription" tells somebody they have lost something they still
+  have.
+- **The redirect beats the webhook.** Coming back from checkout is its
+  own state that polls for up to a minute, because telling somebody who
+  has just paid that they have no subscription is the oldest bug in
+  checkout.
+- **No price rather than a wrong one.** If the plan lookup fails, the
+  price is hidden. A screen that invents a figure is worse than one
+  that shows nothing.
+
 What is still unexplained is why the sessions themselves disappeared
 server side roughly an hour after sign in, with the user row intact. It
 is not the time-box or the inactivity timeout, which Supabase documents
