@@ -147,6 +147,8 @@
     -->
     <string name="account_title">Your account</string>
     <string name="account_label">Signed in as</string>
+    <string name="gate_body">Sign in to open Focus.</string>
+    <string name="gate_note">Blocking keeps running while you are signed out. This screen is the app\'s front door, not the lock on your apps.</string>
     <string name="account_body">The relay runs on somebody else\'s computer, so it is the one part with an account behind it. Signing in asks Google for your email address and nothing else.</string>
     <string name="account_signin">Sign in with Google</string>
     <string name="account_signout">Sign out</string>

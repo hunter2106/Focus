@@ -85,6 +85,16 @@ data class PcUiState(
      * sends your day to somebody.
      */
     val account: Account? = null,
+
+    /**
+     * Whether the stored account has been looked at yet.
+     *
+     * Null means two different things for the first moment of a launch:
+     * nobody is signed in, and nobody has read the file. Without this
+     * the sign in screen flashes in front of somebody who is already
+     * signed in, every single time they open the app.
+     */
+    val accountRead: Boolean = false,
     val action: SyncAction = SyncAction.NOTHING,
     val message: String = "",
     val asked: Boolean = false,
@@ -120,7 +130,7 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             store.account.collectLatest { account ->
-                _state.value = _state.value.copy(account = account)
+                _state.value = _state.value.copy(account = account, accountRead = true)
             }
         }
         refreshPermission()

@@ -92,9 +92,16 @@ The phone picks the address up from the PC on its next poll, so there is
 nothing to paste. The PC tab has a field for it anyway, for the case where
 the phone has never reached the PC any other way.
 
-The relay is the only part that costs anything to run, so it is the only
-part with an account behind it. You sign in with Google on the website, in
-the phone's PC tab, or on the PC:
+Both apps are behind a sign in now: the phone and the window ask for a
+Google account before they will open. Worth being exact about what that
+does, because the two are easy to confuse. It is a door in front of the
+**interface**. It is not a door in front of the blocking: the
+accessibility service covers a blocked app, and the daemon holds its
+cgroup, whether or not anybody has signed in or any window is open.
+
+The relay is the only part that actually needs the account, because it is
+the only part that costs anything to run. You sign in with Google on the
+website, in the apps, or on the PC:
 
 ```bash
 focusctl account in
@@ -183,11 +190,11 @@ The two halves share no code. `desktop/focus/core/plan.py` mirrors
 they cannot drift apart unnoticed.
 
 ```bash
-python3 desktop/tests/run.py                # 1966 tests, no dependencies
+python3 desktop/tests/run.py                # 1978 tests, no dependencies
 ```
 
 ```bash
-cd android && ./gw :app:testDebugUnitTest   # 619 unit tests
+cd android && ./gw :app:testDebugUnitTest   # 621 unit tests
 ```
 
 ```bash

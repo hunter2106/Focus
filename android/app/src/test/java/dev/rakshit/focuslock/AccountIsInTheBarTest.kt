@@ -50,16 +50,47 @@ class AccountIsInTheBarTest {
     }
 
     @Test
-    fun `signing in is not a door in front of the app`() {
-        // Every other screen has to keep working signed out: the timer,
-        // the blocking and both local ways to the PC need no account,
-        // and a timer that asks for a Google account first is one nobody
-        // should trust.
+    fun `the app is behind the door`() {
         val main = ui("MainActivity.kt")
-        val gate = Regex("""if \(\s*(state\.)?account == null\s*\)\s*\{[^}]*return""")
-        assertFalse("the app gates itself behind signing in", gate.containsMatchIn(main))
+        assertTrue("nothing stands in front of the app", main.contains("SignInScreen(model)"))
+        assertTrue(
+            "the door does not turn on whether anybody is signed in",
+            main.contains("state.account == null"),
+        )
         for (screen in listOf("TimerScreen", "BlockedAppsScreen", "PcScreen", "SetupScreen")) {
             assertTrue("$screen stopped being reachable", main.contains("$screen()"))
         }
+    }
+
+    @Test
+    fun `the door waits until the account has been read`() {
+        // The stored account arrives from a flow, so for the first frame
+        // of every launch "nobody is signed in" and "nobody has looked"
+        // are the same value. Without telling them apart, somebody who
+        // is signed in watches the sign in screen flash past every time.
+        val main = ui("MainActivity.kt")
+        assertTrue("the door opens before the file is read", main.contains("state.accountRead"))
+        assertTrue(
+            "the read check has to come before the signed-in check",
+            main.indexOf("accountRead") < main.indexOf("state.account == null"),
+        )
+    }
+
+    @Test
+    fun `the door says the blocking does not stop`() {
+        // Somebody who signs out has not unblocked themselves: the
+        // accessibility service covers a blocked app whether or not
+        // anybody got past this screen. Saying otherwise, or saying
+        // nothing, invites them to believe they have an off switch.
+        val strings = File(
+            repoRoot(), "android/app/src/main/res/values/strings.xml",
+        ).readText()
+        val note = Regex("""<string name="gate_note">([^<]+)</string>""")
+            .find(strings)?.groupValues?.get(1)
+        assertTrue("the door makes no claim about blocking", note != null)
+        assertTrue(
+            "the door does not say the blocking keeps running: $note",
+            note!!.contains("Blocking keeps running"),
+        )
     }
 }

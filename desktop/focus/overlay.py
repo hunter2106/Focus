@@ -1054,7 +1054,42 @@ class Overlay(Gtk.Window):
         self.controls.set_opacity(1.0)
         self.controls.set_sensitive(True)
 
-        self.add(box)
+        # The door, in front of the window.
+        #
+        # A Gtk.Stack rather than showing and hiding the card, so the two
+        # cannot both be up and the window keeps one size either way. It
+        # gates the window and nothing else: the daemon is root owned,
+        # runs on its own, and holds its cgroup whether or not anybody is
+        # signed in or any window is open. This is a front door, not a
+        # lock, and it should never be mistaken for one.
+        self.gate = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.gate.set_border_width(24)
+        self.gate.get_style_context().add_class("focus-overlay")
+        gate_title = Gtk.Label(label="Focus", xalign=0.5)
+        gate_title.get_style_context().add_class("focus-task")
+        self.gate.pack_start(gate_title, False, False, 0)
+        gate_body = Gtk.Label(label="Sign in to open Focus.", xalign=0.5, wrap=True)
+        gate_body.get_style_context().add_class("focus-settings-label")
+        self.gate.pack_start(gate_body, False, False, 0)
+        self.gate_button = Gtk.Button(label="Sign in with Google")
+        self.gate_button.connect("clicked", self._on_account)
+        self.gate.pack_start(self.gate_button, False, False, 0)
+        gate_note = Gtk.Label(
+            label="Blocking keeps running while you are signed out. This is "
+                  "the window's front door, not the lock on your apps.",
+            xalign=0.5, wrap=True,
+        )
+        gate_note.get_style_context().add_class("focus-note")
+        gate_note.set_max_width_chars(NOTE_WIDTH_CHARS)
+        self.gate.pack_start(gate_note, False, False, 0)
+
+        self.doors = Gtk.Stack()
+        self.doors.add_named(box, "card")
+        self.doors.add_named(self.gate, "gate")
+        self.add(self.doors)
+        # Which side of the door the window is on is settled right after
+        # show_all, not here: a stack whose children are not visible yet
+        # has no visible child to choose.
 
         # Moved by this window rather than by the compositor. The usual way,
         # begin_move_drag(), asks the window manager to run an interactive
@@ -1527,25 +1562,38 @@ class Overlay(Gtk.Window):
         threading.Thread(target=run, daemon=True).start()
 
     def refresh_account(self) -> None:
-        """Keeps the row in step with the file, without asking the network."""
+        """
+        Keeps the row and the door in step with the file.
+
+        Which widget is up is decided on every call, not only when the
+        account changed. show_all() on the panel re-shows everything it
+        contains, including the half of this row that is meant to be
+        hidden, so a cheap early return here left both the button and
+        the badge on screen the moment somebody opened Settings. Only
+        the labels are skipped when nothing has changed.
+        """
         from .account import AccountStore
 
         session, email = AccountStore().load()
-        shown = (session is not None, email)
+        signed_in = session is not None
+        self.doors.set_visible_child_name("card" if signed_in else "gate")
+        if signed_in:
+            self.account_button.hide()
+            self.account_menu.show()
+        else:
+            self.account_button.show()
+            self.account_menu.hide()
+
+        shown = (signed_in, email)
         if shown == self._account_shown:
             return
         self._account_shown = shown
-        if session is None:
-            self.account_title.set_label("Account")
-            self.account_button.set_label("Sign in")
-            self.account_button.show()
-            self.account_menu.hide()
-        else:
-            self.account_title.set_label("Account")
+        self.account_title.set_label("Account")
+        if signed_in:
             self.account_initial.set_label((email[:1] or "?").upper())
             self.account_who.set_label(email or "signed in")
-            self.account_button.hide()
-            self.account_menu.show()
+        else:
+            self.account_button.set_label("Sign in")
 
     def refresh_phones(self, now_wall_ms_: int) -> None:
         """
@@ -2303,6 +2351,11 @@ class Overlay(Gtk.Window):
             # After show_all, which would otherwise override the fold: the
             # panel is a normal child and show_all shows every child.
             self.set_collapsed(self._collapsed)
+            # And the door, for the same reason and more sharply: show_all
+            # makes both sides of the stack visible, so it settles on the
+            # first one, which is the timer. Deciding before showing does
+            # not survive this; deciding after it does.
+            self.refresh_account()
             self._shown = True
             if not self._placed:
                 # After showing, so get_size() reports what the contents
@@ -2457,9 +2510,11 @@ class Overlay(Gtk.Window):
         # away is not a window anybody is reading a list in.
         if self.settings.get_visible():
             self.refresh_phones(wall_ms)
-            # Reads one small file and nothing else, so unlike the phones
-            # it costs nothing to do on every tick the panel is open.
-            self.refresh_account()
+        # Not only while the panel is open: this decides which side of the
+        # door the window is on, and a signed out window must not sit
+        # there showing a timer until somebody happens to open Settings.
+        # It reads one small file, so the cost is nothing.
+        self.refresh_account()
         # A session that arrived from the phone brings the task the phone
         # insisted on before it would start. Taking it as the choice here is
         # what makes the two devices credit the same hours to the same thing;
