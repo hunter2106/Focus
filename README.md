@@ -182,7 +182,7 @@ Ways out, in order:
 | `android/` | The phone app | Kotlin, Compose |
 | `desktop/` | Daemon, `focusctl`, the timer, the tracker | Python 3.10, no dependencies |
 | `extension/` | Site allowlist enforcement | Chrome MV3, no build step |
-| `cloud/` | The relay, and who is entitled to it | Supabase, Deno, SQL |
+| `cloud/` | The relay, billing, and who is entitled | Supabase, Deno, SQL |
 | `docs/` | The website | One HTML file, no build step |
 
 The two halves share no code. `desktop/focus/core/plan.py` mirrors
@@ -199,6 +199,7 @@ cd android && ./gw :app:testDebugUnitTest   # 621 unit tests
 
 ```bash
 cd extension && npm test                  # 91 tests
+node --test cloud/functions/billing/      # 23 tests, the billing decisions
 ```
 
 Each Python test module runs in its own process; GTK keeps global state that

@@ -1,0 +1,70 @@
+{
+  "_why": [
+    "The processor's vocabulary, mapped to ours, as data rather than as a",
+    "switch statement in one language.",
+    "",
+    "Three things read this: the webhook that receives events, a test that",
+    "checks the mapping covers every state the processor documents, and a",
+    "test that checks every status it maps to is one the database and the",
+    "apps actually know. A switch statement in TypeScript could be checked",
+    "by none of them.",
+    "",
+    "The states themselves are from Razorpay's own documentation, quoted in",
+    "the notes below so the next person does not have to go and look."
+  ],
+
+  "ours": ["none", "trialing", "active", "past_due", "paused", "cancelled", "expired"],
+
+  "providers": {
+    "razorpay": {
+      "event_id_header": "x-razorpay-event-id",
+      "signature_header": "x-razorpay-signature",
+      "signature": "hmac-sha256-hex-of-raw-body",
+      "occurred_at_field": "created_at",
+      "occurred_at_unit": "seconds",
+      "period_end_field": "current_end",
+      "period_end_unit": "seconds",
+      "owner_field": "notes.owner",
+
+      "states": {
+        "created":       { "ours": "none",      "note": "made, not yet authenticated or charged" },
+        "authenticated": { "ours": "active",    "note": "mandate set up and the first payment made" },
+        "active":        { "ours": "active",    "note": "billing cycle running" },
+        "pending":       { "ours": "past_due",  "grace": true,
+                           "note": "an auto charge failed and the processor is still retrying" },
+        "halted":        { "ours": "past_due",  "grace": false,
+                           "note": "retries exhausted; recoverable only if the customer changes card, so access runs out when the grace set during pending does" },
+        "paused":        { "ours": "paused",    "note": "no charges for now; what was paid for is still paid for" },
+        "cancelled":     { "ours": "cancelled", "note": "terminal, but paid up to the end of the period bought" },
+        "expired":       { "ours": "expired",   "note": "never authenticated in time" },
+        "completed":     { "ours": "expired",   "note": "ran to its end date" }
+      },
+
+      "events": [
+        "subscription.authenticated",
+        "subscription.activated",
+        "subscription.charged",
+        "subscription.completed",
+        "subscription.updated",
+        "subscription.pending",
+        "subscription.halted",
+        "subscription.cancelled",
+        "subscription.paused",
+        "subscription.resumed"
+      ]
+    }
+  },
+
+  "grace_days": 7,
+  "_grace_why": [
+    "How long a failed payment keeps access while the processor retries.",
+    "",
+    "Razorpay does not publish its retry schedule, so this is not derived",
+    "from it. Seven days is chosen to cover the common causes of a failed",
+    "renewal that are not somebody deciding to stop paying: a card expiring",
+    "at month end, a bank asking for an extra authentication step, a",
+    "balance that arrives with a salary. Cutting access on the first",
+    "failure turns all of those into support tickets from people who",
+    "intended to pay and mostly still will."
+  ]
+}
