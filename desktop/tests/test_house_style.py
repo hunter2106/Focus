@@ -147,6 +147,24 @@ class AWindowTestNeverReadsTheRealHome(unittest.TestCase):
         root = repo_root() / "desktop" / "tests"
         return sorted(path for path in root.glob("test_*.py"))
 
+    def _body(self, lines, start):
+        """
+        One setUp, ending where it ends.
+
+        Was a flat forty lines, which ran past the end of short setUps
+        and into the tests below them. A setUp that isolates nothing and
+        builds nothing was flagged for an Overlay() in the next method
+        along, and the honest fix for that is a bounded block, not a
+        looser rule.
+        """
+        indent = len(lines[start]) - len(lines[start].lstrip())
+        body = [lines[start]]
+        for line in lines[start + 1:]:
+            if line.strip() and (len(line) - len(line.lstrip())) <= indent:
+                break
+            body.append(line)
+        return "\n".join(body)
+
     def test_every_setup_that_builds_a_window_isolates_the_home(self):
         offenders = []
         for path in self._sources():
@@ -154,7 +172,12 @@ class AWindowTestNeverReadsTheRealHome(unittest.TestCase):
             for number, line in enumerate(lines):
                 if line.strip() != "def setUp(self):":
                     continue
-                block = "\n".join(lines[number:number + 40])
+                block = self._body(lines, number)
+                # super().setUp() counts: it runs a parent setUp, and a
+                # window test whose parent does not isolate is caught by
+                # the parent's own entry in this same scan.
+                if "super().setUp()" in block:
+                    continue
                 if "Overlay(" in block and "isolate_home(self)" not in block:
                     offenders.append(f"{path.name}:{number + 1}")
         self.assertEqual(

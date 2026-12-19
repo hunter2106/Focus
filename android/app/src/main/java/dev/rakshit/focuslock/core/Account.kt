@@ -38,6 +38,20 @@ const val ACCOUNT_REDIRECT = "focus://auth"
 const val ACCOUNT_PROJECT = "https://cldgjoksfrezetafghct.supabase.co"
 const val ACCOUNT_KEY = "sb_publishable_whnkB3RQzaA7NuqcpY0Fng_clIGR0VW"
 
+/**
+ * Whether signing in is required to open the app at all.
+ *
+ * Off while Focus itself is being built. The gate is still here, whole
+ * and tested both ways: a signed out phone shows the normal screen
+ * instead of the sign in one, and that is the only difference. Flip
+ * this to true to put the door back.
+ *
+ * Nothing about the relay changes either way. The relay asks the
+ * database who is entitled, and an unsigned phone has no token to send
+ * it, so turning this off opens the app and not the relay.
+ */
+const val GATE = false
+
 /** A signed in session, as much of one as this app ever holds. */
 data class Session(
     val access: String,

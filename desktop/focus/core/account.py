@@ -37,6 +37,22 @@ ACCOUNT_PROJECT = "https://cldgjoksfrezetafghct.supabase.co"
 #: and opens nothing on its own; the row level policies do that work.
 ACCOUNT_KEY = "sb_publishable_whnkB3RQzaA7NuqcpY0Fng_clIGR0VW"
 
+#: Whether signing in is required to open the app at all.
+#:
+#: Off while Focus itself is being built. The gate is still here, whole
+#: and tested both ways: a signed out window shows the card instead of
+#: the sign in door, and that is the only difference. Flip this to True
+#: to put the door back.
+#:
+#: A flag rather than deleted code, because the gate took a while to
+#: get right (the stack has to be settled after show_all(), not before)
+#: and writing it a second time would mean finding that out again.
+#:
+#: Nothing about the relay changes either way. The relay asks the
+#: database who is entitled, and an unsigned window has no token to
+#: send it, so turning this off opens the window and not the relay.
+GATE = False
+
 #: Where the browser comes back to.
 #:
 #: A fixed port, not a free one. The project has to list this address

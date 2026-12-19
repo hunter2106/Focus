@@ -50,12 +50,34 @@ class AccountIsInTheBarTest {
     }
 
     @Test
-    fun `the app is behind the door`() {
+    fun `the door is switched off while the app is being built`() {
+        // Off, not gone. The gate is still wired and still tested; a
+        // signed out phone simply opens onto the normal screen. One
+        // line turns it back on.
+        val account = File(
+            repoRoot(),
+            "android/app/src/main/java/dev/rakshit/focuslock/core/Account.kt",
+        ).readText()
+        assertTrue("the phone gate is on", account.contains("const val GATE = false"))
+
+        val desktop = File(repoRoot(), "desktop/focus/core/account.py").readText()
+        assertTrue(
+            "the two apps disagree about whether the door is shut",
+            desktop.contains("GATE = False"),
+        )
+    }
+
+    @Test
+    fun `the app is behind the door when the door is on`() {
         val main = ui("MainActivity.kt")
         assertTrue("nothing stands in front of the app", main.contains("SignInScreen(model)"))
         assertTrue(
             "the door does not turn on whether anybody is signed in",
             main.contains("state.account == null"),
+        )
+        assertTrue(
+            "the door ignores the flag, so it cannot be switched off",
+            main.contains("GATE && state.account == null"),
         )
         for (screen in listOf("TimerScreen", "BlockedAppsScreen", "PcScreen", "SetupScreen")) {
             assertTrue("$screen stopped being reachable", main.contains("$screen()"))

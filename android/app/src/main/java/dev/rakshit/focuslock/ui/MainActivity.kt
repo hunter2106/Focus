@@ -32,6 +32,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.LaunchedEffect
 import dev.rakshit.focuslock.R
+import dev.rakshit.focuslock.core.GATE
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
@@ -112,7 +113,11 @@ private fun FocusApp() {
         Surface(modifier = Modifier.fillMaxSize()) {}
         return
     }
-    if (state.account == null) {
+    // The door is only in the way when it is switched on. Off, a signed
+    // out phone opens straight onto the normal screen, and the one
+    // thing that still needs an account, the relay, says so itself
+    // rather than being guessed at from here.
+    if (GATE && state.account == null) {
         Surface(modifier = Modifier.fillMaxSize()) { SignInScreen(model) }
         return
     }

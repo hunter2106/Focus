@@ -1619,9 +1619,15 @@ class Overlay(Gtk.Window):
         """
         from .account import AccountStore
 
+        from .core.account import GATE
+
         session, email = AccountStore().load()
         signed_in = session is not None
-        self.doors.set_visible_child_name("card" if signed_in else "gate")
+        # The door is only in the way when it is switched on. Off, a
+        # signed out window opens straight onto the card, and the one
+        # thing that still needs an account, the relay, says so itself
+        # rather than being guessed at from here.
+        self.doors.set_visible_child_name("card" if signed_in or not GATE else "gate")
         if signed_in:
             self.account_button.hide()
             self.account_menu.show()

@@ -114,6 +114,14 @@ your own network work with no internet and no Google. Nothing is refused
 yet, because there is nothing to buy yet. `cloud/README.md` says what the
 relay is, what it costs, what it knows about you, and where the gate is.
 
+Both apps can be put behind that sign in, and for now they are not. `GATE`
+in `desktop/focus/core/account.py` and `android/.../core/Account.kt` ships
+`False` while Focus itself is being built, so a signed out window and a
+signed out phone open straight onto the timer. The door is still there and
+still tested both ways; one line in each turns it back on. The relay is
+unaffected either way, because it asks the database who is entitled and an
+unsigned app has no token to send it.
+
 ## Using it
 
 The floating timer is the app: the clock, the blocks, the day's bars, and a
@@ -190,11 +198,11 @@ The two halves share no code. `desktop/focus/core/plan.py` mirrors
 they cannot drift apart unnoticed.
 
 ```bash
-python3 desktop/tests/run.py                # 2065 tests, no dependencies
+python3 desktop/tests/run.py                # 2078 tests, no dependencies
 ```
 
 ```bash
-cd android && ./gw :app:testDebugUnitTest   # 648 unit tests
+cd android && ./gw :app:testDebugUnitTest   # 649 unit tests
 ```
 
 ```bash

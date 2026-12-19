@@ -10,6 +10,7 @@ and the other is never hidden.
 Needs a display, so it skips where there is none.
 """
 
+import pathlib
 import os
 import tempfile
 import unittest
@@ -121,14 +122,27 @@ if __name__ == "__main__":
 @unittest.skipUnless(have_display(), "needs a display")
 class TheWindowHasADoor(TheWindowShowsTheAccount):
     """
-    The window is gated behind signing in.
+    The window is gated behind signing in, when the gate is switched on.
 
     What it gates is worth being exact about, because the two are easy
     to confuse: it is a door in front of the **window**, not in front of
     the blocking. The daemon is root owned, runs on its own, and holds
     its cgroup whether or not anybody is signed in or any window is
     open. Nothing here is a security boundary.
+
+    These all run with GATE forced on, whatever it is shipping as. The
+    gate is off while Focus itself is being built, and a test suite
+    that went quiet the moment somebody flipped a flag would be no use
+    on the day it gets flipped back.
     """
+
+    def setUp(self):
+        super().setUp()
+        from unittest import mock
+        from focus.core import account as account_core
+        patch = mock.patch.object(account_core, "GATE", True)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def test_signed_out_the_window_shows_the_door_and_not_the_timer(self):
         self.window.refresh_account()
@@ -202,6 +216,88 @@ class TheWindowHasADoor(TheWindowShowsTheAccount):
         walk(self.window.gate)
         words = " ".join(said).lower()
         self.assertIn("blocking keeps running", words)
+
+
+@unittest.skipUnless(have_display(), "needs a display")
+class TheDoorCanBeTakenOffItsHinges(TheWindowShowsTheAccount):
+    """
+    With the gate off, which is how Focus ships while it is being
+    built, a signed out window opens straight onto the timer.
+
+    Worth its own tests rather than trusting the flag by eye: the
+    failure mode is a window nobody can open, found by launching it.
+    """
+
+    def setUp(self):
+        super().setUp()
+        from unittest import mock
+        from focus.core import account as account_core
+        patch = mock.patch.object(account_core, "GATE", False)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_signed_out_the_window_opens_anyway(self):
+        self.window.refresh_account()
+        self.assertEqual("card", self.window.doors.get_visible_child_name())
+
+    def test_signed_in_is_no_different(self):
+        self.signed_in()
+        self.assertEqual("card", self.window.doors.get_visible_child_name())
+
+    def test_the_first_showing_opens_onto_the_timer(self):
+        # The path the window actually takes on launch, not a call by
+        # hand: show_all settles the stack, and this is where a gate
+        # bug hides.
+        from focus.store import SessionStore
+        from focus.core.display import overlay_state
+
+        fresh = self.overlay_module.Overlay(SessionStore(self.box / "open.json"))
+        self.addCleanup(fresh.destroy)
+        fresh.troubles = self.window.troubles
+        quiet_senders(fresh)
+        fresh.apply(overlay_state(None, 0, 1))
+        self.assertEqual("card", fresh.doors.get_visible_child_name(),
+                         "the window is shut with the gate switched off")
+
+    def test_signing_in_is_still_offered(self):
+        # Off is not gone. Somebody who wants the relay still needs an
+        # account, and the row is how they get one.
+        self.window.refresh_account()
+        self.assertTrue(self.window.account_button.get_visible(),
+                        "there is no way to sign in at all any more")
+
+
+class TheGateIsOneFlag(unittest.TestCase):
+    """
+    It ships off, and turning it on is one line.
+
+    The gate took a while to get right, so it is switched off rather
+    than deleted. A test that says which, and that both halves are
+    still wired, is what stops "for now" becoming "gone".
+    """
+
+    def test_it_is_off_in_both_apps(self):
+        from focus.core.account import GATE
+        self.assertFalse(GATE, "the desktop gate is on")
+        kt = (pathlib.Path(__file__).resolve().parents[2]
+              / "android/app/src/main/java/dev/rakshit/focuslock/core/Account.kt")
+        self.assertIn("const val GATE = false", kt.read_text(),
+                      "the phone gate is on while the desktop one is off")
+
+    def test_the_door_is_still_there_to_switch_on(self):
+        import inspect
+        from focus import overlay
+        source = inspect.getsource(overlay.Overlay)
+        self.assertIn('self.doors.add_named(self.gate, "gate")',
+                      source, "the gate was deleted rather than switched off")
+        body = inspect.getsource(overlay.Overlay.refresh_account)
+        self.assertIn("GATE", body, "the window no longer reads the flag")
+
+    def test_both_apps_read_the_flag_in_one_place(self):
+        root = pathlib.Path(__file__).resolve().parents[2]
+        kt = (root / "android/app/src/main/java/dev/rakshit/focuslock/ui/MainActivity.kt")
+        self.assertIn("if (GATE && state.account == null)", kt.read_text(),
+                      "the phone does not consult the flag")
 
 
 @unittest.skipUnless(have_display(), "needs a display")
