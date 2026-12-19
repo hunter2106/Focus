@@ -1476,7 +1476,7 @@ class Overlay(Gtk.Window):
         self.billing_buy = Gtk.Button(label="Subscribe")
         self.billing_buy.connect("clicked", self._on_checkout)
         billing_row.pack_start(self.billing_buy, False, False, 0)
-        self.billing_manage = Gtk.Button(label="Manage billing")
+        self.billing_manage = Gtk.Button(label="Cancel subscription")
         self.billing_manage.set_relief(Gtk.ReliefStyle.NONE)
         self.billing_manage.connect("clicked", self._on_portal)
         billing_row.pack_start(self.billing_manage, False, False, 0)
@@ -1705,17 +1705,71 @@ class Overlay(Gtk.Window):
         self._open(url)
 
     def _on_portal(self, _button) -> None:
-        # The processor hosts this one. Cancelling, changing a card and
-        # downloading an invoice are its pages, not ours: building our
-        # own would mean holding card details to show them.
-        from .core.account import PORTAL_URL
-        if not PORTAL_URL.strip():
-            self.troubles.say(
-                "Managing a subscription happens on the processor's own page, "
-                "and there is no processor wired up yet."
-            )
+        """
+        Cancel, after asking.
+
+        Razorpay publishes no page a customer can be sent to, so this is
+        ours to run rather than a link. It asks first: cancelling is the
+        one thing on this screen the processor will not undo, in its own
+        words, "Once cancelled, you cannot renew or reactivate it."
+        """
+        from .core.billing import describe
+
+        shown = describe(self._billing, lambda at: time.strftime(
+            "%-d %B %Y", time.localtime(at / 1000)))
+        if not shown.can_stop:
+            self.troubles.say("There is nothing to cancel.")
             return
-        self._open(PORTAL_URL)
+
+        ends = ""
+        if self._billing is not None and self._billing.current_period_end:
+            ends = time.strftime(
+                "%-d %B %Y", time.localtime(self._billing.current_period_end / 1000))
+        ask = Gtk.MessageDialog(
+            transient_for=self, modal=True,
+            message_type=Gtk.MessageType.QUESTION,
+            buttons=Gtk.ButtonsType.NONE,
+            text="Cancel this subscription?",
+        )
+        ask.format_secondary_text(
+            (f"The relay keeps working until {ends}, which you have already paid for. "
+             if ends else "You keep what you have already paid for. ")
+            + "After that it stops, and it cannot be restarted: you would subscribe "
+            + "again from the beginning."
+        )
+        ask.add_button("Keep it", Gtk.ResponseType.CANCEL)
+        stop = ask.add_button("Cancel subscription", Gtk.ResponseType.OK)
+        stop.get_style_context().add_class("destructive-action")
+        # The safe answer is the one focused, so a stray return key does
+        # not end somebody's subscription.
+        ask.set_default_response(Gtk.ResponseType.CANCEL)
+        answered = ask.run()
+        ask.destroy()
+        if answered != Gtk.ResponseType.OK:
+            return
+
+        self.billing_manage.set_sensitive(False)
+        threading.Thread(target=self._ask_stop, daemon=True).start()
+
+    def _ask_stop(self) -> None:
+        from .account import AccountStore, fresh, stop_subscription
+
+        session, _ = fresh(AccountStore(), int(clock.time() * 1000))
+        if session is None:
+            GLib.idle_add(self._stop_done, False, "Sign in first.")
+            return
+        stopped, trouble = stop_subscription(session.access)
+        GLib.idle_add(self._stop_done, stopped, trouble)
+
+    def _stop_done(self, stopped: bool, trouble: str) -> None:
+        self.billing_manage.set_sensitive(True)
+        if not stopped:
+            self.troubles.say(trouble)
+            return
+        # The webhook writes the row, not this. Asking again is how the
+        # screen catches up, and it is the same path every other refresh
+        # takes rather than a second idea of what the row now says.
+        self.refresh_billing()
 
     def _open(self, where: str) -> None:
         """
@@ -1814,7 +1868,7 @@ class Overlay(Gtk.Window):
             self.billing_buy.show()
         else:
             self.billing_buy.hide()
-        if shown.can_manage and self._billing is not None:
+        if shown.can_stop and self._billing is not None:
             self.billing_manage.show()
         else:
             self.billing_manage.hide()

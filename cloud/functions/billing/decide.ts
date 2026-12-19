@@ -55,6 +55,14 @@ export interface Seen {
   grace: boolean;
   customer: string | null;
   subscription: string | null;
+  /**
+   * Cancelled, but still running to the end of what was paid for.
+   *
+   * Razorpay keeps the status at "active" in this case and raises a
+   * flag, so a reader that only looks at the status sees a healthy
+   * subscription and tells somebody they renew on the day they stop.
+   */
+  endsAtPeriodEnd: boolean;
 }
 
 export interface Unreadable { error: string; }
@@ -98,6 +106,8 @@ export function readRazorpay(
     grace: known.grace === true,
     customer: subscription.customer_id ?? null,
     subscription: subscription.id ?? null,
+    // Razorpay sends 1 and 0 here, not true and false.
+    endsAtPeriodEnd: Boolean(subscription[map.cancel_at_cycle_end_field]),
   };
 }
 
@@ -150,9 +160,15 @@ export function decide(current: Current | null, seen: Seen, nowMs: number): Deci
       provider_subscription: seen.subscription,
       current_period_end: seen.periodEndMs === null
         ? null : new Date(seen.periodEndMs).toISOString(),
-      // Cancelled and paused both mean no more money is coming while
-      // the period already bought is still theirs.
-      cancel_at_period_end: seen.status === "cancelled" || seen.status === "paused",
+      // Exactly what the name says: this subscription will not renew.
+      //
+      // Paused is deliberately NOT in here, though it was. A pause can
+      // be resumed, so a paused subscription has not stopped renewing,
+      // and it can still be cancelled. Treating the two as one thing
+      // made the screens offer to cancel a pause and then refuse it.
+      // What a paused subscription has already paid for is kept by
+      // is_entitled(), which handles paused on its own.
+      cancel_at_period_end: seen.status === "cancelled" || seen.endsAtPeriodEnd,
       grace_until: graceUntil,
       last_event_at: new Date(seen.occurredAtMs).toISOString(),
     },

@@ -12,7 +12,6 @@ import dev.rakshit.focuslock.core.signInUrl
 import dev.rakshit.focuslock.core.usable
 import dev.rakshit.focuslock.core.worthRenewing
 import dev.rakshit.focuslock.core.BillingRow
-import dev.rakshit.focuslock.core.PORTAL_URL
 import dev.rakshit.focuslock.core.Plan
 import dev.rakshit.focuslock.core.Renewal
 import dev.rakshit.focuslock.core.renewable
@@ -109,6 +108,8 @@ data class PcUiState(
     val chosen: String = "",
     /** True while the relay is being asked for a payment link. */
     val starting: Boolean = false,
+    /** True while a cancellation is in flight. */
+    val stopping: Boolean = false,
     /** True while waiting for a payment to come back from the processor. */
     val confirming: Boolean = false,
     val action: SyncAction = SyncAction.NOTHING,
@@ -266,21 +267,35 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Off to the processor's own page to stop paying, or change a card.
+     * Cancel, at the end of what was paid for.
      *
-     * Cancelling, changing a card and downloading an invoice are its
-     * pages, not ours: building our own would mean holding card details
-     * to show them.
+     * Razorpay publishes no page a customer can be sent to, so this is
+     * ours to run rather than a link. The screen asks first: cancelling
+     * is the one thing here the processor will not undo, in its own
+     * words, "Once cancelled, you cannot renew or reactivate it."
      */
-    fun openPortal(context: android.content.Context) {
-        if (PORTAL_URL.isBlank()) {
-            say(
-                "Managing a subscription happens on the processor's own page, " +
-                    "and there is no processor wired up yet.",
-            )
-            return
+    fun stopSubscription() {
+        if (_state.value.stopping) return
+        _state.value = _state.value.copy(stopping = true)
+        viewModelScope.launch {
+            val held = store.accountNow()
+            if (held == null) {
+                _state.value = _state.value.copy(stopping = false)
+                say("Sign in first.")
+                return@launch
+            }
+            val trouble = AccountApi.stopSubscription(held.session.access)
+            _state.value = _state.value.copy(stopping = false)
+            if (trouble.isNotBlank()) {
+                say(trouble)
+                return@launch
+            }
+            // The webhook writes the row, not this. Asking again is how
+            // the screen catches up, and it is the same path every
+            // other refresh takes rather than a second idea of what the
+            // row now says.
+            loadBilling(held.session.access)
         }
-        leaveFor(context, PORTAL_URL)
     }
 
     /**

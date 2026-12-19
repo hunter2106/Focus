@@ -57,6 +57,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.rakshit.focuslock.core.describeBilling
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.RadioButton
 import dev.rakshit.focuslock.core.money
 import dev.rakshit.focuslock.core.per
@@ -316,11 +317,13 @@ fun PcScreen() {
                     //
                     // Every word of state here is the database's
                     // answer, fetched once and shown; the phone has no
-                    // opinion about whether somebody is paid up. The
-                    // buttons leave for the processor's own page,
+                    // opinion about whether somebody is paid up.
+                    // Subscribing leaves for the processor's own page,
                     // because a card number should never touch this
                     // app, and the cheapest way to stay out of scope
-                    // for that is to never be in the path.
+                    // for that is to never be in the path. Cancelling
+                    // does not: the processor publishes no page for it,
+                    // so the relay does it with our own keys.
                     if (account != null) {
                         val billing = state.billing
                         val shown = remember(billing) {
@@ -355,6 +358,44 @@ fun PcScreen() {
                             },
                             style = MaterialTheme.typography.bodySmall,
                         )
+                        // Asked before cancelling: it is the one thing on
+                        // this screen the processor will not undo, in its
+                        // own words, "Once cancelled, you cannot renew or
+                        // reactivate it."
+                        var asking by remember { mutableStateOf(false) }
+                        if (asking) {
+                            val ends = billing?.currentPeriodEnd?.let { at ->
+                                java.text.DateFormat
+                                    .getDateInstance(java.text.DateFormat.LONG)
+                                    .format(java.util.Date(at))
+                            }
+                            AlertDialog(
+                                onDismissRequest = { asking = false },
+                                title = { Text(stringResource(R.string.billing_stop_title)) },
+                                text = {
+                                    Text(
+                                        if (ends != null) {
+                                            stringResource(R.string.billing_stop_until, ends)
+                                        } else {
+                                            stringResource(R.string.billing_stop_plain)
+                                        },
+                                    )
+                                },
+                                confirmButton = {
+                                    TextButton(onClick = {
+                                        asking = false
+                                        model.stopSubscription()
+                                    }) {
+                                        Text(stringResource(R.string.billing_stop_yes))
+                                    }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { asking = false }) {
+                                        Text(stringResource(R.string.billing_stop_no))
+                                    }
+                                },
+                            )
+                        }
                         if (billing != null && !state.confirming) {
                             if (shown.showPrice) {
                                 // One row per term, with the saving worked
@@ -405,8 +446,11 @@ fun PcScreen() {
                                     )
                                 }
                             }
-                            if (shown.canManage) {
-                                OutlinedButton(onClick = { model.openPortal(context) }) {
+                            if (shown.canStop) {
+                                OutlinedButton(
+                                    onClick = { asking = true },
+                                    enabled = !state.stopping,
+                                ) {
                                     Text(stringResource(R.string.billing_manage))
                                 }
                             }

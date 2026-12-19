@@ -895,10 +895,11 @@ class TheAccountPanelSaysWhatTheDatabaseKnows(unittest.TestCase):
         ends up being offered Subscribe and Manage at once.
         """
         style = PAGE[PAGE.index("<style>"):PAGE.index("</style>")]
-        # The three the database never holds but the screen passes
-        # through: before the answer arrives, and while a payment is
-        # being confirmed.
-        for state in self.statuses() | {"signed-out", "loading", "confirming"}:
+        # The four the database never holds but the screen passes
+        # through: before the answer arrives, while a payment is being
+        # confirmed, and an active subscription that is set to stop,
+        # which the processor reports as active with a flag.
+        for state in self.statuses() | {"signed-out", "loading", "confirming", "ending"}:
             with self.subTest(state=state):
                 self.assertIn(f'data-state="{state}"', style,
                               "no rule decides what this state shows")
@@ -945,9 +946,36 @@ class TheAccountPanelSaysWhatTheDatabaseKnows(unittest.TestCase):
         # state for the gap, somebody who has just paid is told they
         # have no subscription.
         script = PAGE[PAGE.index('id="account-config"'):]
-        self.assertIn("async function confirm(", script)
+        self.assertIn("async function awaitPayment(", script)
         self.assertIn("'confirming'", script)
         self.assertIn("paid", script, "nothing notices the return from checkout")
+
+    def test_the_page_does_not_shadow_the_browsers_own_confirm(self):
+        """
+        The polling function used to be called confirm(), which shadows
+        window.confirm. The cancel dialog called it and got the poller
+        instead of a question, which is a confirmation that silently
+        never asks.
+        """
+        script = PAGE[PAGE.index('id="account-config"'):]
+        self.assertNotIn("function confirm(", script,
+                         "something here shadows window.confirm")
+        self.assertIn("window.confirm(", script,
+                      "the cancel dialog does not use the browser's own confirm")
+
+    def test_cancelling_asks_first_and_says_what_is_kept(self):
+        script = PAGE[PAGE.index('id="account-config"'):]
+        body = script[script.index("async function stopSubscription"):]
+        body = body[:body.index(".addEventListener('click', stopSubscription)")]
+        self.assertIn("window.confirm(", body, "it cancels without asking")
+        self.assertIn("already paid for", body,
+                      "the question does not say what is kept")
+        self.assertIn("cannot be restarted", body,
+                      "the question does not say it is one way")
+        # And the subscription is never named from the page.
+        for leak in ("subscription_id", "provider_subscription", "sub_"):
+            with self.subTest(field=leak):
+                self.assertNotIn(leak, body, "the page is naming the subscription itself")
 
     def test_the_subscribe_button_admits_there_is_nothing_behind_it(self):
         # The worst outcome here is a button that looks like it takes money

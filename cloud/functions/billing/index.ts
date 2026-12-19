@@ -28,6 +28,7 @@ import { decide, readRazorpay, signatureIsGood } from "./decide.ts";
 import {
   RAZORPAY_API, basicAuth, mayStart, readStart, subscriptionBody,
 } from "./checkout.ts";
+import { cancelBody, cancelUrl, mayStop, readStop } from "./cancel.ts";
 
 const db = createClient(
   Deno.env.get("SUPABASE_URL")!,
@@ -164,6 +165,66 @@ async function checkout(request: Request): Promise<Response> {
   return json(200, { url: started.url });
 }
 
+/**
+ * Stop a subscription at the end of what was paid for.
+ *
+ * Razorpay publishes no page a customer can be sent to, so the app's
+ * "Manage" button lands here instead. Same rule as checkout: the
+ * account comes from the token, never from the body, or one person
+ * could cancel another's subscription by naming it.
+ */
+async function cancel(request: Request): Promise<Response> {
+  const offered = request.headers.get("authorization") ?? "";
+  if (!offered.toLowerCase().startsWith("bearer ")) {
+    return json(401, { error: "sign in first" });
+  }
+  const { data: who, error: badToken } = await db.auth.getUser(offered.slice(7));
+  if (badToken || !who.user) return json(401, { error: "sign in first" });
+  const owner = who.user.id;
+
+  const keyId = Deno.env.get("RAZORPAY_KEY_ID");
+  const keySecret = Deno.env.get("RAZORPAY_KEY_SECRET");
+  if (!keyId || !keySecret) {
+    return json(503, { error: "no payment processor is wired up yet" });
+  }
+
+  // The row is found by the owner from the token. The subscription id
+  // is read out of it, never accepted from the caller.
+  const { data: holding } = await db
+    .from("subscriptions")
+    .select("status, provider_subscription, cancel_at_period_end")
+    .eq("owner", owner)
+    .maybeSingle();
+
+  const stopping = mayStop(holding);
+  if (stopping.what === "refused") return json(409, { error: stopping.why });
+
+  let answer: Response;
+  try {
+    answer = await fetch(cancelUrl(stopping.subscription), {
+      method: "POST",
+      headers: {
+        "authorization": basicAuth(keyId, keySecret),
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(cancelBody()),
+    });
+  } catch {
+    return json(502, { error: "could not reach the payment processor" });
+  }
+
+  const said = await answer.json().catch(() => null);
+  const stopped = readStop(answer.status, said);
+  if (stopped.what === "refused") return json(502, { error: stopped.why });
+
+  // The webhook will write the row, and it is the only thing that
+  // does: two writers for one fact is how they come to disagree. But
+  // the processor's event and this reply are two journeys and this one
+  // usually wins, so the screen is told what to expect rather than
+  // left to poll a row that still says "renews".
+  return json(200, { ok: true, endsAtPeriodEnd: stopped.endsAtPeriodEnd });
+}
+
 Deno.serve(async (request) => {
   const url = new URL(request.url);
   const route = url.pathname.replace(/^\/billing/, "").replace(/\/+$/, "") || "/";
@@ -179,6 +240,7 @@ Deno.serve(async (request) => {
   if (route === "/health") return json(200, { ok: true });
 
   if (route === "/checkout" && request.method === "POST") return await checkout(request);
+  if (route === "/cancel" && request.method === "POST") return await cancel(request);
 
   const match = route.match(/^\/webhook\/([a-z0-9_-]+)$/);
   if (!match || request.method !== "POST") return json(404, { error: "no such route" });

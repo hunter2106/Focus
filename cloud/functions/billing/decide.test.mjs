@@ -205,14 +205,29 @@ test('recovering clears the grace window', () => {
   assert.equal(row.grace_until, null, 'a paid up subscription kept a grace window');
 });
 
-test('cancelling and pausing both mean no more money, period still theirs', () => {
+test('cancelling and pausing both keep the period already paid for', () => {
   for (const [state, ours] of [['cancelled', 'cancelled'], ['paused', 'paused']]) {
     const { header, body } = event({ status: state });
     const { row } = decide(null, readRazorpay(header, body, NOW), NOW);
     assert.equal(row.status, ours);
-    assert.equal(row.cancel_at_period_end, true, `${state} did not stop the renewal`);
     assert.ok(row.current_period_end, `${state} threw away the period already paid for`);
   }
+});
+
+test('a pause is not a cancellation, however alike they look', () => {
+  // Both stop the money for now and both keep what was paid for, which
+  // is why they were once treated as one thing. But a pause can be
+  // resumed, so a paused subscription has not stopped renewing and can
+  // still be cancelled. Conflating them made every screen offer to
+  // cancel a pause and then refuse it.
+  const paused = decide(null, readRazorpay(...Object.values(event({ status: 'paused' })), NOW), NOW);
+  assert.equal(paused.row.cancel_at_period_end, false,
+               'a pause is recorded as having stopped renewing');
+
+  const cancelled = decide(null,
+    readRazorpay(...Object.values(event({ status: 'cancelled' })), NOW), NOW);
+  assert.equal(cancelled.row.cancel_at_period_end, true,
+               'a cancellation is not recorded as stopping');
 });
 
 // ------------------------------------------------- the whole sequence
@@ -309,4 +324,60 @@ test('the browser can reach checkout, and only from known pages', () => {
             'any page on the internet may start a subscription');
   assert.ok(shell.includes('"vary": "Origin"'),
             'a cache could hand one origin the reply meant for another');
+});
+
+// ------------------------------- cancelled, but still running
+
+const stillRunning = (over = {}) => ({
+  event: 'subscription.updated',
+  created_at: 1_700_000_000,
+  payload: { subscription: { entity: {
+    id: 'sub_1', status: 'active', current_end: 1_800_000_000,
+    notes: { owner: OWNER }, ...over,
+  } } },
+});
+
+test('a subscription cancelled at cycle end is not reported as renewing', () => {
+  // Razorpay keeps the status "active" and raises a flag instead. A
+  // reader that looks only at the status tells somebody they renew on
+  // the very day they stop, which is the one sentence a billing screen
+  // must never get backwards.
+  const seen = readRazorpay(() => 'evt_1', stillRunning({ cancel_at_cycle_end: 1 }), NOW);
+  assert.equal(seen.endsAtPeriodEnd, true);
+  const got = decide(null, seen, NOW);
+  assert.equal(got.row.status, 'active');
+  assert.equal(got.row.cancel_at_period_end, true,
+               'the row says this subscription renews when it ends');
+});
+
+test('an ordinary active subscription still renews', () => {
+  const seen = readRazorpay(() => 'evt_1', stillRunning({ cancel_at_cycle_end: 0 }), NOW);
+  assert.equal(seen.endsAtPeriodEnd, false);
+  assert.equal(decide(null, seen, NOW).row.cancel_at_period_end, false);
+});
+
+test('the flag is read as a number, because that is what Razorpay sends', () => {
+  // 0 and 1, not false and true. Taken straight through, 0 would be
+  // falsy and work by accident while "0" would not.
+  for (const [sent, expected] of [[1, true], [0, false], [undefined, false]]) {
+    const seen = readRazorpay(() => 'e', stillRunning({ cancel_at_cycle_end: sent }), NOW);
+    assert.equal(seen.endsAtPeriodEnd, expected, `sent ${sent}`);
+  }
+});
+
+test('a cancelled subscription keeps saying it ends', () => {
+  const seen = readRazorpay(() => 'e', stillRunning({ status: 'cancelled' }), NOW);
+  assert.equal(decide(null, seen, NOW).row.cancel_at_period_end, true);
+});
+
+test('the flag alone is enough, whatever status it rides on', () => {
+  // It can arrive on a freshly authenticated subscription or on one
+  // whose payment is being retried, not only on an active one. These
+  // are the processor's own words, from states.json; a status it does
+  // not use would be refused by the reader before it got here.
+  for (const status of ['active', 'authenticated', 'pending']) {
+    const seen = readRazorpay(() => 'e',
+      stillRunning({ status, cancel_at_cycle_end: 1 }), NOW);
+    assert.equal(decide(null, seen, NOW).row.cancel_at_period_end, true, status);
+  }
 });

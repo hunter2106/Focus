@@ -60,7 +60,7 @@ class WhatTheScreenSays(unittest.TestCase):
         got = describe(None, ON_THE)
         self.assertEqual("Off", got.head)
         self.assertTrue(got.can_subscribe)
-        self.assertFalse(got.can_manage)
+        self.assertFalse(got.can_stop)
 
     def test_an_active_subscription_says_when_it_renews(self):
         got = shown("active")
@@ -257,3 +257,69 @@ class TheSavingIsArithmeticNotAClaim(unittest.TestCase):
         free = self.plan(0, "month")
         yearly = self.plan(99900, "year")
         self.assertEqual(0, saving(yearly, [free, yearly]))
+
+
+class StoppingAgreesWithTheRelay(unittest.TestCase):
+    """
+    can_stop here and mayStop() in cloud/functions/billing/cancel.ts
+    decide the same thing in two languages. A button that offers to
+    cancel something the relay will refuse is a button that can only
+    produce an error, and the only way anybody finds out is by pressing
+    it on their own subscription.
+    """
+
+    def setUp(self):
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parents[2]
+        self.cancel = (root / "cloud/functions/billing/cancel.ts").read_text()
+
+    def shown(self, status, cancelling=False, entitled=True):
+        from focus.core.billing import Billing, describe
+        return describe(
+            Billing(status=status, current_period_end=1_900_000_000_000,
+                    entitled=entitled, cancel_at_period_end=cancelling),
+            lambda at: "the date",
+        )
+
+    def test_the_statuses_the_relay_refuses_offer_no_button(self):
+        # ALREADY_OVER in cancel.ts, read rather than retyped.
+        listed = self.cancel[self.cancel.index("ALREADY_OVER = ["):]
+        listed = listed[: listed.index("]")]
+        over = [word.strip().strip('"\'') for word in listed.split("[")[1].split(",")]
+        over = [word for word in over if word]
+        self.assertTrue(over, "ALREADY_OVER could not be read from cancel.ts")
+        for status in over:
+            with self.subTest(status=status):
+                self.assertFalse(self.shown(status).can_stop,
+                                 f"{status} is offered a cancel the relay refuses")
+
+    def test_a_subscription_already_stopping_offers_no_button(self):
+        # The relay refuses this one too, by cancel_at_period_end.
+        self.assertIn("holding.cancel_at_period_end", self.cancel)
+        for status in ("active", "trialing", "past_due", "paused"):
+            with self.subTest(status=status):
+                self.assertFalse(self.shown(status, cancelling=True).can_stop,
+                                 f"{status} set to stop is offered a second cancel")
+
+    def test_a_live_subscription_does_offer_the_button(self):
+        for status in ("active", "trialing", "past_due", "paused"):
+            with self.subTest(status=status):
+                self.assertTrue(self.shown(status).can_stop,
+                                f"{status} cannot be cancelled from the screen")
+
+    def test_nothing_is_both_buyable_and_stoppable(self):
+        from focus.core.billing import STATUSES
+        for status in STATUSES:
+            for cancelling in (False, True):
+                with self.subTest(status=status, cancelling=cancelling):
+                    got = self.shown(status, cancelling=cancelling)
+                    self.assertFalse(
+                        got.can_subscribe and got.can_stop,
+                        "the same row is offered a subscription and a cancellation",
+                    )
+
+    def test_an_active_subscription_that_ends_never_says_it_renews(self):
+        said = self.shown("active", cancelling=True).line
+        self.assertNotIn("Renews", said,
+                         "it says somebody renews on the very day they stop")
+        self.assertIn("keeps working until", said)

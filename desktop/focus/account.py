@@ -308,6 +308,25 @@ def start_checkout(access: str, plan_code: str) -> tuple[str, str]:
     return "", trouble or "That could not be started. Nothing has been charged."
 
 
+def stop_subscription(access: str) -> tuple[bool, str]:
+    """
+    Ask the relay to cancel, at the end of what was paid for.
+
+    Returns (stopped, trouble). The subscription is never named from
+    here: the relay finds it from the token, because a caller who could
+    name a subscription could cancel somebody else's.
+    """
+    reached, status, said = _ask("POST", "/functions/v1/billing/cancel", access, {})
+    if not reached:
+        return False, "Could not reach the payment service. Nothing has changed."
+    if status in range(200, 300):
+        return True, ""
+    trouble = ""
+    if isinstance(said, dict):
+        trouble = str(said.get("error") or "")
+    return False, trouble or "That could not be cancelled. Nothing has changed."
+
+
 #: How many fractional digits datetime.fromisoformat will take on the
 #: oldest Python this supports.
 FRACTION_DIGITS = 6

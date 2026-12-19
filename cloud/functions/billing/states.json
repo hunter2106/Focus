@@ -25,6 +25,13 @@
       "period_end_field": "current_end",
       "period_end_unit": "seconds",
       "owner_field": "notes.owner",
+      "cancel_at_cycle_end_field": "cancel_at_cycle_end",
+      "_cancel_why": [
+        "A subscription cancelled at the end of its cycle keeps the status",
+        "'active' and raises this flag instead. Without reading it the row",
+        "says somebody renews on a date they actually stop on, which is the",
+        "one sentence a billing screen must never get backwards."
+      ],
 
       "states": {
         "created":       { "ours": "none",      "note": "made, not yet authenticated or charged" },

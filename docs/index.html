@@ -832,11 +832,22 @@
   .account #manage, .account #subscribe { display: none; }
   .account[data-state="none"] #subscribe,
   .account[data-state="expired"] #subscribe { display: inline-flex; }
+  /* Only where there is something left to stop. */
   .account[data-state="active"] #manage,
   .account[data-state="trialing"] #manage,
   .account[data-state="past_due"] #manage,
-  .account[data-state="paused"] #manage,
-  .account[data-state="cancelled"] #manage { display: inline-flex; }
+  .account[data-state="paused"] #manage { display: inline-flex; }
+
+  /* Already stopping, so neither button does anything. Spelled out
+     rather than left to the default above, because a state with no rule
+     of its own keeps whichever buttons the last state had: that is how
+     somebody who has cancelled ends up offered Subscribe and Cancel at
+     once. The processor is explicit that a cancelled subscription
+     cannot be reactivated, so a button here could only ever error. */
+  .account[data-state="cancelled"] #manage,
+  .account[data-state="cancelled"] #subscribe,
+  .account[data-state="ending"] #manage,
+  .account[data-state="ending"] #subscribe { display: none; }
   .account[data-state="none"] #price,
   .account[data-state="expired"] #price { display: block; }
   /* Loading, and waiting for a payment to be confirmed, are states in
@@ -1663,7 +1674,7 @@
               <svg class="ic"><use href="#i-arrow"/></svg><span>Subscribe</span>
             </button>
             <button class="btn line" type="button" id="manage">
-              <svg class="ic"><use href="#i-key"/></svg>Manage billing
+              <svg class="ic"><use href="#i-key"/></svg><span>Cancel subscription</span>
             </button>
           </div>
 
@@ -2061,17 +2072,18 @@ focus-0.1.0/extension</pre></div>
 {
   "url": "https://cldgjoksfrezetafghct.supabase.co",
   "key": "sb_publishable_whnkB3RQzaA7NuqcpY0Fng_clIGR0VW",
-  "checkout": "",
-  "portal": "",
   "_links_why": [
-    "Where to send somebody to pay, and where to send them to change or",
-    "stop paying. Empty until a processor is wired up, and the page says",
-    "so rather than offering a button that goes nowhere.",
+    "There are no payment links in here any more, and that is the point.",
     "",
-    "Both are hosted by the processor on purpose. A card number should",
-    "never touch this page, this project, or the machine serving it: the",
-    "cheapest way to be out of scope for all of that is to never be in",
-    "the path."
+    "Paying is a page the processor hosts, but its address is made per",
+    "subscription by the relay, which knows the account and the plan; an",
+    "address typed here could only ever be right for one plan. A card",
+    "number still never touches this page, this project, or the machine",
+    "serving it.",
+    "",
+    "Cancelling has no hosted page at all: the processor documents only a",
+    "server-side call, so the relay makes it with our own keys and this",
+    "page asks it to."
   ],
   "says": {
     "none":      "Off",
@@ -2331,6 +2343,24 @@ focus-0.1.0/extension</pre></div>
                  line: 'No subscription. Everything on your own network still works.' };
       }
       var ends = onThe(row.current_period_end);
+
+      // Set to stop, whatever the status says.
+      //
+      // Checked once, here, rather than inside each status: the
+      // processor reports a cancelled-at-cycle-end subscription as
+      // active with a flag raised, and the same flag can arrive on a
+      // trial or on a failed payment. Asking per status left three of
+      // them telling somebody they renew on the day they stop, and
+      // offering a cancel the relay then refused.
+      if (row.cancel_at_period_end) {
+        return { what: row.entitled ? 'ending' : 'expired', paid: row.entitled,
+                 head: headline(row.entitled ? 'cancelled' : 'expired'),
+                 line: row.entitled
+                   ? (ends ? 'Cancelled. It keeps working until ' + ends + '.'
+                           : 'Cancelled. It keeps working until the end of this period.')
+                   : 'Cancelled. Everything on your own network still works.' };
+      }
+
       if (row.status === 'trialing') {
         return { what: 'trialing', paid: row.entitled, head: headline('trialing'),
                  line: ends ? 'Your trial runs until ' + ends + '.' : 'Your trial is running.' };
@@ -2398,7 +2428,7 @@ focus-0.1.0/extension</pre></div>
       // Back from checkout? Then the webhook may still be in flight.
       if (new URLSearchParams(location.search).get('paid')) {
         history.replaceState(null, '', location.pathname + '#account');
-        await confirm(session);
+        await awaitPayment(session);
       } else {
         await showBilling(session);
       }
@@ -2446,9 +2476,13 @@ focus-0.1.0/extension</pre></div>
       box.hidden = false;
     }
 
+    /** The last row seen, so the cancel dialog can name the date. */
+    var lastRow = null;
+
     async function showBilling(session) {
       try {
-        paint(describe(await billing(session)));
+        lastRow = await billing(session);
+        paint(describe(lastRow));
       } catch (error) {
         // Unreachable is not unsubscribed. Saying "no subscription"
         // because a request timed out is how somebody is told they have
@@ -2466,14 +2500,14 @@ focus-0.1.0/extension</pre></div>
      * they have no subscription is the oldest bug in checkout, and the
      * fix is to say what is actually happening and keep looking.
      */
-    async function confirm(session) {
+    async function awaitPayment(session) {
       var until = Date.now() + 60_000;
       paint({ what: 'confirming', head: 'Confirming',
               line: 'Your payment went through. Waiting for it to come back to us.' });
       while (Date.now() < until) {
         try {
           var row = await billing(session);
-          if (row && row.entitled) { paint(describe(row)); return; }
+          if (row && row.entitled) { lastRow = row; paint(describe(row)); return; }
         } catch (error) {
           // Keep waiting. One failed poll says nothing.
         }
@@ -2593,18 +2627,61 @@ focus-0.1.0/extension</pre></div>
 
     document.getElementById('subscribe').addEventListener('click', startCheckout);
 
-    document.getElementById('manage').addEventListener('click', function () {
-      // The processor hosts this one. Cancelling, changing a card and
-      // downloading an invoice are its pages, not ours: building our
-      // own would mean holding card details to show them.
-      if (!api.portal) {
+    /**
+     * Cancel, after asking.
+     *
+     * The processor publishes no page a customer can be sent to, so
+     * this is ours to run rather than a link. It asks first, because
+     * cancelling is the one thing here the processor will not undo, in
+     * its own words: "Once cancelled, you cannot renew or reactivate
+     * it." The subscription is never named from here; the relay finds
+     * it from the token.
+     */
+    async function stopSubscription() {
+      var ends = onThe(lastRow && lastRow.current_period_end);
+      var sure = window.confirm(
+        'Cancel this subscription?\n\n'
+        + (ends
+            ? 'The relay keeps working until ' + ends + ', which you have already paid for. '
+            : 'You keep what you have already paid for. ')
+        + 'After that it stops, and it cannot be restarted: you would subscribe '
+        + 'again from the beginning.'
+      );
+      if (!sure) return;
+
+      var session = await fresh(saved());
+      if (!session) { signedOut(); return; }
+      var button = document.getElementById('manage');
+      var words = button.querySelector('span');
+      var was = words.textContent;
+      button.disabled = true;
+      words.textContent = 'One moment';
+      try {
+        var answer = await fetch(api.url + '/functions/v1/billing/cancel', {
+          method: 'POST',
+          headers: Object.assign({ 'Content-Type': 'application/json' }, headers(session)),
+          body: '{}',
+        });
+        var said = await answer.json().catch(function () { return {}; });
+        if (!answer.ok) {
+          document.getElementById('acct-soon').textContent =
+            said.error || 'That could not be cancelled. Nothing has changed.';
+          return;
+        }
+        // The webhook writes the row, not this. Asking again is how the
+        // page catches up, and it is the same path every other refresh
+        // takes rather than a second idea of what the row now says.
+        await showBilling(session);
+      } catch (error) {
         document.getElementById('acct-soon').textContent =
-          'Managing a subscription happens on the processor\'s own page, '
-          + 'and there is no processor wired up yet.';
-        return;
+          'Could not reach the payment service. Nothing has changed.';
+      } finally {
+        button.disabled = false;
+        words.textContent = was;
       }
-      location.href = api.portal;
-    });
+    }
+
+    document.getElementById('manage').addEventListener('click', stopSubscription);
 
     show();
   })();

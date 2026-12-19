@@ -216,10 +216,12 @@ class TheWindowShowsWhatIsPaidFor(TheWindowShowsTheAccount):
     have lost something they still have.
     """
 
-    def row(self, status, entitled=True, ends=1_900_000_000_000, grace=None):
+    def row(self, status, entitled=True, ends=1_900_000_000_000, grace=None,
+            cancelling=False):
         from focus.core.billing import Billing
         return Billing(status=status, current_period_end=ends,
-                       grace_until=grace, entitled=entitled)
+                       grace_until=grace, entitled=entitled,
+                       cancel_at_period_end=cancelling)
 
     def draw(self, billing, plan=True):
         from focus.core.billing import Plan
@@ -324,12 +326,54 @@ class TheWindowShowsWhatIsPaidFor(TheWindowShowsTheAccount):
         self.assertTrue(any("Choose a plan" in line for line in said),
                         "it started a checkout without knowing what for")
 
-    def test_managing_a_subscription_admits_there_is_no_processor(self):
+    def test_there_is_nothing_to_cancel_when_nothing_is_running(self):
         said = []
         self.window.troubles.say = said.append
+        self.window._billing = None
         self.window._on_portal(None)
-        self.assertTrue(any("no processor wired up" in line for line in said),
-                        "it sent somebody to a page that does not exist")
+        self.assertTrue(any("nothing to cancel" in line for line in said),
+                        "it asked the processor to cancel a subscription nobody has")
+
+    def test_cancelling_asks_before_it_does_anything(self):
+        """
+        It is the one thing on this screen the processor will not undo:
+        "Once cancelled, you cannot renew or reactivate it."
+        """
+        import inspect
+        from focus import overlay
+        body = inspect.getsource(overlay.Overlay._on_portal)
+        self.assertIn("MessageDialog", body, "it cancels without asking")
+        self.assertIn("already paid for", body,
+                      "the question does not say what is kept")
+        self.assertIn("cannot be restarted", body,
+                      "the question does not say it is one way")
+        # The safe answer is the default, so a stray return key does not
+        # end somebody's subscription.
+        self.assertIn("set_default_response(Gtk.ResponseType.CANCEL)", body,
+                      "the default answer cancels the subscription")
+
+    def test_the_window_never_names_the_subscription_it_cancels(self):
+        # A caller who could name a subscription could cancel somebody
+        # else's. The relay finds it from the token.
+        import inspect
+        from focus import overlay, account
+        for body in (inspect.getsource(overlay.Overlay._ask_stop),
+                     inspect.getsource(account.stop_subscription)):
+            for leak in ("provider_subscription", "subscription_id", "sub_"):
+                with self.subTest(field=leak):
+                    self.assertNotIn(leak, body)
+
+    def test_a_subscription_already_stopping_is_not_cancelled_twice(self):
+        # Shown as active by the processor with a flag raised, so a
+        # status check alone would offer to cancel it again.
+        self.draw(self.row("active", entitled=True, ends=1_900_000_000_000,
+                           cancelling=True))
+        self.assertFalse(self.window.billing_manage.get_visible(),
+                         "it offered to cancel something already cancelled")
+        said = self.window.billing_line.get_label()
+        self.assertIn("keeps working until", said)
+        self.assertNotIn("Renews on", said,
+                         "it says somebody renews on the day they stop")
 
     def test_the_window_never_builds_a_payment_link_itself(self):
         """

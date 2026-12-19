@@ -78,7 +78,11 @@ class Shown:
     head: str
     line: str
     can_subscribe: bool
-    can_manage: bool
+    #: Whether there is anything left to cancel. Mirrors mayStop() in
+    #: cloud/functions/billing/cancel.ts, and a test holds them to each
+    #: other: a button that offers to cancel something already
+    #: cancelled is a button that can only produce an error.
+    can_stop: bool
     show_price: bool
 
 
@@ -112,23 +116,41 @@ def describe(row: Billing | None, on_the: Callable[[int], str]) -> Shown:
         return Shown(
             head="Off",
             line="No subscription. Everything on your own network still works.",
-            can_subscribe=True, can_manage=False, show_price=True,
+            can_subscribe=True, can_stop=False, show_price=True,
         )
 
     ends = on_the(row.current_period_end) if row.current_period_end else None
+
+    # Set to stop, whatever the status says.
+    #
+    # Checked once, here, rather than inside each status: the processor
+    # reports a cancelled-at-cycle-end subscription as active with a
+    # flag raised, and the same flag can arrive on a trial or on a
+    # failed payment. Asking per status left three of them telling
+    # somebody they renew on the day they stop, and offering a cancel
+    # the relay then refused.
+    if row.cancel_at_period_end:
+        return Shown(
+            head="On, ending" if row.entitled else "Off",
+            line=(f"Cancelled. It keeps working until {ends}." if ends
+                  else "Cancelled. It keeps working until the end of this period.")
+                 if row.entitled
+                 else "Cancelled. Everything on your own network still works.",
+            can_subscribe=not row.entitled, can_stop=False, show_price=not row.entitled,
+        )
 
     if row.status == "trialing":
         return Shown(
             head="On, on trial",
             line=f"Your trial runs until {ends}." if ends else "Your trial is running.",
-            can_subscribe=False, can_manage=True, show_price=False,
+            can_subscribe=False, can_stop=True, show_price=False,
         )
     if row.status == "active":
         return Shown(
             head="On",
             line=f"Renews on {ends}." if ends
                  else "Your phone can reach your PC from anywhere.",
-            can_subscribe=False, can_manage=True, show_price=False,
+            can_subscribe=False, can_stop=True, show_price=False,
         )
     if row.status == "past_due":
         # Still working, saying why, and saying until when. A bare
@@ -142,22 +164,24 @@ def describe(row: Billing | None, on_the: Callable[[int], str]) -> Shown:
         else:
             line = "The last payment did not go through and the relay has stopped."
         return Shown(head="On, payment failed", line=line,
-                     can_subscribe=False, can_manage=True, show_price=False)
+                     can_subscribe=False, can_stop=True, show_price=False)
     if row.status == "paused":
         return Shown(
             head="Paused",
             line=f"Paused. What you have paid for runs until {ends}." if ends else "Paused.",
-            can_subscribe=False, can_manage=True, show_price=False,
+            can_subscribe=False, can_stop=True, show_price=False,
         )
     if row.status == "cancelled":
+        # Nothing left to stop. The processor is explicit about this:
+        # "Once cancelled, you cannot renew or reactivate it."
         return Shown(
             head="On, ending" if row.entitled else "Off",
             line=f"Cancelled. It keeps working until {ends}." if row.entitled and ends
                  else "Cancelled. Everything on your own network still works.",
-            can_subscribe=False, can_manage=True, show_price=False,
+            can_subscribe=False, can_stop=False, show_price=False,
         )
     return Shown(
         head="Off",
         line="That subscription has run out. Everything on your own network still works.",
-        can_subscribe=True, can_manage=False, show_price=True,
+        can_subscribe=True, can_stop=False, show_price=True,
     )

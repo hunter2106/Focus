@@ -64,7 +64,13 @@ data class BillingShown(
     val head: String,
     val line: String,
     val canSubscribe: Boolean,
-    val canManage: Boolean,
+    /**
+     * Whether there is anything left to cancel. Mirrors mayStop() in
+     * cloud/functions/billing/cancel.ts, and a test holds them to each
+     * other: a button that offers to cancel something already
+     * cancelled is a button that can only produce an error.
+     */
+    val canStop: Boolean,
     val showPrice: Boolean,
 )
 
@@ -103,21 +109,43 @@ fun describeBilling(row: BillingRow?, onThe: (Long) -> String): BillingShown {
         return BillingShown(
             head = "Off",
             line = "No subscription. Everything on your own network still works.",
-            canSubscribe = true, canManage = false, showPrice = true,
+            canSubscribe = true, canStop = false, showPrice = true,
         )
     }
     val ends = row.currentPeriodEnd?.let(onThe)
+
+    // Set to stop, whatever the status says.
+    //
+    // Checked once, here, rather than inside each status: the processor
+    // reports a cancelled-at-cycle-end subscription as active with a
+    // flag raised, and the same flag can arrive on a trial or on a
+    // failed payment. Asking per status left three of them telling
+    // somebody they renew on the day they stop, and offering a cancel
+    // the relay then refused.
+    if (row.cancelAtPeriodEnd) {
+        return BillingShown(
+            head = if (row.entitled) "On, ending" else "Off",
+            line = if (row.entitled) {
+                ends?.let { "Cancelled. It keeps working until $it." }
+                    ?: "Cancelled. It keeps working until the end of this period."
+            } else {
+                "Cancelled. Everything on your own network still works."
+            },
+            canSubscribe = !row.entitled, canStop = false, showPrice = !row.entitled,
+        )
+    }
+
     return when (row.status) {
         "trialing" -> BillingShown(
             head = "On, on trial",
             line = ends?.let { "Your trial runs until $it." } ?: "Your trial is running.",
-            canSubscribe = false, canManage = true, showPrice = false,
+            canSubscribe = false, canStop = true, showPrice = false,
         )
         "active" -> BillingShown(
             head = "On",
             line = ends?.let { "Renews on $it." }
                 ?: "Your phone can reach your PC from anywhere.",
-            canSubscribe = false, canManage = true, showPrice = false,
+            canSubscribe = false, canStop = true, showPrice = false,
         )
         // Still working, saying why, and saying until when. A bare
         // "payment failed" leaves somebody guessing how long they have,
@@ -131,13 +159,15 @@ fun describeBilling(row: BillingRow?, onThe: (Long) -> String): BillingShown {
             } else {
                 "The last payment did not go through and the relay has stopped."
             },
-            canSubscribe = false, canManage = true, showPrice = false,
+            canSubscribe = false, canStop = true, showPrice = false,
         )
         "paused" -> BillingShown(
             head = "Paused",
             line = ends?.let { "Paused. What you have paid for runs until $it." } ?: "Paused.",
-            canSubscribe = false, canManage = true, showPrice = false,
+            canSubscribe = false, canStop = true, showPrice = false,
         )
+        // Nothing left to stop. The processor is explicit about this:
+        // "Once cancelled, you cannot renew or reactivate it."
         "cancelled" -> BillingShown(
             head = if (row.entitled) "On, ending" else "Off",
             line = if (row.entitled && ends != null) {
@@ -145,12 +175,12 @@ fun describeBilling(row: BillingRow?, onThe: (Long) -> String): BillingShown {
             } else {
                 "Cancelled. Everything on your own network still works."
             },
-            canSubscribe = false, canManage = true, showPrice = false,
+            canSubscribe = false, canStop = false, showPrice = false,
         )
         else -> BillingShown(
             head = "Off",
             line = "That subscription has run out. Everything on your own network still works.",
-            canSubscribe = true, canManage = false, showPrice = true,
+            canSubscribe = true, canStop = false, showPrice = true,
         )
     }
 }

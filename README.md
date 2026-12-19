@@ -190,16 +190,16 @@ The two halves share no code. `desktop/focus/core/plan.py` mirrors
 they cannot drift apart unnoticed.
 
 ```bash
-python3 desktop/tests/run.py                # 2055 tests, no dependencies
+python3 desktop/tests/run.py                # 2065 tests, no dependencies
 ```
 
 ```bash
-cd android && ./gw :app:testDebugUnitTest   # 643 unit tests
+cd android && ./gw :app:testDebugUnitTest   # 648 unit tests
 ```
 
 ```bash
 cd extension && npm test                  # 91 tests
-node --test "cloud/functions/billing/*.test.mjs"   # 44 tests, the billing decisions
+node --test "cloud/functions/billing/*.test.mjs"   # 67 tests, the billing decisions
 ```
 
 Each Python test module runs in its own process; GTK keeps global state that
@@ -221,19 +221,31 @@ selling abroad through it would mean registering for tax in each market; that
 is why the annual plan exists, since a merchant of record's per-transaction
 fee is affordable over a year and not over a month.
 
-`cloud/functions/billing` does two jobs. `POST /checkout` verifies the
+`cloud/functions/billing` does three jobs. `POST /checkout` verifies the
 caller's token, works the account out from it, and asks Razorpay for a
-subscription with the account id in `notes.owner`; `POST /webhook/razorpay`
-takes the events back. The account id is never sent by a client: a caller who
-could name the owner could attach their own payment to another account.
+subscription with the account id in `notes.owner`. `POST /cancel` stops one
+at the end of the period already paid for. `POST /webhook/razorpay` takes the
+events back, and is the only thing that writes the row. Neither the account
+nor the subscription is ever named by a client: both come from the token, or
+one person could cancel another's subscription by naming it.
+
+Cancelling is ours to run because Razorpay publishes no page to send a
+customer to; its docs show only a server-side call. Always at the end of the
+cycle, never immediately, since the rest of the period is already paid for.
+
+One thing worth knowing about the data: a cancelled-at-cycle-end subscription
+keeps the status `active` and raises `cancel_at_cycle_end`, so reading the
+status alone tells somebody they renew on the very day they stop. All three
+screens check the flag first, before any status.
 
 Not yet set, and nothing works until they are:
 
 - `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`, the API keys.
 - `BILLING_SECRET_RAZORPAY`, the webhook secret.
-- `PORTAL_URL`, in `desktop/focus/core/account.py` and
-  `android/.../core/Account.kt`.
 - A row in `plan_providers` per plan, holding Razorpay's own `plan_id`.
+
+Changing a card is the gap: Razorpay documents no way for a customer to do it
+themselves, so for now that is a support question rather than a button.
 
 Until then every screen says there is no processor wired up rather than
 offering a button that goes nowhere, and the relay's own 503 is what they

@@ -49,7 +49,7 @@ class BillingTest {
         val got = describeBilling(null, onThe)
         assertEquals("Off", got.head)
         assertTrue(got.canSubscribe)
-        assertFalse(got.canManage)
+        assertFalse(got.canStop)
         assertTrue(got.showPrice)
     }
 
@@ -59,7 +59,7 @@ class BillingTest {
         assertEquals("On", got.head)
         assertTrue(got.line.contains("Renews on"))
         assertFalse("it offered to sell something already owned", got.canSubscribe)
-        assertTrue(got.canManage)
+        assertTrue(got.canStop)
     }
 
     @Test
@@ -221,5 +221,93 @@ class BillingTest {
         // And the real pair lands on the same whole number everywhere.
         assertEquals(16, saving(plan(99_900, "year"),
             listOf(plan(9_900, "month"), plan(99_900, "year"))))
+    }
+
+    // --------------------------------------- set to stop
+
+    private fun stopping(status: String, entitled: Boolean = true) = describeBilling(
+        BillingRow(
+            status = status, currentPeriodEnd = 1_900_000_000_000L,
+            cancelAtPeriodEnd = true, entitled = entitled,
+        ),
+        onThe,
+    )
+
+    @Test
+    fun `a subscription set to stop never says it renews`() {
+        // The processor reports a cancelled-at-cycle-end subscription
+        // as active with a flag raised. Reading only the status tells
+        // somebody they renew on the very day they stop.
+        val got = stopping("active")
+        assertFalse("it says somebody renews on the day they stop",
+            got.line.contains("Renews"))
+        assertTrue(got.line.contains("keeps working until"))
+        assertEquals("On, ending", got.head)
+    }
+
+    @Test
+    fun `the flag is read whatever status it arrives on`() {
+        // It can land on a trial or on a failed payment too, and asking
+        // per status left those telling somebody the wrong thing.
+        for (status in listOf("active", "trialing", "past_due", "paused")) {
+            val got = stopping(status)
+            assertFalse("$status set to stop offers a second cancel", got.canStop)
+            assertFalse("$status set to stop is sold another", got.canSubscribe)
+            assertTrue("$status set to stop does not say what is kept",
+                got.line.contains("keeps working until"))
+        }
+    }
+
+    @Test
+    fun `a subscription that stopped and ran out can be bought again`() {
+        val got = stopping("active", entitled = false)
+        assertEquals("Off", got.head)
+        assertTrue("there is no way back after it ends", got.canSubscribe)
+        assertTrue(got.showPrice)
+        assertFalse(got.canStop)
+    }
+
+    /**
+     * canStop here and mayStop() in cloud/functions/billing/cancel.ts
+     * decide the same thing in two languages. A button that offers a
+     * cancel the relay refuses can only produce an error, and the only
+     * way anybody finds out is by pressing it on their own
+     * subscription.
+     */
+    @Test
+    fun `stopping agrees with the relay`() {
+        val cancel = File(repoRoot(), "cloud/functions/billing/cancel.ts").readText()
+        val listed = cancel.substringAfter("ALREADY_OVER = [").substringBefore("]")
+        val over = listed.split(",").map { it.trim().trim('"', '\'') }.filter { it.isNotEmpty() }
+        assertTrue("ALREADY_OVER could not be read from cancel.ts", over.isNotEmpty())
+        for (status in over) {
+            assertFalse("$status is offered a cancel the relay refuses", shown(status).canStop)
+        }
+        assertTrue("the relay no longer refuses by the flag",
+            cancel.contains("holding.cancel_at_period_end"))
+    }
+
+    @Test
+    fun `nothing is both buyable and stoppable`() {
+        val table = JSONObject(
+            File(repoRoot(), "cloud/functions/billing/states.json").readText(),
+        )
+        val ours = table.getJSONArray("ours")
+        for (i in 0 until ours.length()) {
+            val status = ours.getString(i)
+            for (flag in listOf(false, true)) {
+                val got = describeBilling(
+                    BillingRow(
+                        status = status, currentPeriodEnd = 1_900_000_000_000L,
+                        cancelAtPeriodEnd = flag, entitled = true,
+                    ),
+                    onThe,
+                )
+                assertFalse(
+                    "$status is offered a subscription and a cancellation at once",
+                    got.canSubscribe && got.canStop,
+                )
+            }
+        }
     }
 }

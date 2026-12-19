@@ -158,6 +158,30 @@ object AccountApi {
         }
 
     /**
+     * Ask the relay to cancel, at the end of what was paid for.
+     *
+     * Returns the trouble to show, or empty when it stopped. The
+     * subscription is never named from here: the relay finds it from
+     * the token, because a caller who could name a subscription could
+     * cancel somebody else's.
+     */
+    suspend fun stopSubscription(access: String): String = withContext(Dispatchers.IO) {
+        val answer = call("POST", "/functions/v1/billing/cancel", access, "{}")
+        if (!answer.reached) {
+            return@withContext "Could not reach the payment service. Nothing has changed."
+        }
+        if (answer.status in 200..299) return@withContext ""
+        val said = try {
+            JSONObject(answer.body ?: "{}")
+        } catch (error: Exception) {
+            JSONObject()
+        }
+        said.optString("error").ifBlank {
+            "That could not be cancelled. Nothing has changed."
+        }
+    }
+
+    /**
      * An ISO timestamp from PostgREST, in milliseconds, or null.
      *
      * Null stays null rather than becoming the epoch: a zero here reads

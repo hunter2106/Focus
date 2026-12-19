@@ -159,7 +159,12 @@
     <string name="billing_starting">One moment</string>
     <!-- Worked out from the two prices, never typed here. -->
     <string name="billing_saving">save %1$d%%</string>
-    <string name="billing_manage">Manage billing</string>
+    <string name="billing_manage">Cancel subscription</string>
+    <string name="billing_stop_title">Cancel this subscription?</string>
+    <string name="billing_stop_until">The relay keeps working until %1$s, which you have already paid for. After that it stops, and it cannot be restarted: you would subscribe again from the beginning.</string>
+    <string name="billing_stop_plain">You keep what you have already paid for. After that it stops, and it cannot be restarted: you would subscribe again from the beginning.</string>
+    <string name="billing_stop_yes">Cancel subscription</string>
+    <string name="billing_stop_no">Keep it</string>
     <string name="billing_confirming_head">Confirming</string>
     <string name="billing_confirming">Your payment went through. Waiting for it to reach us.</string>
     <string name="billing_unknown">Could not check your subscription just now. Nothing has changed.</string>
