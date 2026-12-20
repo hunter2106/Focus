@@ -28,6 +28,8 @@ import subprocess
 import sys
 import secrets
 import threading
+import time
+import urllib.parse
 import urllib.error
 
 # Before gi, and before anything else of ours that might reach it. The two
@@ -280,6 +282,10 @@ button.focus-step:hover { color: #fafafa; }
 .focus-unlocked { font-size: 10px; color: #fbbf24; }
 .focus-note { font-size: 10px; color: rgba(250, 250, 250, 0.55); }
 .focus-settings-label { font-size: 11px; color: rgba(250, 250, 250, 0.8); }
+/* The letter in a ring, the same shape the phone and the page use. */
+.focus-initial { font-size: 11px; font-weight: 700; color: rgba(250, 250, 250, 0.92);
+                 background: rgba(255, 255, 255, 0.12); border-radius: 999px;
+                 padding: 3px 8px; }
 /* The code is typed into a phone held in the other hand, so it is the one
    label here that is sized to be read rather than to fit. */
 .focus-code { font-family: monospace; font-size: 20px; font-weight: bold;
@@ -1050,7 +1056,42 @@ class Overlay(Gtk.Window):
         self.controls.set_opacity(1.0)
         self.controls.set_sensitive(True)
 
-        self.add(box)
+        # The door, in front of the window.
+        #
+        # A Gtk.Stack rather than showing and hiding the card, so the two
+        # cannot both be up and the window keeps one size either way. It
+        # gates the window and nothing else: the daemon is root owned,
+        # runs on its own, and holds its cgroup whether or not anybody is
+        # signed in or any window is open. This is a front door, not a
+        # lock, and it should never be mistaken for one.
+        self.gate = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.gate.set_border_width(24)
+        self.gate.get_style_context().add_class("focus-overlay")
+        gate_title = Gtk.Label(label="Focus", xalign=0.5)
+        gate_title.get_style_context().add_class("focus-task")
+        self.gate.pack_start(gate_title, False, False, 0)
+        gate_body = Gtk.Label(label="Sign in to open Focus.", xalign=0.5, wrap=True)
+        gate_body.get_style_context().add_class("focus-settings-label")
+        self.gate.pack_start(gate_body, False, False, 0)
+        self.gate_button = Gtk.Button(label="Sign in with Google")
+        self.gate_button.connect("clicked", self._on_account)
+        self.gate.pack_start(self.gate_button, False, False, 0)
+        gate_note = Gtk.Label(
+            label="Blocking keeps running while you are signed out. This is "
+                  "the window's front door, not the lock on your apps.",
+            xalign=0.5, wrap=True,
+        )
+        gate_note.get_style_context().add_class("focus-note")
+        gate_note.set_max_width_chars(NOTE_WIDTH_CHARS)
+        self.gate.pack_start(gate_note, False, False, 0)
+
+        self.doors = Gtk.Stack()
+        self.doors.add_named(box, "card")
+        self.doors.add_named(self.gate, "gate")
+        self.add(self.doors)
+        # Which side of the door the window is on is settled right after
+        # show_all, not here: a stack whose children are not visible yet
+        # has no visible child to choose.
 
         # Moved by this window rather than by the compositor. The usual way,
         # begin_move_drag(), asks the window manager to run an interactive
@@ -1365,10 +1406,35 @@ class Overlay(Gtk.Window):
         self.account_title = Gtk.Label(label="Account  ·  not signed in", xalign=0)
         self.account_title.get_style_context().add_class("focus-settings-label")
         account_head.pack_start(self.account_title, True, True, 0)
+        # Signed out it is a button, because there is nothing to show a
+        # menu of and the click is the action. Signed in it is the letter
+        # in a ring that every app puts in this corner, and the click
+        # opens the address and the way out. Two shapes, one control.
         self.account_button = Gtk.Button(label="Sign in")
         self.account_button.set_relief(Gtk.ReliefStyle.NONE)
         self.account_button.connect("clicked", self._on_account)
         account_head.pack_start(self.account_button, False, False, 0)
+
+        self.account_menu = Gtk.MenuButton()
+        self.account_menu.set_relief(Gtk.ReliefStyle.NONE)
+        self.account_initial = Gtk.Label(label="?")
+        self.account_initial.get_style_context().add_class("focus-initial")
+        self.account_menu.add(self.account_initial)
+        self.account_popover = Gtk.Popover()
+        self.account_popover.set_position(Gtk.PositionType.BOTTOM)
+        popped = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        popped.set_border_width(12)
+        self.account_who = Gtk.Label(label="", xalign=0)
+        self.account_who.get_style_context().add_class("focus-settings-label")
+        popped.pack_start(self.account_who, False, False, 0)
+        self.account_out = Gtk.Button(label="Sign out")
+        self.account_out.set_relief(Gtk.ReliefStyle.NONE)
+        self.account_out.connect("clicked", self._on_account)
+        popped.pack_start(self.account_out, False, False, 0)
+        popped.show_all()
+        self.account_popover.add(popped)
+        self.account_menu.set_popover(self.account_popover)
+        account_head.pack_start(self.account_menu, False, False, 0)
 
         self.account_hint = Gtk.Label(
             label="Only the relay needs an account. The cable and your own "
@@ -1380,9 +1446,52 @@ class Overlay(Gtk.Window):
         self.account_hint.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
         self.settings.pack_start(self.account_hint, False, False, 0)
 
+        # Billing, under the account it belongs to.
+        #
+        # Every word of state here is the database's answer, fetched on
+        # a thread and shown; the window has no opinion about whether
+        # somebody is paid up. The buttons leave for the processor's own
+        # page, because a card number should never touch this machine,
+        # and the cheapest way to be out of scope for all of that is to
+        # never be in the path.
+        self.billing_line = Gtk.Label(label="", xalign=0, wrap=True)
+        self.billing_line.get_style_context().add_class("focus-settings-label")
+        self.billing_line.set_max_width_chars(NOTE_WIDTH_CHARS)
+        self.billing_line.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.settings.pack_start(self.billing_line, False, False, 0)
+
+        billing_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.settings.pack_start(billing_row, False, False, 0)
+        # The terms on sale, one toggle each, built when the plans
+        # arrive. A radio group rather than a dropdown: with two choices
+        # a dropdown hides one of them behind a click, and the one it
+        # hides is the cheaper per month.
+        self.billing_plans = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.settings.pack_start(self.billing_plans, False, False, 0)
+        self._plan_buttons: dict = {}
+
+        self.billing_price = Gtk.Label(label="", xalign=0)
+        self.billing_price.get_style_context().add_class("focus-task")
+        billing_row.pack_start(self.billing_price, True, True, 0)
+        self.billing_buy = Gtk.Button(label="Subscribe")
+        self.billing_buy.connect("clicked", self._on_checkout)
+        billing_row.pack_start(self.billing_buy, False, False, 0)
+        self.billing_manage = Gtk.Button(label="Cancel subscription")
+        self.billing_manage.set_relief(Gtk.ReliefStyle.NONE)
+        self.billing_manage.connect("clicked", self._on_portal)
+        billing_row.pack_start(self.billing_manage, False, False, 0)
+
         #: What the row is showing, so it is rebuilt when it changes
         #: rather than every second.
         self._account_shown: tuple = ()
+        #: The last billing answer, kept so an unreachable project
+        #: leaves the screen as it was rather than claiming nothing is
+        #: subscribed.
+        self._billing = None
+        self._plans: list = []
+        self._chosen = ""
+        self._billing_asked = 0.0
+        #: The account id, which is what a payment is matched to.
 
         #: The code on show and when it runs out, or None. Kept here rather
         #: than asked of the daemon every tick: the daemon holds the window
@@ -1474,6 +1583,7 @@ class Overlay(Gtk.Window):
         session, _ = store.load()
 
         if session is not None:
+            self.account_popover.popdown()
             store.forget()
             self._account_shown = ()
             threading.Thread(
@@ -1497,20 +1607,277 @@ class Overlay(Gtk.Window):
         threading.Thread(target=run, daemon=True).start()
 
     def refresh_account(self) -> None:
-        """Keeps the row in step with the file, without asking the network."""
+        """
+        Keeps the row and the door in step with the file.
+
+        Which widget is up is decided on every call, not only when the
+        account changed. show_all() on the panel re-shows everything it
+        contains, including the half of this row that is meant to be
+        hidden, so a cheap early return here left both the button and
+        the badge on screen the moment somebody opened Settings. Only
+        the labels are skipped when nothing has changed.
+        """
         from .account import AccountStore
 
+        from .core.account import GATE
+
         session, email = AccountStore().load()
-        shown = (session is not None, email)
+        signed_in = session is not None
+        # The door is only in the way when it is switched on. Off, a
+        # signed out window opens straight onto the card, and the one
+        # thing that still needs an account, the relay, says so itself
+        # rather than being guessed at from here.
+        self.doors.set_visible_child_name("card" if signed_in or not GATE else "gate")
+        if signed_in:
+            self.account_button.hide()
+            self.account_menu.show()
+        else:
+            self.account_button.show()
+            self.account_menu.hide()
+
+        shown = (signed_in, email)
         if shown == self._account_shown:
             return
         self._account_shown = shown
-        if session is None:
-            self.account_title.set_label("Account  ·  not signed in")
-            self.account_button.set_label("Sign in")
+        self.account_title.set_label("Account")
+        if signed_in:
+            self.account_initial.set_label((email[:1] or "?").upper())
+            self.account_who.set_label(email or "signed in")
         else:
-            self.account_title.set_label(f"Account  ·  {email or 'signed in'}")
-            self.account_button.set_label("Sign out")
+            self.account_button.set_label("Sign in")
+
+    def _draw_plans(self) -> None:
+        """
+        One toggle per term, with the saving worked out from the prices.
+
+        Rebuilt rather than updated: the set of plans comes from the
+        database and can change under a running window, and a widget
+        kept from the last set is a term that is no longer on sale.
+        """
+        from .core.billing import money, per, saving
+
+        for child in self.billing_plans.get_children():
+            self.billing_plans.remove(child)
+        self._plan_buttons = {}
+
+        first = None
+        for plan in self._plans:
+            label = f"{money(plan.minor_units, plan.currency)} {per(plan.period)}"
+            saves = saving(plan, self._plans)
+            if saves > 0:
+                label += f"  (save {saves}%)"
+            button = Gtk.RadioButton.new_with_label_from_widget(first, label)
+            if first is None:
+                first = button
+            button.set_active(plan.code == self._chosen)
+            button.connect("toggled", self._on_plan_chosen, plan.code)
+            self.billing_plans.pack_start(button, False, False, 0)
+            self._plan_buttons[plan.code] = button
+
+    def _on_plan_chosen(self, button, code: str) -> None:
+        if button.get_active():
+            self._chosen = code
+
+    def _on_checkout(self, _button) -> None:
+        """
+        Ask the relay to start a subscription, then open the link.
+
+        The window never builds the payment URL itself. It asks, and the
+        relay either returns a link or says why not; a window that
+        assembles its own checkout address is a window that can send
+        somebody to a page for the wrong plan.
+        """
+        if not self._chosen:
+            self.troubles.say("Choose a plan first.")
+            return
+        self.billing_buy.set_sensitive(False)
+        threading.Thread(target=self._ask_checkout, daemon=True).start()
+
+    def _ask_checkout(self) -> None:
+        from .account import AccountStore, fresh, start_checkout
+
+        session, _ = fresh(AccountStore(), int(clock.time() * 1000))
+        if session is None:
+            GLib.idle_add(self._checkout_done, "", "Sign in first.")
+            return
+        url, trouble = start_checkout(session.access, self._chosen)
+        GLib.idle_add(self._checkout_done, url, trouble)
+
+    def _checkout_done(self, url: str, trouble: str) -> None:
+        self.billing_buy.set_sensitive(True)
+        if trouble:
+            self.troubles.say(trouble)
+            return
+        self._open(url)
+
+    def _on_portal(self, _button) -> None:
+        """
+        Cancel, after asking.
+
+        Razorpay publishes no page a customer can be sent to, so this is
+        ours to run rather than a link. It asks first: cancelling is the
+        one thing on this screen the processor will not undo, in its own
+        words, "Once cancelled, you cannot renew or reactivate it."
+        """
+        from .core.billing import describe
+
+        shown = describe(self._billing, lambda at: time.strftime(
+            "%-d %B %Y", time.localtime(at / 1000)))
+        if not shown.can_stop:
+            self.troubles.say("There is nothing to cancel.")
+            return
+
+        ends = ""
+        if self._billing is not None and self._billing.current_period_end:
+            ends = time.strftime(
+                "%-d %B %Y", time.localtime(self._billing.current_period_end / 1000))
+        ask = Gtk.MessageDialog(
+            transient_for=self, modal=True,
+            message_type=Gtk.MessageType.QUESTION,
+            buttons=Gtk.ButtonsType.NONE,
+            text="Cancel this subscription?",
+        )
+        ask.format_secondary_text(
+            (f"The relay keeps working until {ends}, which you have already paid for. "
+             if ends else "You keep what you have already paid for. ")
+            + "After that it stops, and it cannot be restarted: you would subscribe "
+            + "again from the beginning."
+        )
+        ask.add_button("Keep it", Gtk.ResponseType.CANCEL)
+        stop = ask.add_button("Cancel subscription", Gtk.ResponseType.OK)
+        stop.get_style_context().add_class("destructive-action")
+        # The safe answer is the one focused, so a stray return key does
+        # not end somebody's subscription.
+        ask.set_default_response(Gtk.ResponseType.CANCEL)
+        answered = ask.run()
+        ask.destroy()
+        if answered != Gtk.ResponseType.OK:
+            return
+
+        self.billing_manage.set_sensitive(False)
+        threading.Thread(target=self._ask_stop, daemon=True).start()
+
+    def _ask_stop(self) -> None:
+        from .account import AccountStore, fresh, stop_subscription
+
+        session, _ = fresh(AccountStore(), int(clock.time() * 1000))
+        if session is None:
+            GLib.idle_add(self._stop_done, False, "Sign in first.")
+            return
+        stopped, trouble = stop_subscription(session.access)
+        GLib.idle_add(self._stop_done, stopped, trouble)
+
+    def _stop_done(self, stopped: bool, trouble: str) -> None:
+        self.billing_manage.set_sensitive(True)
+        if not stopped:
+            self.troubles.say(trouble)
+            return
+        # The webhook writes the row, not this. Asking again is how the
+        # screen catches up, and it is the same path every other refresh
+        # takes rather than a second idea of what the row now says.
+        self.refresh_billing()
+
+    def _open(self, where: str) -> None:
+        """
+        Open a link the relay gave us, in the browser.
+
+        No account id is appended any more. It is already inside the
+        subscription the relay created, in the one field the processor
+        sends back on every webhook, which is a better place for it than
+        a query string somebody could edit on the way to paying.
+        """
+        if not where.strip():
+            self.troubles.say("There was no link to open.")
+            return
+        Gtk.show_uri_on_window(self, where, Gdk.CURRENT_TIME)
+
+    def refresh_billing(self) -> None:
+        """
+        Keeps the billing rows in step, without blocking the window.
+
+        Asked for at most once a minute: it is a network call, the
+        answer changes when a payment does and not between ticks, and a
+        window that asks every second is a window that is rate limited
+        at the worst moment.
+        """
+        from .account import AccountStore
+
+        session, _ = AccountStore().load()
+        if session is None:
+            self.billing_line.hide()
+            self.billing_plans.hide()
+            self.billing_price.hide()
+            self.billing_buy.hide()
+            self.billing_manage.hide()
+            return
+
+        now = time.monotonic()
+        if now - self._billing_asked > 60:
+            self._billing_asked = now
+            # The thread renews the token before asking. Reading the
+            # store and using whatever is in it means every call after
+            # the first hour is a 401, and the row sits on "could not
+            # check your subscription" for ever while the account is
+            # perfectly fine.
+            threading.Thread(target=self._ask_billing, daemon=True).start()
+        self._draw_billing()
+
+    def _ask_billing(self) -> None:
+        import time as clock
+
+        from .account import AccountStore, billing, fresh, plans
+
+        # fresh(), not load(): it renews a token that is near its end,
+        # and signs out only when the project says the token is spent.
+        session, _ = fresh(AccountStore(), int(clock.time() * 1000))
+        if session is None:
+            self._billing = None
+            GLib.idle_add(self.refresh_account)
+            return
+        access = session.access
+
+        said = billing(access)
+        # None means it could not be asked, which is not the same as
+        # having no subscription. Keeping the last answer beats telling
+        # somebody their subscription vanished because wifi dropped.
+        if said is not None:
+            self._billing = said
+        if not self._plans:
+            self._plans = plans()
+            if self._plans and not self._chosen:
+                self._chosen = self._plans[0].code
+        GLib.idle_add(self._draw_billing)
+
+    def _draw_billing(self) -> None:
+        from .core.billing import describe, money, per
+
+        shown = describe(self._billing, lambda at: time.strftime(
+            "%-d %B %Y", time.localtime(at / 1000)))
+        if self._billing is None:
+            self.billing_line.set_label(
+                "Could not check your subscription just now. Nothing has changed.")
+        else:
+            self.billing_line.set_label(f"{shown.head} \u00b7 {shown.line}")
+        self.billing_line.show()
+
+        if shown.show_price and self._plans:
+            self._draw_plans()
+            self.billing_plans.show_all()
+            self.billing_price.hide()
+        else:
+            self.billing_plans.hide()
+            self.billing_price.hide()
+
+        # A button nobody can act on is worse than no button: it is a
+        # promise the screen cannot keep.
+        if shown.can_subscribe and self._billing is not None:
+            self.billing_buy.show()
+        else:
+            self.billing_buy.hide()
+        if shown.can_stop and self._billing is not None:
+            self.billing_manage.show()
+        else:
+            self.billing_manage.hide()
 
     def refresh_phones(self, now_wall_ms_: int) -> None:
         """
@@ -2268,6 +2635,13 @@ class Overlay(Gtk.Window):
             # After show_all, which would otherwise override the fold: the
             # panel is a normal child and show_all shows every child.
             self.set_collapsed(self._collapsed)
+            # And the door, for the same reason and more sharply: show_all
+            # makes both sides of the stack visible, so it settles on the
+            # first one, which is the timer. Deciding before showing does
+            # not survive this; deciding after it does.
+            self.refresh_account()
+        if self.settings.get_visible():
+            self.refresh_billing()
             self._shown = True
             if not self._placed:
                 # After showing, so get_size() reports what the contents
@@ -2422,9 +2796,11 @@ class Overlay(Gtk.Window):
         # away is not a window anybody is reading a list in.
         if self.settings.get_visible():
             self.refresh_phones(wall_ms)
-            # Reads one small file and nothing else, so unlike the phones
-            # it costs nothing to do on every tick the panel is open.
-            self.refresh_account()
+        # Not only while the panel is open: this decides which side of the
+        # door the window is on, and a signed out window must not sit
+        # there showing a timer until somebody happens to open Settings.
+        # It reads one small file, so the cost is nothing.
+        self.refresh_account()
         # A session that arrived from the phone brings the task the phone
         # insisted on before it would start. Taking it as the choice here is
         # what makes the two devices credit the same hours to the same thing;

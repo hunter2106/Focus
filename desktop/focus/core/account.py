@@ -37,6 +37,22 @@ ACCOUNT_PROJECT = "https://cldgjoksfrezetafghct.supabase.co"
 #: and opens nothing on its own; the row level policies do that work.
 ACCOUNT_KEY = "sb_publishable_whnkB3RQzaA7NuqcpY0Fng_clIGR0VW"
 
+#: Whether signing in is required to open the app at all.
+#:
+#: Off while Focus itself is being built. The gate is still here, whole
+#: and tested both ways: a signed out window shows the card instead of
+#: the sign in door, and that is the only difference. Flip this to True
+#: to put the door back.
+#:
+#: A flag rather than deleted code, because the gate took a while to
+#: get right (the stack has to be settled after show_all(), not before)
+#: and writing it a second time would mean finding that out again.
+#:
+#: Nothing about the relay changes either way. The relay asks the
+#: database who is entitled, and an unsigned window has no token to
+#: send it, so turning this off opens the window and not the relay.
+GATE = False
+
 #: Where the browser comes back to.
 #:
 #: A fixed port, not a free one. The project has to list this address
@@ -58,6 +74,16 @@ REDIRECT = f"http://localhost:{LOOPBACK_PORT}{LOOPBACK_PATH}"
 #: nothing downstream can tell that apart from a real refusal.
 HEADROOM_MS = 60_000
 
+#: How long before expiry a session is worth renewing.
+#:
+#: Renewing only once a token has already expired is cutting it far too
+#: fine. A refresh token can be used once, so every renewal has to land;
+#: one attempted on a train, against a project that has already tidied
+#: the session away, is a sign out rather than a retry. Ten minutes is
+#: enough slack to catch a bad network two or three times before the
+#: thing being renewed is gone.
+RENEW_BEFORE_MS = 600_000
+
 
 @dataclass(frozen=True)
 class Session:
@@ -68,6 +94,20 @@ class Session:
     #: Milliseconds, the same clock as everything else here.
     until: int
 
+
+#: What came of trying to renew a session.
+#:
+#: Three outcomes, not two, and the difference between the last two is
+#: the whole point. "The project says this token is dead" means sign out.
+#: "I could not reach the project" means try again later and change
+#: nothing. Treating them alike means a train tunnel signs you out, and
+#: with a door in front of the app a train tunnel locks you out of your
+#: own timer.
+RENEWED = "renewed"
+SPENT = "spent"
+UNREACHABLE = "unreachable"
+
+RENEWALS = (RENEWED, SPENT, UNREACHABLE)
 
 #: The browser came back with a session.
 SIGNED_IN = "signed-in"
@@ -133,6 +173,21 @@ def usable(session: Session | None, now_ms: int) -> bool:
         session
         and session.access.strip()
         and session.until - now_ms > HEADROOM_MS
+    )
+
+
+def worth_renewing(session: Session | None, now_ms: int) -> bool:
+    """
+    Is it time to renew, while there is still room to fail and try again?
+
+    Deliberately not the same question as [usable]. A session can be
+    perfectly usable and still be worth renewing, and waiting until it
+    is unusable means the first attempt is also the last.
+    """
+    return bool(
+        session
+        and session.access.strip()
+        and session.until - now_ms < RENEW_BEFORE_MS
     )
 
 

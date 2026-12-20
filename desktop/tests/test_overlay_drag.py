@@ -1627,7 +1627,7 @@ class TheWindowIsInSections(TheSettingsPanel):
 
     def test_the_stack_is_ruled_into_session_today_tasks_and_held(self):
         window = self.window
-        stack = window.get_child().get_children()
+        stack = window.card.get_children()
         rules = [
             child for child in stack
             if child.get_style_context().has_class("focus-sep")
@@ -1652,7 +1652,7 @@ class TheWindowIsInSections(TheSettingsPanel):
         # rule with no margins is just a sixth line of the block it was meant
         # to break up.
         rules = [
-            child for child in self.window.get_child().get_children()
+            child for child in self.window.card.get_children()
             if child.get_style_context().has_class("focus-sep")
         ]
         for rule in rules[:3]:

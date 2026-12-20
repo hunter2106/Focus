@@ -10,6 +10,10 @@ import dev.rakshit.focuslock.core.Endpoint
 import dev.rakshit.focuslock.core.cloudEndpoint
 import dev.rakshit.focuslock.core.signInUrl
 import dev.rakshit.focuslock.core.usable
+import dev.rakshit.focuslock.core.worthRenewing
+import dev.rakshit.focuslock.core.BillingRow
+import dev.rakshit.focuslock.core.Plan
+import dev.rakshit.focuslock.core.Renewal
 import dev.rakshit.focuslock.core.renewable
 import dev.rakshit.focuslock.core.ACCOUNT_PROJECT
 import dev.rakshit.focuslock.data.Account
@@ -85,6 +89,29 @@ data class PcUiState(
      * sends your day to somebody.
      */
     val account: Account? = null,
+
+    /**
+     * Whether the stored account has been looked at yet.
+     *
+     * Null means two different things for the first moment of a launch:
+     * nobody is signed in, and nobody has read the file. Without this
+     * the sign in screen flashes in front of somebody who is already
+     * signed in, every single time they open the app.
+     */
+    val accountRead: Boolean = false,
+
+    /** What the database says about billing, or null if it could not be asked. */
+    val billing: BillingRow? = null,
+    /** The plans on sale, so no price is ever typed into a screen. */
+    val plans: List<Plan> = emptyList(),
+    /** Which term is chosen, empty until the plans arrive. */
+    val chosen: String = "",
+    /** True while the relay is being asked for a payment link. */
+    val starting: Boolean = false,
+    /** True while a cancellation is in flight. */
+    val stopping: Boolean = false,
+    /** True while waiting for a payment to come back from the processor. */
+    val confirming: Boolean = false,
     val action: SyncAction = SyncAction.NOTHING,
     val message: String = "",
     val asked: Boolean = false,
@@ -120,7 +147,7 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             store.account.collectLatest { account ->
-                _state.value = _state.value.copy(account = account)
+                _state.value = _state.value.copy(account = account, accountRead = true)
             }
         }
         refreshPermission()
@@ -150,20 +177,176 @@ class PcViewModel(application: Application) : AndroidViewModel(application) {
             val held = store.accountNow() ?: return@launch
             val now = System.currentTimeMillis()
             var session = held.session
-            if (!usable(session, now)) {
+            // Renewed before it expires, not after. Waiting until the
+            // token is unusable makes the first attempt the last one,
+            // and a refresh token can only be spent once.
+            if (worthRenewing(session, now)) {
                 if (!renewable(session)) {
                     store.clearAccount()
                     return@launch
                 }
-                session = AccountApi.renew(session.refresh, now) ?: run {
-                    store.clearAccount()
-                    return@launch
+                when (val renewal = AccountApi.renew(session.refresh, now)) {
+                    is Renewal.Renewed -> {
+                        session = renewal.session
+                        store.setAccount(session)
+                    }
+                    // Kept, not forgotten. The token is stale and the
+                    // relay will refuse it, which is recoverable; being
+                    // signed out because the wifi dropped is not, and
+                    // with the sign in screen in front of the app it
+                    // would shut somebody out of their own timer.
+                    Renewal.Unreachable -> return@launch
+                    Renewal.Spent -> {
+                        store.clearAccount()
+                        return@launch
+                    }
                 }
-                store.setAccount(session)
             }
             if (held.email.isBlank()) {
                 AccountApi.emailOf(session.access)?.let { store.setAccountEmail(it) }
             }
+            loadBilling(session.access)
+        }
+    }
+
+    /** The billing state and the price, from the database. */
+    private suspend fun loadBilling(access: String) {
+        val row = AccountApi.billing(access)
+        val plans = _state.value.plans.ifEmpty { AccountApi.plans(access) }
+        // A null row means it could not be asked, which is not the same
+        // as having no subscription. Keeping what was last known beats
+        // telling somebody their subscription has vanished because a
+        // request timed out.
+        _state.value = _state.value.copy(
+            billing = row ?: _state.value.billing,
+            plans = plans,
+            chosen = _state.value.chosen.ifBlank { plans.firstOrNull()?.code.orEmpty() },
+        )
+    }
+
+    /** Which term the screen is offering to buy. */
+    fun chooseplan(code: String) {
+        _state.value = _state.value.copy(chosen = code)
+    }
+
+    /**
+     * Ask the relay to start a subscription, then open the link to pay.
+     *
+     * The app never builds the payment URL itself. It asks, and the
+     * relay either returns a link or says why not; an app that
+     * assembles its own checkout address is an app that can send
+     * somebody to a page for the wrong plan, or the wrong account.
+     *
+     * Hosted by the processor, always. A card number should never
+     * touch this app, and the cheapest way to be out of scope for all
+     * of that is to never be in the path.
+     */
+    fun openCheckout(context: android.content.Context) {
+        val wanted = _state.value.chosen
+        if (wanted.isBlank()) {
+            say("Choose a plan first.")
+            return
+        }
+        if (_state.value.starting) return
+        _state.value = _state.value.copy(starting = true)
+        viewModelScope.launch {
+            val held = store.accountNow()
+            if (held == null) {
+                _state.value = _state.value.copy(starting = false)
+                say("Sign in first.")
+                return@launch
+            }
+            val started = AccountApi.startCheckout(held.session.access, wanted)
+            _state.value = _state.value.copy(starting = false)
+            if (started.trouble.isNotBlank()) {
+                say(started.trouble)
+                return@launch
+            }
+            leaveFor(context, started.url)
+        }
+    }
+
+    /**
+     * Cancel, at the end of what was paid for.
+     *
+     * Razorpay publishes no page a customer can be sent to, so this is
+     * ours to run rather than a link. The screen asks first: cancelling
+     * is the one thing here the processor will not undo, in its own
+     * words, "Once cancelled, you cannot renew or reactivate it."
+     */
+    fun stopSubscription() {
+        if (_state.value.stopping) return
+        _state.value = _state.value.copy(stopping = true)
+        viewModelScope.launch {
+            val held = store.accountNow()
+            if (held == null) {
+                _state.value = _state.value.copy(stopping = false)
+                say("Sign in first.")
+                return@launch
+            }
+            val trouble = AccountApi.stopSubscription(held.session.access)
+            _state.value = _state.value.copy(stopping = false)
+            if (trouble.isNotBlank()) {
+                say(trouble)
+                return@launch
+            }
+            // The webhook writes the row, not this. Asking again is how
+            // the screen catches up, and it is the same path every
+            // other refresh takes rather than a second idea of what the
+            // row now says.
+            loadBilling(held.session.access)
+        }
+    }
+
+    /**
+     * Open a link the relay gave us.
+     *
+     * No account id is appended any more. It is already inside the
+     * subscription the relay created, in the one field the processor
+     * sends back on every webhook, which is a better place for it than
+     * a query string somebody could edit on the way to paying.
+     */
+    private fun leaveFor(context: android.content.Context, where: String) {
+        if (where.isBlank()) {
+            say("There was no link to open.")
+            return
+        }
+        context.startActivity(
+            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(where))
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+
+    /** Asked for by the screen, after coming back from the processor. */
+    fun refreshBilling() {
+        viewModelScope.launch {
+            val held = store.accountNow() ?: return@launch
+            loadBilling(held.session.access)
+        }
+    }
+
+    /**
+     * Waits for a payment to reach us, after the processor sent them back.
+     *
+     * The redirect home and the webhook are two separate journeys and
+     * the redirect usually wins. Showing somebody who has just paid
+     * that they have no subscription is the oldest bug in checkout.
+     */
+    fun confirmPayment() {
+        viewModelScope.launch {
+            val held = store.accountNow() ?: return@launch
+            _state.value = _state.value.copy(confirming = true)
+            val until = System.currentTimeMillis() + 60_000
+            while (System.currentTimeMillis() < until) {
+                val row = AccountApi.billing(held.session.access)
+                if (row != null && row.entitled) {
+                    _state.value = _state.value.copy(billing = row, confirming = false)
+                    return@launch
+                }
+                kotlinx.coroutines.delay(3_000)
+            }
+            _state.value = _state.value.copy(confirming = false)
+            say("That payment is taking a while to confirm. It will appear on its own.")
         }
     }
 

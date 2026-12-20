@@ -183,6 +183,95 @@ Changing `ACCOUNT_REDIRECT` means changing the manifest and the allow list
 above. Two of those three are checked by `AccountTest`; the third is in a
 dashboard and is on you.
 
+## Paying for it
+
+Nothing here names a payment processor in a column, a constraint or the
+entitlement rule. That is not foresight for its own sake: Lemon Squeezy
+stopped taking new sellers in November 2026 and stops processing
+payments entirely on 31 March 2027, and anybody who welded their schema
+to it is rewriting it under time pressure while customers cannot pay.
+The processor is a value in a text column. The column costs nothing.
+
+**What is on sale** is a row in `plans`: minor units, a currency and a
+term. Nine thousand nine hundred, INR, month. A price written into a
+page is a price that gets changed in the database and not in the page,
+so the page, the phone and the window all read this and a test holds
+their figures to it.
+
+**Who is paying** is a row in `subscriptions`, with the processor's own
+ids kept beside it so a support question can be answered without
+guessing, and so a second processor can run alongside the first during
+a move.
+
+**What arrived** is `billing_events`, keyed on `(provider, event_id)`.
+
+### The three defences, in order
+
+Razorpay's own documentation says the two hard parts out loud:
+"There could be scenarios where your endpoint might receive the same
+webhook event multiple times. This is an expected behaviour based on
+the webhook design." And: "Ideally, you should receive a webhook in the
+order in which the webhook events occur. However, you may not always
+receive the webhooks in the order."
+
+1. **The signature, over the raw body.** Parsing first and verifying
+   the re-serialised object verifies something the processor never
+   sent: `JSON.stringify` does not reproduce bytes.
+2. **The event id, as a primary key insert.** Not select-then-decide.
+   Two deliveries of one payment arriving together is precisely when
+   that window gets hit, and a duplicated charge extends a period
+   twice. The id is in the `x-razorpay-event-id` header, not the body.
+3. **The processor's timestamp against the last one applied.** A retry
+   of Tuesday's failure arriving after Wednesday's success must not
+   cancel somebody who is paid up.
+
+Only then is a row written, and 200 goes back as soon as the event is
+recorded: a processor that does not hear 200 retries, and a slow
+receiver turns one event into a pile of them.
+
+### Entitlement, said once
+
+`is_entitled(row)` is the rule, and it takes a row rather than reading a
+table, so it needs no privilege and can be called from an ordinary
+`SECURITY INVOKER` function. The relay asks `entitled(uuid)`, which is
+`SECURITY DEFINER` and revoked because it takes anybody's id. A person
+asks `my_billing()`, which takes no argument and can only answer about
+whoever is asking.
+
+Four ways to be entitled, and the last three are the ones that get
+forgotten:
+
+- `active` or `trialing`, and the period has not run out
+- `past_due` inside the grace window, because a failed renewal is a
+  dunning problem and the processor is still retrying
+- `cancelled` or `paused`, up to the end of the period already bought
+
+Nothing stores an `is_paid` boolean. The day it disagrees with the
+subscription row is the day somebody is locked out of something they
+paid for, with nothing in any log.
+
+### Where the decisions live
+
+`decide.ts` holds every decision and needs no network, database or
+Deno; `index.ts` is the shell around it. `decide.test.mjs` runs the lot
+in a second, including the sequence that single-event tests miss:
+create, charge, fail, retry, replay, recover, cancel.
+
+```bash
+node --test cloud/functions/billing/
+```
+
+### Still to do
+
+A processor. Razorpay is the likely one for INR, and the adapter for it
+is written and tested; what is missing is an account, the webhook
+secret in `BILLING_SECRET_RAZORPAY`, and a checkout link in the three
+clients. India's e-mandate framework, which took effect in April 2026,
+is the processor's problem rather than this code's: it requires an
+additional factor to register a mandate, caps later debits at ₹15,000
+without one, and requires a pre-debit notice 24 hours before each
+charge.
+
 ## The gate, which is open
 
 `/relay/pc/*` reads the `Authorization` header, resolves it to an account,

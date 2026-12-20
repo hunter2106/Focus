@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -31,6 +32,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.LaunchedEffect
 import dev.rakshit.focuslock.R
+import dev.rakshit.focuslock.core.GATE
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
@@ -103,9 +105,32 @@ private fun FocusApp() {
         }
     }
 
+    // The door. Nothing is shown until the stored account has actually
+    // been read, or somebody already signed in watches the sign in
+    // screen flash past on every launch.
+    val state by model.state.collectAsStateWithLifecycle()
+    if (!state.accountRead) {
+        Surface(modifier = Modifier.fillMaxSize()) {}
+        return
+    }
+    // The door is only in the way when it is switched on. Off, a signed
+    // out phone opens straight onto the normal screen, and the one
+    // thing that still needs an account, the relay, says so itself
+    // rather than being guessed at from here.
+    if (GATE && state.account == null) {
+        Surface(modifier = Modifier.fillMaxSize()) { SignInScreen(model) }
+        return
+    }
+
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text(stringResource(R.string.app_name)) })
+            TopAppBar(
+                title = { Text(stringResource(R.string.app_name)) },
+                // The corner every app keeps an account in, so nobody has
+                // to go looking. It is not a door: everything but the
+                // relay works without one.
+                actions = { AccountBadge(model) },
+            )
         },
         bottomBar = {
             NavigationBar {

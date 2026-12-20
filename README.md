@@ -92,9 +92,16 @@ The phone picks the address up from the PC on its next poll, so there is
 nothing to paste. The PC tab has a field for it anyway, for the case where
 the phone has never reached the PC any other way.
 
-The relay is the only part that costs anything to run, so it is the only
-part with an account behind it. You sign in with Google on the website, in
-the phone's PC tab, or on the PC:
+Both apps are behind a sign in now: the phone and the window ask for a
+Google account before they will open. Worth being exact about what that
+does, because the two are easy to confuse. It is a door in front of the
+**interface**. It is not a door in front of the blocking: the
+accessibility service covers a blocked app, and the daemon holds its
+cgroup, whether or not anybody has signed in or any window is open.
+
+The relay is the only part that actually needs the account, because it is
+the only part that costs anything to run. You sign in with Google on the
+website, in the apps, or on the PC:
 
 ```bash
 focusctl account in
@@ -106,6 +113,14 @@ Nothing else in Focus asks for an account: the cable and
 your own network work with no internet and no Google. Nothing is refused
 yet, because there is nothing to buy yet. `cloud/README.md` says what the
 relay is, what it costs, what it knows about you, and where the gate is.
+
+Both apps can be put behind that sign in, and for now they are not. `GATE`
+in `desktop/focus/core/account.py` and `android/.../core/Account.kt` ships
+`False` while Focus itself is being built, so a signed out window and a
+signed out phone open straight onto the timer. The door is still there and
+still tested both ways; one line in each turns it back on. The relay is
+unaffected either way, because it asks the database who is entitled and an
+unsigned app has no token to send it.
 
 ## Using it
 
@@ -175,7 +190,7 @@ Ways out, in order:
 | `android/` | The phone app | Kotlin, Compose |
 | `desktop/` | Daemon, `focusctl`, the timer, the tracker | Python 3.10, no dependencies |
 | `extension/` | Site allowlist enforcement | Chrome MV3, no build step |
-| `cloud/` | The relay, and who is entitled to it | Supabase, Deno, SQL |
+| `cloud/` | The relay, billing, and who is entitled | Supabase, Deno, SQL |
 | `docs/` | The website | One HTML file, no build step |
 
 The two halves share no code. `desktop/focus/core/plan.py` mirrors
@@ -183,15 +198,16 @@ The two halves share no code. `desktop/focus/core/plan.py` mirrors
 they cannot drift apart unnoticed.
 
 ```bash
-python3 desktop/tests/run.py                # 1960 tests, no dependencies
+python3 desktop/tests/run.py                # 2078 tests, no dependencies
 ```
 
 ```bash
-cd android && ./gw :app:testDebugUnitTest   # 615 unit tests
+cd android && ./gw :app:testDebugUnitTest   # 649 unit tests
 ```
 
 ```bash
 cd extension && npm test                  # 91 tests
+node --test "cloud/functions/billing/*.test.mjs"   # 67 tests, the billing decisions
 ```
 
 Each Python test module runs in its own process; GTK keeps global state that
@@ -201,6 +217,47 @@ clone builds without touching a shell profile.
 
 Allowed apps and sites are read from `~/.config/focus/allowlist.json`, parsed
 by `desktop/focus/core/allowlist.py`.
+
+## Paying for the relay
+
+Two plans, in the `plans` table: ₹99 a month and ₹999 a year. Prices are read
+from there by all three screens, and the yearly saving is worked out from the
+two figures rather than written anywhere.
+
+Razorpay, domestic India only. It is a gateway, not a merchant of record, so
+selling abroad through it would mean registering for tax in each market; that
+is why the annual plan exists, since a merchant of record's per-transaction
+fee is affordable over a year and not over a month.
+
+`cloud/functions/billing` does three jobs. `POST /checkout` verifies the
+caller's token, works the account out from it, and asks Razorpay for a
+subscription with the account id in `notes.owner`. `POST /cancel` stops one
+at the end of the period already paid for. `POST /webhook/razorpay` takes the
+events back, and is the only thing that writes the row. Neither the account
+nor the subscription is ever named by a client: both come from the token, or
+one person could cancel another's subscription by naming it.
+
+Cancelling is ours to run because Razorpay publishes no page to send a
+customer to; its docs show only a server-side call. Always at the end of the
+cycle, never immediately, since the rest of the period is already paid for.
+
+One thing worth knowing about the data: a cancelled-at-cycle-end subscription
+keeps the status `active` and raises `cancel_at_cycle_end`, so reading the
+status alone tells somebody they renew on the very day they stop. All three
+screens check the flag first, before any status.
+
+Not yet set, and nothing works until they are:
+
+- `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`, the API keys.
+- `BILLING_SECRET_RAZORPAY`, the webhook secret.
+- A row in `plan_providers` per plan, holding Razorpay's own `plan_id`.
+
+Changing a card is the gap: Razorpay documents no way for a customer to do it
+themselves, so for now that is a support question rather than a button.
+
+Until then every screen says there is no processor wired up rather than
+offering a button that goes nowhere, and the relay's own 503 is what they
+show: the refusal comes from the one place that knows.
 
 ## Licence
 

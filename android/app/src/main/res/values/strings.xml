@@ -146,10 +146,27 @@
       come away thinking the timer needs Google.
     -->
     <string name="account_title">Your account</string>
+    <string name="account_label">Signed in as</string>
+    <string name="gate_body">Sign in to open Focus.</string>
+    <string name="gate_note">Blocking keeps running while you are signed out. This screen is the app\'s front door, not the lock on your apps.</string>
     <string name="account_body">The relay runs on somebody else\'s computer, so it is the one part with an account behind it. Signing in asks Google for your email address and nothing else.</string>
     <string name="account_signin">Sign in with Google</string>
     <string name="account_signout">Sign out</string>
     <string name="account_as">Signed in as %1$s</string>
     <string name="account_unnamed">your Google account</string>
+    <string name="billing_label">Plan</string>
+    <string name="billing_subscribe">Subscribe</string>
+    <string name="billing_starting">One moment</string>
+    <!-- Worked out from the two prices, never typed here. -->
+    <string name="billing_saving">save %1$d%%</string>
+    <string name="billing_manage">Cancel subscription</string>
+    <string name="billing_stop_title">Cancel this subscription?</string>
+    <string name="billing_stop_until">The relay keeps working until %1$s, which you have already paid for. After that it stops, and it cannot be restarted: you would subscribe again from the beginning.</string>
+    <string name="billing_stop_plain">You keep what you have already paid for. After that it stops, and it cannot be restarted: you would subscribe again from the beginning.</string>
+    <string name="billing_stop_yes">Cancel subscription</string>
+    <string name="billing_stop_no">Keep it</string>
+    <string name="billing_confirming_head">Confirming</string>
+    <string name="billing_confirming">Your payment went through. Waiting for it to reach us.</string>
+    <string name="billing_unknown">Could not check your subscription just now. Nothing has changed.</string>
     <string name="account_free">The relay is free while it is being built. This will say so plainly when that changes.</string>
 </resources>

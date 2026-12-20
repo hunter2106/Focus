@@ -38,6 +38,20 @@ const val ACCOUNT_REDIRECT = "focus://auth"
 const val ACCOUNT_PROJECT = "https://cldgjoksfrezetafghct.supabase.co"
 const val ACCOUNT_KEY = "sb_publishable_whnkB3RQzaA7NuqcpY0Fng_clIGR0VW"
 
+/**
+ * Whether signing in is required to open the app at all.
+ *
+ * Off while Focus itself is being built. The gate is still here, whole
+ * and tested both ways: a signed out phone shows the normal screen
+ * instead of the sign in one, and that is the only difference. Flip
+ * this to true to put the door back.
+ *
+ * Nothing about the relay changes either way. The relay asks the
+ * database who is entitled, and an unsigned phone has no token to send
+ * it, so turning this off opens the app and not the relay.
+ */
+const val GATE = false
+
 /** A signed in session, as much of one as this app ever holds. */
 data class Session(
     val access: String,
@@ -45,6 +59,23 @@ data class Session(
     /** Milliseconds, the same clock as everything else here. */
     val until: Long,
 )
+
+/**
+ * What came of trying to renew a session.
+ *
+ * Three outcomes, not two, and the difference between the last two is
+ * the whole point. Spent means the project says this token is dead, so
+ * sign out. Unreachable means nothing answered, so wait and change
+ * nothing. Treating them alike means a tunnel signs you out, and with a
+ * door in front of the app a tunnel locks you out of your own timer.
+ */
+sealed interface Renewal {
+    data class Renewed(val session: Session) : Renewal
+
+    data object Spent : Renewal
+
+    data object Unreachable : Renewal
+}
 
 /** What came back when the browser returned. */
 sealed interface Returned {
@@ -105,6 +136,29 @@ fun readRedirect(uri: String, now: Long): Returned {
  */
 fun usable(session: Session?, now: Long): Boolean =
     session != null && session.access.isNotBlank() && session.until - now > 60_000L
+
+/**
+ * How long before expiry a session is worth renewing.
+ *
+ * Renewing only once a token has already expired is cutting it far too
+ * fine. A refresh token can be used once, so every renewal has to land;
+ * one attempted on a train, against a project that has already tidied
+ * the session away, is a sign out rather than a retry. Ten minutes is
+ * enough slack to catch a bad network two or three times before the
+ * thing being renewed is gone.
+ */
+const val RENEW_BEFORE_MS = 600_000L
+
+/**
+ * Is it time to renew, while there is still room to fail and try again?
+ *
+ * Deliberately not the same question as [usable]. A session can be
+ * perfectly usable and still be worth renewing, and waiting until it is
+ * unusable means the first attempt is also the last.
+ */
+fun worthRenewing(session: Session?, now: Long): Boolean =
+    session != null && session.access.isNotBlank() &&
+        session.until - now < RENEW_BEFORE_MS
 
 /** Can this session be renewed rather than signed in again? */
 fun renewable(session: Session?): Boolean =

@@ -809,13 +809,60 @@
   .acct-says { margin: 8px 0 16px; font-size: 13px; color: var(--dim); max-width: 48ch; }
   .acct-note { margin: 14px 0 0; color: var(--faint); font-size: 11.5px; line-height: 1.6; }
   .acct-note .ic { font-size: 13px; }
+  /* The plans, from the database, not from here. */
+  .plans { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 16px; }
+  .plan { flex: 1 1 150px; text-align: left; padding: 12px 14px; border-radius: 10px;
+          border: 1px solid var(--hair-2); background: var(--panel-2); color: var(--dim);
+          font: inherit; cursor: pointer; transition: .14s; }
+  .plan:hover { border-color: var(--amber); }
+  .plan[aria-pressed="true"] { border-color: var(--amber); background: var(--amber-soft);
+                               color: var(--ink); }
+  .plan b { display: block; font-family: var(--mono); font-size: 19px; font-weight: 800;
+            color: var(--ink); letter-spacing: -.02em; }
+  .plan span { font-size: 12px; }
+  .plan em { display: block; margin-top: 4px; font-style: normal; font-size: 11.5px;
+             color: var(--amber); }
+  .acct-cta { justify-content: flex-start; gap: 10px; }
+  .acct-cta .btn { height: 42px; font-size: 13px; }
+
+  /* Which buttons a state can use.
+     Written as rules keyed on the state rather than as a script
+     hiding things one at a time, because every state has to account
+     for every button and a stylesheet makes that obvious. */
+  .account #manage, .account #subscribe { display: none; }
+  .account[data-state="none"] #subscribe,
+  .account[data-state="expired"] #subscribe { display: inline-flex; }
+  /* Only where there is something left to stop. */
+  .account[data-state="active"] #manage,
+  .account[data-state="trialing"] #manage,
+  .account[data-state="past_due"] #manage,
+  .account[data-state="paused"] #manage { display: inline-flex; }
+
+  /* Already stopping, so neither button does anything. Spelled out
+     rather than left to the default above, because a state with no rule
+     of its own keeps whichever buttons the last state had: that is how
+     somebody who has cancelled ends up offered Subscribe and Cancel at
+     once. The processor is explicit that a cancelled subscription
+     cannot be reactivated, so a button here could only ever error. */
+  .account[data-state="cancelled"] #manage,
+  .account[data-state="cancelled"] #subscribe,
+  .account[data-state="ending"] #manage,
+  .account[data-state="ending"] #subscribe { display: none; }
+  .account[data-state="none"] #price,
+  .account[data-state="expired"] #price { display: block; }
+  /* Loading, and waiting for a payment to be confirmed, are states in
+     their own right. Showing "not subscribed" to somebody who has just
+     paid, because the webhook is three seconds behind the redirect, is
+     the oldest bug in checkout. */
+  .account[data-state="loading"] .acct-cta,
+  .account[data-state="confirming"] .acct-cta,
+  .account[data-state="signed-out"] #manage { display: none; }
+  .account[data-state="confirming"] .acct-state b { color: var(--amber); }
+
   /* The one line that changes with what you have paid for, so the one
      line allowed to be coloured. */
   .account[data-paid="yes"] .acct-state b { color: var(--green); }
   .account[data-paid="no"] .acct-state b { color: var(--amber); }
-  /* Nothing to buy with until there is somebody to buy it for. */
-  .account[data-paid="yes"] #subscribe,
-  html[data-account="out"] #subscribe { display: none; }
 
   /* ---- sections ---- */
   section { padding: 62px 0; border-top: 1px solid var(--hair); }
@@ -1600,17 +1647,38 @@
           </svg>
         </div>
 
-        <div class="account" id="account-panel">
+        <!-- The billing card.
+             Every word of state in here comes from my_billing(), which
+             is the database answering about itself. The page used to
+             work out whether somebody was paid up from the status and a
+             date, which is the same rule written twice in two
+             languages, and the day they disagree somebody is locked out
+             of something they paid for with nothing in any log. -->
+        <div class="account" id="account-panel" data-state="loading">
           <div class="acct-state">
             <svg class="ic"><use href="#i-cloud"/></svg>
             <span class="acct-label">Relay</span>
-            <b id="acct-status">Off</b>
+            <b id="acct-status">&nbsp;</b>
           </div>
-          <p class="acct-says" id="acct-says">Sign in to see what your account has.</p>
-          <button class="btn solid" type="button" id="subscribe">
-            <svg class="ic"><use href="#i-arrow"/></svg>Subscribe
-          </button>
-          <p class="acct-note" id="acct-soon"><svg class="ic"><use href="#i-shield"/></svg> Free while it is being built. Signing in tells this page your email address and nothing else: your tasks, your hours and what you block never leave your own two devices.</p>
+          <p class="acct-says" id="acct-says">&nbsp;</p>
+
+          <!-- The plans, read from the plans table. A price typed into
+               a page is a price that gets changed in the database and
+               not here, and the saving is worked out from the two
+               figures rather than written beside them, so it cannot
+               claim a discount that is not there. -->
+          <div class="plans" id="price" hidden></div>
+
+          <div class="cta acct-cta">
+            <button class="btn solid" type="button" id="subscribe">
+              <svg class="ic"><use href="#i-arrow"/></svg><span>Subscribe</span>
+            </button>
+            <button class="btn line" type="button" id="manage">
+              <svg class="ic"><use href="#i-key"/></svg><span>Cancel subscription</span>
+            </button>
+          </div>
+
+          <p class="acct-note" id="acct-soon"><svg class="ic"><use href="#i-shield"/></svg> Signing in tells this page your email address and nothing else: your tasks, your hours and what you block never leave your own two devices.</p>
         </div>
       </div>
     </div>
@@ -2004,14 +2072,38 @@ focus-0.1.0/extension</pre></div>
 {
   "url": "https://cldgjoksfrezetafghct.supabase.co",
   "key": "sb_publishable_whnkB3RQzaA7NuqcpY0Fng_clIGR0VW",
+  "_links_why": [
+    "There are no payment links in here any more, and that is the point.",
+    "",
+    "Paying is a page the processor hosts, but its address is made per",
+    "subscription by the relay, which knows the account and the plan; an",
+    "address typed here could only ever be right for one plan. A card",
+    "number still never touches this page, this project, or the machine",
+    "serving it.",
+    "",
+    "Cancelling has no hosted page at all: the processor documents only a",
+    "server-side call, so the relay makes it with our own keys and this",
+    "page asks it to."
+  ],
   "says": {
-    "none": ["Off", "No subscription yet. Everything on your own network still works."],
-    "trialing": ["On, on trial", "Your trial is running."],
-    "active": ["On", "Your phone can reach your PC from anywhere."],
-    "past_due": ["On, payment failed", "The last payment did not go through. Still carrying you for now."],
-    "cancelled": ["Off", "Cancelled. Everything on your own network still works."]
+    "none":      "Off",
+    "trialing":  "On, on trial",
+    "active":    "On",
+    "past_due":  "On, payment failed",
+    "paused":    "Paused",
+    "cancelled": "On, ending",
+    "expired":   "Off"
   },
-  "unknown": ["Off", "This account is in a state this page does not recognise, which is a bug here rather than a problem with your account."]
+  "_says_why": [
+    "The headline for each status the database can hold, as data, so a",
+    "test can check the page has words for every one of them. A status",
+    "nobody wrote a line for would otherwise show up as a blank, which",
+    "is the kind of bug that reaches a user before it reaches a log.",
+    "",
+    "Only the headline. The sentence under it carries dates and is",
+    "composed, which is not something a lookup table does well."
+  ],
+  "unknown": "Off"
 }
 </script>
 <script>
@@ -2056,10 +2148,20 @@ focus-0.1.0/extension</pre></div>
     /** What went wrong on the way back, if anything, to be said after. */
     var trouble = '';
 
+    /** The account's id, which is what a payment is matched to. */
+    var whoami = '';
+
     /** The session Supabase just handed back, or null. */
     function fromHash() {
       if (!location.hash || location.hash.length < 2) return null;
-      var found = new URLSearchParams(location.hash.slice(1));
+      // The last fragment, not the first. Nothing should put two in a
+      // URL and this page no longer does, but a provider that ever
+      // appends to an existing one would otherwise hand us a key
+      // called "something#access_token" and look like a refusal.
+      var fragment = location.hash.slice(1);
+      var second = fragment.lastIndexOf('#');
+      if (second >= 0) fragment = fragment.slice(second + 1);
+      var found = new URLSearchParams(fragment);
       // Taken out of the address bar either way. A refused sign in leaves
       // an error in the fragment, and leaving either lying there means a
       // reload re-reads it and a copied link carries it.
@@ -2067,6 +2169,10 @@ focus-0.1.0/extension</pre></div>
       var refused = found.get('error_description') || found.get('error');
       if (token || refused) {
         history.replaceState(null, '', location.pathname + location.search);
+        // Back where they pressed the button. The fragment used to do
+        // this and could not, being the thing that broke the parse.
+        var section = document.getElementById('account');
+        if (section) section.scrollIntoView();
       }
       if (refused) {
         // Carried rather than said: signing out resets this line, and
@@ -2123,13 +2229,174 @@ focus-0.1.0/extension</pre></div>
       document.documentElement.dataset.account = 'out';
       document.getElementById('acct').dataset.open = 'no';
       panel.removeAttribute('data-paid');
+      panel.dataset.state = 'signed-out';
+      document.getElementById('price').hidden = true;
       document.getElementById('acct-email').textContent = '';
       say('Off', 'Sign in to see what your account has.');
     }
 
+    /** The plans on sale, read once, and which one is chosen. */
+    var plans = null;
+    var chosen = '';
+
+    async function loadPlans(session) {
+      if (plans) return plans;
+      try {
+        var answer = await fetch(
+          api.url + '/rest/v1/plans?select=code,name,minor_units,currency,period'
+                  + '&active=is.true&order=sort.asc',
+          { headers: headers(session) },
+        );
+        if (!answer.ok) return null;
+        plans = await answer.json();
+      } catch (error) {
+        plans = null;
+      }
+      return plans;
+    }
+
+    /**
+     * What a longer term saves, worked out rather than written down.
+     *
+     * A discount typed beside a price as a fixed number is a claim
+     * that stops being true the first time either figure changes, and
+     * nothing errors when it does.
+     */
+    function saving(plan, all) {
+      if (plan.period !== 'year') return 0;
+      var monthly = all.filter(function (other) { return other.period === 'month'; })[0];
+      if (!monthly || !monthly.minor_units) return 0;
+      var full = monthly.minor_units * 12;
+      return full > plan.minor_units ? Math.round((1 - plan.minor_units / full) * 100) : 0;
+    }
+
+    /**
+     * Minor units into money.
+     *
+     * Divided by a hundred here and nowhere else, because the database
+     * stores 9900 and every other place that wants to show it would
+     * otherwise do its own division and one of them would get it wrong.
+     */
+    function money(minorUnits, currency) {
+      // Divided once. The fallback below used to divide again, which
+      // is two places to change if the scale ever does.
+      var amount = minorUnits / 100;
+      try {
+        return new Intl.NumberFormat(undefined, {
+          style: 'currency', currency: currency, maximumFractionDigits: 2,
+        }).format(amount);
+      } catch (error) {
+        // An unknown currency code throws rather than degrading.
+        return amount.toFixed(2) + ' ' + currency;
+      }
+    }
+
+    function onThe(when) {
+      if (!when) return '';
+      try {
+        return new Date(when).toLocaleDateString(undefined, {
+          day: 'numeric', month: 'long', year: 'numeric',
+        });
+      } catch (error) {
+        return '';
+      }
+    }
+
+    /**
+     * What the database says about this account's billing.
+     *
+     * One round trip to a function that answers only about whoever is
+     * asking. The page deliberately does not work out entitlement from
+     * a status and a date: that rule lives in the database, is called
+     * by the relay too, and a second copy here is a second copy to
+     * disagree with.
+     */
+    async function billing(session) {
+      var answer = await fetch(api.url + '/rest/v1/rpc/my_billing', {
+        method: 'POST',
+        headers: Object.assign({ 'Content-Type': 'application/json' }, headers(session)),
+        body: '{}',
+      });
+      if (!answer.ok) throw new Error('billing unavailable');
+      var rows = await answer.json();
+      // No row is not an error. It is what an account that has never
+      // subscribed looks like.
+      return (rows && rows[0]) || null;
+    }
+
+    function paint(state) {
+      panel.dataset.state = state.what;
+      if (state.paid === undefined) panel.removeAttribute('data-paid');
+      else panel.dataset.paid = state.paid ? 'yes' : 'no';
+      say(state.head, state.line);
+    }
+
+    /** The headline for a status, from the table, never invented here. */
+    function headline(status) {
+      return api.says[status] || api.unknown;
+    }
+
+    /** What to show, for every state a subscription can be in. */
+    function describe(row) {
+      if (!row || row.status === 'none') {
+        return { what: 'none', paid: false, head: headline('none'),
+                 line: 'No subscription. Everything on your own network still works.' };
+      }
+      var ends = onThe(row.current_period_end);
+
+      // Set to stop, whatever the status says.
+      //
+      // Checked once, here, rather than inside each status: the
+      // processor reports a cancelled-at-cycle-end subscription as
+      // active with a flag raised, and the same flag can arrive on a
+      // trial or on a failed payment. Asking per status left three of
+      // them telling somebody they renew on the day they stop, and
+      // offering a cancel the relay then refused.
+      if (row.cancel_at_period_end) {
+        return { what: row.entitled ? 'ending' : 'expired', paid: row.entitled,
+                 head: headline(row.entitled ? 'cancelled' : 'expired'),
+                 line: row.entitled
+                   ? (ends ? 'Cancelled. It keeps working until ' + ends + '.'
+                           : 'Cancelled. It keeps working until the end of this period.')
+                   : 'Cancelled. Everything on your own network still works.' };
+      }
+
+      if (row.status === 'trialing') {
+        return { what: 'trialing', paid: row.entitled, head: headline('trialing'),
+                 line: ends ? 'Your trial runs until ' + ends + '.' : 'Your trial is running.' };
+      }
+      if (row.status === 'active') {
+        return { what: 'active', paid: row.entitled, head: headline('active'),
+                 line: ends ? 'Renews on ' + ends + '.' : 'Your phone can reach your PC from anywhere.' };
+      }
+      if (row.status === 'past_due') {
+        // Still working, and saying why, and saying when it stops. A
+        // bare "payment failed" leaves somebody guessing how long they
+        // have, which is the thing they actually want to know.
+        var until = onThe(row.grace_until);
+        return { what: 'past_due', paid: row.entitled, head: headline('past_due'),
+                 line: row.entitled
+                   ? 'The last payment did not go through. The relay keeps working'
+                     + (until ? ' until ' + until : '') + ' while that is sorted out.'
+                   : 'The last payment did not go through and the relay has stopped.' };
+      }
+      if (row.status === 'paused') {
+        return { what: 'paused', paid: row.entitled, head: headline('paused'),
+                 line: ends ? 'Paused. What you have paid for runs until ' + ends + '.' : 'Paused.' };
+      }
+      if (row.status === 'cancelled') {
+        return { what: 'cancelled', paid: row.entitled, head: row.entitled ? headline('cancelled') : headline('expired'),
+                 line: row.entitled
+                   ? 'Cancelled. It keeps working until ' + ends + '.'
+                   : 'Cancelled. Everything on your own network still works.' };
+      }
+      return { what: 'expired', paid: false, head: headline('expired'),
+               line: 'That subscription has run out. Everything on your own network still works.' };
+    }
+
     async function signedIn(session) {
       document.documentElement.dataset.account = 'in';
-      var person, row;
+      var person;
       try {
         var mine = await fetch(api.url + '/auth/v1/user', { headers: headers(session) });
         if (mine.status === 401) {
@@ -2140,34 +2407,115 @@ focus-0.1.0/extension</pre></div>
           return;
         }
         person = mine.ok ? await mine.json() : null;
-        var rows = await fetch(
-          api.url + '/rest/v1/subscriptions?select=status,until',
-          { headers: headers(session) },
-        );
-        row = rows.ok ? (await rows.json())[0] : null;
       } catch (error) {
         document.getElementById('acct-email').textContent = '';
-        say('Unknown', 'Could not reach the account service just now.');
+        paint({ what: 'loading', head: 'Unknown',
+                line: 'Could not reach the account service just now.' });
         return;
       }
+
       // A bar has room for one letter. The address is on the hover and
-      // in the menu, which is where somebody checking which account they
-      // are on would look for it.
+      // in the menu, which is where somebody checking which account
+      // they are on would look for it.
       var email = (person && person.email) || '';
+      whoami = (person && person.id) || '';
       document.getElementById('acct-email').textContent = email || 'your Google account';
       var badge = document.getElementById('avatar');
       badge.textContent = (email || '?').charAt(0);
       badge.title = email;
-      // No row is not an error. It is what an account that has never
-      // subscribed looks like, and it means exactly what "none" means.
-      var status = (row && row.status) || 'none';
-      var words = api.says[status] || api.unknown;
-      var lapsed = row && row.until && new Date(row.until).getTime() <= Date.now();
-      var paid = !lapsed && ['trialing', 'active', 'past_due'].indexOf(status) >= 0;
-      panel.dataset.paid = paid ? 'yes' : 'no';
-      say(lapsed ? 'Off' : words[0], lapsed
-        ? 'That subscription has run out. Everything on your own network still works.'
-        : words[1]);
+
+      await showPrice(session);
+      // Back from checkout? Then the webhook may still be in flight.
+      if (new URLSearchParams(location.search).get('paid')) {
+        history.replaceState(null, '', location.pathname + '#account');
+        await awaitPayment(session);
+      } else {
+        await showBilling(session);
+      }
+    }
+
+    async function showPrice(session) {
+      var all = await loadPlans(session);
+      var box = document.getElementById('price');
+      if (!all || !all.length) {
+        // No price rather than a wrong one. A page that invents a
+        // figure when the lookup fails is worse than one that shows
+        // nothing.
+        box.hidden = true;
+        return;
+      }
+      box.textContent = '';
+      chosen = chosen || all[0].code;
+      all.forEach(function (plan) {
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'plan';
+        button.dataset.plan = plan.code;
+        button.setAttribute('aria-pressed', plan.code === chosen ? 'true' : 'false');
+        var amount = document.createElement('b');
+        amount.textContent = money(plan.minor_units, plan.currency);
+        var term = document.createElement('span');
+        term.textContent = plan.period === 'year' ? 'a year' : 'a month';
+        button.appendChild(amount);
+        button.appendChild(term);
+        var saves = saving(plan, all);
+        if (saves > 0) {
+          var badge = document.createElement('em');
+          badge.textContent = 'save ' + saves + '%';
+          button.appendChild(badge);
+        }
+        button.addEventListener('click', function () {
+          chosen = plan.code;
+          box.querySelectorAll('.plan').forEach(function (other) {
+            other.setAttribute('aria-pressed',
+              other.dataset.plan === chosen ? 'true' : 'false');
+          });
+        });
+        box.appendChild(button);
+      });
+      box.hidden = false;
+    }
+
+    /** The last row seen, so the cancel dialog can name the date. */
+    var lastRow = null;
+
+    async function showBilling(session) {
+      try {
+        lastRow = await billing(session);
+        paint(describe(lastRow));
+      } catch (error) {
+        // Unreachable is not unsubscribed. Saying "no subscription"
+        // because a request timed out is how somebody is told they have
+        // lost something they still have.
+        paint({ what: 'loading', head: 'Unknown',
+                line: 'Could not check your subscription just now.' });
+      }
+    }
+
+    /**
+     * Waiting for the webhook, after coming back from checkout.
+     *
+     * The redirect and the webhook are two separate journeys and the
+     * redirect usually wins. Showing somebody who has just paid that
+     * they have no subscription is the oldest bug in checkout, and the
+     * fix is to say what is actually happening and keep looking.
+     */
+    async function awaitPayment(session) {
+      var until = Date.now() + 60_000;
+      paint({ what: 'confirming', head: 'Confirming',
+              line: 'Your payment went through. Waiting for it to come back to us.' });
+      while (Date.now() < until) {
+        try {
+          var row = await billing(session);
+          if (row && row.entitled) { lastRow = row; paint(describe(row)); return; }
+        } catch (error) {
+          // Keep waiting. One failed poll says nothing.
+        }
+        await new Promise(function (go) { setTimeout(go, 3000); });
+      }
+      paint({ what: 'loading', head: 'Confirming',
+              line: 'Your payment is taking longer than usual to confirm. '
+                  + 'It will appear here on its own; nothing is lost.' });
     }
 
     async function show() {
@@ -2209,8 +2557,16 @@ focus-0.1.0/extension</pre></div>
     });
 
     document.getElementById('signin').addEventListener('click', function () {
-      // Back to this page, without the fragment: Supabase appends its own.
-      var back = location.origin + location.pathname + '#account';
+      // No fragment of our own. Supabase appends its token fragment,
+      // and two fragments in one URL means the first key parsed is
+      // "account#access_token" and the token is never found at all.
+      //
+      // The comment on this line used to say "without the fragment"
+      // while the line itself added one, and page sign in was quietly
+      // broken from the day it was written: it was never completed in a
+      // browser, only the phone's flow and the desktop's were, and
+      // neither of those carries a fragment.
+      var back = location.origin + location.pathname;
       location.href = api.url + '/auth/v1/authorize?provider=google&redirect_to='
         + encodeURIComponent(back);
     });
@@ -2228,12 +2584,104 @@ focus-0.1.0/extension</pre></div>
       }
     });
 
-    document.getElementById('subscribe').addEventListener('click', function () {
-      // Said rather than hidden. A button that looks like it takes money
-      // and does nothing is worse than one that admits it.
-      document.getElementById('acct-soon').textContent =
-        'Not yet. There is no payment processor wired up, so there is nothing to buy.';
-    });
+    /**
+     * Ask our own function to start a subscription, then go and pay.
+     *
+     * The account id is never sent from here. The function works it
+     * out from the token, because a caller who could name the owner
+     * could buy a subscription for somebody else, or attach their own
+     * payment to another account.
+     */
+    async function startCheckout() {
+      var session = await fresh(saved());
+      if (!session) { signedOut(); return; }
+      var button = document.getElementById('subscribe');
+      var words = button.querySelector('span');
+      var was = words.textContent;
+      button.disabled = true;
+      words.textContent = 'One moment';
+      try {
+        var answer = await fetch(api.url + '/functions/v1/billing/checkout', {
+          method: 'POST',
+          headers: Object.assign({ 'Content-Type': 'application/json' }, headers(session)),
+          body: JSON.stringify({ plan: chosen }),
+        });
+        var said = await answer.json().catch(function () { return {}; });
+        if (!answer.ok || !said.url) {
+          // The function passes the processor's own sentence through,
+          // which tells somebody what to do in a way a status code
+          // never does.
+          document.getElementById('acct-soon').textContent =
+            said.error || 'That could not be started just now. Nothing has been charged.';
+          return;
+        }
+        location.href = said.url;
+      } catch (error) {
+        document.getElementById('acct-soon').textContent =
+          'Could not reach the payment service. Nothing has been charged.';
+      } finally {
+        button.disabled = false;
+        words.textContent = was;
+      }
+    }
+
+    document.getElementById('subscribe').addEventListener('click', startCheckout);
+
+    /**
+     * Cancel, after asking.
+     *
+     * The processor publishes no page a customer can be sent to, so
+     * this is ours to run rather than a link. It asks first, because
+     * cancelling is the one thing here the processor will not undo, in
+     * its own words: "Once cancelled, you cannot renew or reactivate
+     * it." The subscription is never named from here; the relay finds
+     * it from the token.
+     */
+    async function stopSubscription() {
+      var ends = onThe(lastRow && lastRow.current_period_end);
+      var sure = window.confirm(
+        'Cancel this subscription?\n\n'
+        + (ends
+            ? 'The relay keeps working until ' + ends + ', which you have already paid for. '
+            : 'You keep what you have already paid for. ')
+        + 'After that it stops, and it cannot be restarted: you would subscribe '
+        + 'again from the beginning.'
+      );
+      if (!sure) return;
+
+      var session = await fresh(saved());
+      if (!session) { signedOut(); return; }
+      var button = document.getElementById('manage');
+      var words = button.querySelector('span');
+      var was = words.textContent;
+      button.disabled = true;
+      words.textContent = 'One moment';
+      try {
+        var answer = await fetch(api.url + '/functions/v1/billing/cancel', {
+          method: 'POST',
+          headers: Object.assign({ 'Content-Type': 'application/json' }, headers(session)),
+          body: '{}',
+        });
+        var said = await answer.json().catch(function () { return {}; });
+        if (!answer.ok) {
+          document.getElementById('acct-soon').textContent =
+            said.error || 'That could not be cancelled. Nothing has changed.';
+          return;
+        }
+        // The webhook writes the row, not this. Asking again is how the
+        // page catches up, and it is the same path every other refresh
+        // takes rather than a second idea of what the row now says.
+        await showBilling(session);
+      } catch (error) {
+        document.getElementById('acct-soon').textContent =
+          'Could not reach the payment service. Nothing has changed.';
+      } finally {
+        button.disabled = false;
+        words.textContent = was;
+      }
+    }
+
+    document.getElementById('manage').addEventListener('click', stopSubscription);
 
     show();
   })();

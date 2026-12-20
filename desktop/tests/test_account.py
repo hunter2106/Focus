@@ -14,6 +14,7 @@ None of this opens a socket or spawns a browser.
 import pathlib
 import re
 import unittest
+from unittest import mock
 
 
 def repo_root() -> pathlib.Path:
@@ -381,3 +382,274 @@ class TheLoopbackFlowWorksEndToEnd(unittest.TestCase):
             f"the second sign in could not have the port: {second.why}",
         )
         self.assertEqual("xyz", second.session.access, "it answered with the first session")
+
+
+class BeingOfflineIsNotBeingSignedOut(unittest.TestCase):
+    """
+    The bug this exists for cost two real sessions before it was found.
+
+    renew() used to return None for everything: a token the project had
+    revoked, a 500, and a dead network all looked identical, and the
+    caller's only move was to sign you out. With a sign in screen in
+    front of the app, a train tunnel would therefore lock somebody out of
+    their own timer, task list and hours.
+
+    Three outcomes now, and the two that are not success mean opposite
+    things.
+    """
+
+    def plumbing(self):
+        from focus import account as module
+        return module
+
+    def answer(self, reached, status, body):
+        """Stand in for _ask, which is the only thing that touches a network."""
+        def pretend(method, path, access, sent):
+            return reached, status, body
+        return pretend
+
+    def renew_with(self, reached, status, body):
+        import unittest.mock as mock
+        plumbing = self.plumbing()
+        with mock.patch.object(plumbing, "_ask", self.answer(reached, status, body)):
+            return plumbing.renew("a-refresh-token", 1_000)
+
+    def test_a_refused_token_is_spent(self):
+        from focus.core.account import SPENT
+        what, session = self.renew_with(True, 400, None)
+        self.assertEqual(SPENT, what)
+        self.assertIsNone(session)
+
+    def test_nothing_answering_is_unreachable(self):
+        from focus.core.account import UNREACHABLE
+        what, _ = self.renew_with(False, 0, None)
+        self.assertEqual(UNREACHABLE, what)
+
+    def test_the_project_having_a_bad_minute_is_unreachable(self):
+        # A 500 is not a verdict on the token, and treating it as one
+        # would sign everybody out during an outage.
+        from focus.core.account import UNREACHABLE
+        for status in (500, 502, 503):
+            with self.subTest(status=status):
+                self.assertEqual(UNREACHABLE, self.renew_with(True, status, None)[0])
+
+    def test_a_good_answer_renews(self):
+        from focus.core.account import RENEWED
+        what, session = self.renew_with(
+            True, 200, {"access_token": "new", "refresh_token": "next", "expires_in": 60},
+        )
+        self.assertEqual(RENEWED, what)
+        self.assertEqual("new", session.access)
+        self.assertEqual("next", session.refresh)
+
+    def test_a_renewal_that_keeps_the_old_refresh_token_keeps_it(self):
+        # Some projects rotate and some do not. Dropping the old one when
+        # none came back is how an account signs itself out an hour later.
+        what, session = self.renew_with(True, 200, {"access_token": "new", "expires_in": 60})
+        self.assertEqual("a-refresh-token", session.refresh)
+
+    def test_an_unreachable_project_does_not_sign_you_out(self):
+        import tempfile
+        import unittest.mock as mock
+        from focus.account import AccountStore
+        from focus.core.account import Session, UNREACHABLE
+
+        plumbing = self.plumbing()
+        with tempfile.TemporaryDirectory() as box:
+            store = AccountStore(pathlib.Path(box) / "account.json")
+            # Already expired, so it must try to renew.
+            store.save(Session("stale", "refresh", 0), "someone@example.com")
+            with mock.patch.object(plumbing, "_ask", self.answer(False, 0, None)):
+                session, email = plumbing.fresh(store, 10_000_000)
+            self.assertIsNotNone(session, "a dropped network signed the user out")
+            self.assertEqual("someone@example.com", email)
+            self.assertTrue(store.path.exists(), "it deleted the account it could not check")
+
+    def test_a_spent_token_does_sign_you_out(self):
+        import tempfile
+        import unittest.mock as mock
+        from focus.account import AccountStore
+        from focus.core.account import Session
+
+        plumbing = self.plumbing()
+        with tempfile.TemporaryDirectory() as box:
+            store = AccountStore(pathlib.Path(box) / "account.json")
+            store.save(Session("stale", "refresh", 0), "someone@example.com")
+            with mock.patch.object(plumbing, "_ask", self.answer(True, 400, None)):
+                session, _ = plumbing.fresh(store, 10_000_000)
+            self.assertIsNone(session)
+            self.assertFalse(store.path.exists(), "it kept an account the project refused")
+
+
+class RenewingHappensBeforeItIsTooLate(unittest.TestCase):
+    """
+    The window a renewal gets.
+
+    A refresh token can be spent once, so a renewal that fails has to
+    leave room for another. Renewing only after the token has expired
+    makes the first attempt the last one, and that is how both of the
+    real sessions were lost: nothing tried until the hour was already up.
+    """
+
+    def test_a_fresh_session_is_left_alone(self):
+        now = 1_700_000_000_000
+        session = account.Session("a", "b", now + 3_600_000)
+        self.assertFalse(account.worth_renewing(session, now))
+        self.assertTrue(account.usable(session, now))
+
+    def test_a_session_near_the_end_is_renewed_while_it_still_works(self):
+        now = 1_700_000_000_000
+        session = account.Session("a", "b", now + 300_000)   # five minutes left
+        self.assertTrue(account.worth_renewing(session, now),
+                        "it waits until the token is dead before trying")
+        self.assertTrue(account.usable(session, now),
+                        "this test no longer covers renewing a working token")
+
+    def test_renewing_starts_well_before_expiry(self):
+        # Minutes, not seconds. One attempt on a bad network should not
+        # use up the whole window.
+        self.assertGreaterEqual(account.RENEW_BEFORE_MS, 300_000)
+        self.assertGreater(account.RENEW_BEFORE_MS, account.HEADROOM_MS)
+
+    def test_nothing_to_renew_is_not_worth_renewing(self):
+        now = 1_700_000_000_000
+        self.assertFalse(account.worth_renewing(None, now))
+        self.assertFalse(account.worth_renewing(account.Session("", "b", now), now))
+
+    def test_a_working_session_is_renewed_rather_than_used_until_it_dies(self):
+        import tempfile
+        import unittest.mock as mock
+        from focus.account import AccountStore
+        from focus.core.account import Session
+
+        from focus import account as plumbing
+        with tempfile.TemporaryDirectory() as box:
+            store = AccountStore(pathlib.Path(box) / "account.json")
+            now = 1_700_000_000_000
+            # Still usable, but inside the renewal window.
+            store.save(Session("old", "refresh", now + 120_000), "someone@example.com")
+            asked = []
+
+            def pretend(method, path, access, body):
+                asked.append(path)
+                return True, 200, {"access_token": "new", "refresh_token": "next",
+                                   "expires_in": 3600}
+
+            with mock.patch.object(plumbing, "_ask", pretend):
+                session, _ = plumbing.fresh(store, now)
+            self.assertTrue(
+                any("grant_type=refresh_token" in path for path in asked),
+                "a session two minutes from death was not renewed",
+            )
+            self.assertEqual("new", session.access)
+            self.assertEqual("next", store.load()[0].refresh, "the new token was not stored")
+
+    def test_both_halves_renew_at_the_same_point(self):
+        # One of them renewing earlier than the other is a difference
+        # nobody would think to look for until a session is lost.
+        found = re.search(r"RENEW_BEFORE_MS = ([0-9_]+)L", KOTLIN.read_text())
+        self.assertIsNotNone(found, "the phone no longer renews early")
+        self.assertEqual(account.RENEW_BEFORE_MS, int(found.group(1).replace("_", "")))
+
+
+class ThePlanLookupAsksForEveryTerm(unittest.TestCase):
+    """
+    A lookup that takes the first row started quietly hiding the second
+    term the moment one existed, and nothing would have said so.
+    """
+
+    def test_the_query_has_no_limit_on_it(self):
+        import inspect
+        from focus import account
+        query = inspect.getsource(account.plans)
+        self.assertIn("order=sort.asc", query)
+        self.assertNotIn("limit=", query,
+                         "the plans query caps its rows, so a term can go missing")
+
+    def test_it_returns_every_row_the_project_sent(self):
+        from focus import account
+        sent = [
+            {"code": "relay-monthly", "minor_units": 9900,
+             "currency": "INR", "period": "month"},
+            {"code": "relay-yearly", "minor_units": 99900,
+             "currency": "INR", "period": "year"},
+        ]
+        with mock.patch.object(account, "_ask", return_value=(True, 200, sent)):
+            got = account.plans()
+        self.assertEqual(["relay-monthly", "relay-yearly"], [one.code for one in got])
+        self.assertEqual([9900, 99900], [one.minor_units for one in got])
+
+    def test_an_unreachable_project_is_no_plans_rather_than_a_crash(self):
+        from focus import account
+        for answer in ((False, 0, None), (True, 500, None), (True, 200, [])):
+            with self.subTest(answer=answer):
+                with mock.patch.object(account, "_ask", return_value=answer):
+                    self.assertEqual([], account.plans())
+
+
+class StartingACheckoutNamesThePlanAndNothingElse(unittest.TestCase):
+    """
+    A caller who could name the owner could buy a subscription for
+    somebody else, or attach their own payment to another account. This
+    machine is a caller like any other, so it sends the plan and lets
+    the relay work the rest out from the token.
+    """
+
+    def sent(self):
+        """The body the function would post."""
+        from focus import account
+        seen = {}
+
+        def spy(method, path, access, body):
+            seen.update({"method": method, "path": path, "access": access, "body": body})
+            return True, 200, {"url": "https://rzp.io/i/abc"}
+
+        with mock.patch.object(account, "_ask", spy):
+            account.start_checkout("a-token", "relay-yearly")
+        return seen
+
+    def test_it_posts_the_plan_to_the_relay(self):
+        seen = self.sent()
+        self.assertEqual("POST", seen["method"])
+        self.assertIn("/functions/v1/billing/checkout", seen["path"])
+        self.assertEqual({"plan": "relay-yearly"}, seen["body"],
+                         "the body carries more than the plan")
+
+    def test_the_token_goes_in_but_the_account_id_does_not(self):
+        seen = self.sent()
+        self.assertEqual("a-token", seen["access"])
+        for named in ("owner", "user", "account", "email"):
+            with self.subTest(field=named):
+                self.assertNotIn(named, seen["body"])
+
+    def test_a_link_comes_back_with_no_trouble_beside_it(self):
+        from focus import account
+        with mock.patch.object(account, "_ask",
+                               return_value=(True, 200, {"url": "https://rzp.io/i/abc"})):
+            url, trouble = account.start_checkout("t", "relay-monthly")
+        self.assertEqual("https://rzp.io/i/abc", url)
+        self.assertEqual("", trouble)
+
+    def test_the_relays_own_sentence_is_passed_on(self):
+        from focus import account
+        with mock.patch.object(
+            account, "_ask",
+            return_value=(True, 503, {"error": "no payment processor is wired up yet"}),
+        ):
+            url, trouble = account.start_checkout("t", "relay-monthly")
+        self.assertEqual("", url)
+        self.assertEqual("no payment processor is wired up yet", trouble)
+
+    def test_a_success_with_no_link_is_a_trouble_not_an_empty_browser(self):
+        from focus import account
+        with mock.patch.object(account, "_ask", return_value=(True, 200, {})):
+            url, trouble = account.start_checkout("t", "relay-monthly")
+        self.assertEqual("", url)
+        self.assertTrue(trouble.strip())
+
+    def test_an_unreachable_relay_says_nothing_was_charged(self):
+        from focus import account
+        with mock.patch.object(account, "_ask", return_value=(False, 0, None)):
+            url, trouble = account.start_checkout("t", "relay-monthly")
+        self.assertEqual("", url)
+        self.assertIn("Nothing has been charged", trouble)

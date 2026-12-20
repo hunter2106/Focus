@@ -55,6 +55,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import dev.rakshit.focuslock.core.describeBilling
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.RadioButton
+import dev.rakshit.focuslock.core.money
+import dev.rakshit.focuslock.core.per
+import dev.rakshit.focuslock.core.saving
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import dev.rakshit.focuslock.R
 import dev.rakshit.focuslock.core.SyncAction
 import dev.rakshit.focuslock.core.barsFor
@@ -282,49 +291,176 @@ fun PcScreen() {
                         enabled = !state.busy,
                     ) { Text(stringResource(R.string.pc_save)) }
 
-                    // The account sits inside the relay card rather than
-                    // beside it, because it is only ever for the relay.
-                    // A sign in button anywhere else on this screen would
-                    // read as the price of using the app.
+                    // The state, not a second copy of the control. The
+                    // control is the badge in the bar, where people look
+                    // for it; repeating it here would be two things to
+                    // keep in step for one decision. This says what the
+                    // account is for, which the bar has no room to.
                     HorizontalDivider()
                     Text(
                         text = stringResource(R.string.account_title),
                         style = MaterialTheme.typography.titleSmall,
                     )
                     val account = state.account
-                    if (account == null) {
-                        Text(
-                            text = stringResource(R.string.account_body),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        OutlinedButton(
-                            onClick = {
-                                context.startActivity(
-                                    Intent(
-                                        Intent.ACTION_VIEW,
-                                        android.net.Uri.parse(model.accountSignInUrl()),
-                                    ),
-                                )
-                            },
-                        ) { Text(stringResource(R.string.account_signin)) }
-                    } else {
-                        Text(
-                            text = stringResource(
+                    Text(
+                        text = if (account == null) {
+                            stringResource(R.string.account_body)
+                        } else {
+                            stringResource(
                                 R.string.account_as,
-                                account.email.ifBlank {
-                                    stringResource(R.string.account_unnamed)
+                                account.email.ifBlank { stringResource(R.string.account_unnamed) },
+                            )
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    // Billing, under the account it belongs to.
+                    //
+                    // Every word of state here is the database's
+                    // answer, fetched once and shown; the phone has no
+                    // opinion about whether somebody is paid up.
+                    // Subscribing leaves for the processor's own page,
+                    // because a card number should never touch this
+                    // app, and the cheapest way to stay out of scope
+                    // for that is to never be in the path. Cancelling
+                    // does not: the processor publishes no page for it,
+                    // so the relay does it with our own keys.
+                    if (account != null) {
+                        val billing = state.billing
+                        val shown = remember(billing) {
+                            describeBilling(billing) { at ->
+                                java.text.DateFormat
+                                    .getDateInstance(java.text.DateFormat.LONG)
+                                    .format(java.util.Date(at))
+                            }
+                        }
+                        Spacer(Modifier.height(2.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = stringResource(R.string.billing_label),
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(end = 8.dp),
+                            )
+                            Text(
+                                text = if (state.confirming) {
+                                    stringResource(R.string.billing_confirming_head)
+                                } else {
+                                    shown.head
                                 },
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
                         Text(
-                            text = stringResource(R.string.account_free),
+                            text = when {
+                                state.confirming -> stringResource(R.string.billing_confirming)
+                                // Unreachable is not unsubscribed.
+                                billing == null -> stringResource(R.string.billing_unknown)
+                                else -> shown.line
+                            },
                             style = MaterialTheme.typography.bodySmall,
                         )
-                        TextButton(onClick = { model.signOut() }) {
-                            Text(stringResource(R.string.account_signout))
+                        // Asked before cancelling: it is the one thing on
+                        // this screen the processor will not undo, in its
+                        // own words, "Once cancelled, you cannot renew or
+                        // reactivate it."
+                        var asking by remember { mutableStateOf(false) }
+                        if (asking) {
+                            val ends = billing?.currentPeriodEnd?.let { at ->
+                                java.text.DateFormat
+                                    .getDateInstance(java.text.DateFormat.LONG)
+                                    .format(java.util.Date(at))
+                            }
+                            AlertDialog(
+                                onDismissRequest = { asking = false },
+                                title = { Text(stringResource(R.string.billing_stop_title)) },
+                                text = {
+                                    Text(
+                                        if (ends != null) {
+                                            stringResource(R.string.billing_stop_until, ends)
+                                        } else {
+                                            stringResource(R.string.billing_stop_plain)
+                                        },
+                                    )
+                                },
+                                confirmButton = {
+                                    TextButton(onClick = {
+                                        asking = false
+                                        model.stopSubscription()
+                                    }) {
+                                        Text(stringResource(R.string.billing_stop_yes))
+                                    }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { asking = false }) {
+                                        Text(stringResource(R.string.billing_stop_no))
+                                    }
+                                },
+                            )
+                        }
+                        if (billing != null && !state.confirming) {
+                            if (shown.showPrice) {
+                                // One row per term, with the saving worked
+                                // out from the two prices rather than
+                                // written beside them.
+                                state.plans.forEach { plan ->
+                                    val saves = saving(plan, state.plans)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.selectable(
+                                            selected = plan.code == state.chosen,
+                                            onClick = { model.chooseplan(plan.code) },
+                                        ),
+                                    ) {
+                                        RadioButton(
+                                            selected = plan.code == state.chosen,
+                                            onClick = { model.chooseplan(plan.code) },
+                                        )
+                                        Text(
+                                            text = money(plan.minorUnits, plan.currency) +
+                                                "  " + per(plan.period),
+                                            style = MaterialTheme.typography.titleMedium,
+                                        )
+                                        if (saves > 0) {
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.billing_saving, saves,
+                                                ),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (shown.canSubscribe) {
+                                Button(
+                                    onClick = { model.openCheckout(context) },
+                                    enabled = !state.starting,
+                                ) {
+                                    Text(
+                                        if (state.starting) {
+                                            stringResource(R.string.billing_starting)
+                                        } else {
+                                            stringResource(R.string.billing_subscribe)
+                                        },
+                                    )
+                                }
+                            }
+                            if (shown.canStop) {
+                                OutlinedButton(
+                                    onClick = { asking = true },
+                                    enabled = !state.stopping,
+                                ) {
+                                    Text(stringResource(R.string.billing_manage))
+                                }
+                            }
                         }
                     }
+
+                    Text(
+                        text = stringResource(R.string.account_free),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
         }
